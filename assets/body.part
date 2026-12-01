@@ -1588,7 +1588,8 @@ async function tlStillAll(){const id=mkId(),S=ED.scan[id];if(!S||TL.stillAll)ret
   TL.stillAll=true;TL.stillStop=false;tlRe();for(const x of list){if(TL.stillStop||mkId()!==id)break;await tlStill(x)}TL.stillAll=false;tlRe()}
 // Editing tab: check every clip before Premiere, and cut a Short from the finished export.
 function tlEdit(id,P,S){const w=work(id),p=plans().find(x=>x.id===id);if(!w.folder)return "";const gate=tlGate(),ready=!!CK.st?.ready;
-  const ck=tlKey(id,"check"),cr=TL.res[ck]?.data,sk=tlKey(id,"short"),o=TL.short[id]||(TL.short[id]={start:"0",len:45,title:(p?.title||"").slice(0,80)});
+  const ck=tlKey(id,"check"),cr=TL.res[ck]?.data,sk=tlKey(id,"short"),yk=tlKey(id,"ytshort"),o=TL.short[id]||(TL.short[id]={start:"0",len:45,style:"kinetic",title:(p?.title||"").slice(0,80)}),yo=TL.yt||(TL.yt={video:"",url:"",at:"0:00",len:45,style:"kinetic",title:(p?.title||"").slice(0,80)});
+  const ytList=longForm().filter(v=>v.id).slice(0,30);if(!yo.video&&ytList.length)yo.video=ytList[0].id;
   const exports=(S?.premiere||[]).filter(x=>/\.(mp4|mov|m4v)$/i.test(x));if(!o.file||!exports.includes(o.file))o.file=exports[exports.length-1]||"";
   const sugg=[["0","Hook, 0:00"],...P.A.slice(1).map(a=>[String(Math.round(a.start)),`Act ${a.i+1}, ${tlClock(a.start)}: ${a.name}`]),...P.igs.map(g=>[String(Math.max(0,Math.round(g.t-3))),`${g.name.replace(/\.mov$/,"")}, ${tlClock(g.t)}`])];
   const bad=cr?cr.clips.filter(c=>c.problem):[];
@@ -1604,15 +1605,29 @@ function tlEdit(id,P,S){const w=work(id),p=plans().find(x=>x.id===id);if(!w.fold
           <label>Start at<select data-tl-sh="start">${sugg.map(([v,l])=>`<option value="${v}"${v===o.start?" selected":""}>${esc(l)}</option>`).join("")}<option value="custom"${o.start==="custom"?" selected":""}>Other time…</option></select></label>
           ${o.start==="custom"?`<label>Time (m:ss)<input type="text" inputmode="numeric" data-tl-sh="at" value="${esc(o.at||"")}" placeholder="4:20"></label>`:""}
           <label>Length<select data-tl-sh="len">${[30,45,58].map(x=>`<option value="${x}"${+o.len===x?" selected":""}>${x} seconds</option>`).join("")}</select></label>
+          <label>Caption style<select data-tl-sh="style"><option value="kinetic"${(o.style||"kinetic")==="kinetic"?" selected":""}>Kinetic Bold</option><option value="classic"${o.style==="classic"?" selected":""}>Classic</option></select></label>
           <label class="tl-wide">Title on top<input type="text" data-tl-sh="title" value="${esc(o.title)}" maxlength="90"></label></div>
           <div class="chips"><button type="button" class="btn sm" data-tl-short${!ready||TL.run[sk]?" disabled":""}>Make Short</button>${TL.res[sk]?.data?.file?`<button type="button" class="btn ghost sm" data-ed-folder="07 Upload">Open 07 Upload</button>`:""}</div>${tlSt(sk)}
-          <p class="note">A Short works best as a self-contained moment: a hook, one fact, an ending. The suggestions start at act openings and 3 s before infographics; these times follow the edit guide, so check them if you changed the cut.</p>`}</div>
+          <p class="note">A Short works best as a self-contained moment: a hook, one fact, an ending. The suggestions start at act openings and 3 s before infographics; these times follow the edit guide, so check them if you changed the cut.</p>`}
+        <hr style="border:0;border-top:1px solid var(--line);margin:14px 0">
+        <h4>Make a Short directly from YouTube</h4><p class="note">Downloads one of your published YouTube videos (via <code>yt-dlp</code>), cuts the segment, transcribes with Whisper, and renders a 9:16 Short with kinetic captions.</p>
+        <div class="tl-form">
+          ${ytList.length?`<label class="tl-wide">Your YouTube video<select data-tl-yt="video">${ytList.map(v=>`<option value="${esc(v.id)}"${v.id===yo.video?" selected":""}>${esc(v.t)}</option>`).join("")}<option value="__url"${yo.video==="__url"?" selected":""}>Paste another YouTube URL…</option></select></label>`:""}
+          ${!ytList.length||yo.video==="__url"?`<label class="tl-wide">YouTube URL or Video ID<input type="text" data-tl-yt="url" value="${esc(yo.url||"")}" placeholder="https://www.youtube.com/watch?v=..."></label>`:""}
+          <label>Start (m:ss)<input type="text" inputmode="numeric" data-tl-yt="at" value="${esc(yo.at||"0:00")}" placeholder="0:30"></label>
+          <label>Length<select data-tl-yt="len">${[30,45,58].map(x=>`<option value="${x}"${+yo.len===x?" selected":""}>${x} seconds</option>`).join("")}</select></label>
+          <label>Caption style<select data-tl-yt="style"><option value="kinetic"${(yo.style||"kinetic")==="kinetic"?" selected":""}>Kinetic Bold</option><option value="classic"${yo.style==="classic"?" selected":""}>Classic</option></select></label>
+          <label class="tl-wide">Title on top<input type="text" data-tl-yt="title" value="${esc(yo.title||"")}" maxlength="90"></label>
+        </div>
+        <div class="chips"><button type="button" class="btn sm" data-tl-ytshort${!ready||TL.run[yk]?" disabled":""}>Make Short from YouTube</button>${TL.res[yk]?.data?.file?`<button type="button" class="btn ghost sm" data-ed-folder="07 Upload">Open 07 Upload</button>`:""}</div>${tlSt(yk)}</div>
     </div></section>`}
 const tlAt=s=>{const m=String(s||"").trim().match(/^(\d+)(?::(\d{1,2}))?$/);return m?(m[2]!=null?+m[1]*60+ +m[2]:+m[1]):null};
 document.addEventListener("change",e=>{if(e.target.id==="tl-tighten"){TL.tighten=e.target.checked;return}
   const m=e.target.closest?.("[data-tl-move]");if(m){TL.move[m.dataset.tlMove]=m.value;return}
-  const sh=e.target.closest?.("[data-tl-sh]");if(sh){const o=TL.short[ED.id];if(!o)return;o[sh.dataset.tlSh]=sh.value;if(sh.dataset.tlSh==="start"){edRender();if(sh.value==="custom")$('[data-tl-sh="at"]')?.focus()}}});
-document.addEventListener("input",e=>{const sh=e.target.closest?.("[data-tl-sh]");if(sh&&sh.tagName==="INPUT"){const o=TL.short[ED.id];if(o)o[sh.dataset.tlSh]=sh.value}});
+  const sh=e.target.closest?.("[data-tl-sh]");if(sh){const o=TL.short[ED.id];if(!o)return;o[sh.dataset.tlSh]=sh.value;if(sh.dataset.tlSh==="start"){edRender();if(sh.value==="custom")$('[data-tl-sh="at"]')?.focus()}}
+  const yt=e.target.closest?.("[data-tl-yt]");if(yt&&TL.yt){TL.yt[yt.dataset.tlYt]=yt.value;if(yt.dataset.tlYt==="video"){const hit=longForm().find(v=>v.id===yt.value);if(hit)TL.yt.title=(hit.t||"").slice(0,80);edRender()}}});
+document.addEventListener("input",e=>{const sh=e.target.closest?.("[data-tl-sh]");if(sh&&sh.tagName==="INPUT"){const o=TL.short[ED.id];if(o)o[sh.dataset.tlSh]=sh.value}
+  const yt=e.target.closest?.("[data-tl-yt]");if(yt&&yt.tagName==="INPUT"&&TL.yt)TL.yt[yt.dataset.yt]=yt.value});
 document.addEventListener("toggle",e=>{if(e.target.id==="tl-stills")TL.openStills=e.target.open},true);
 document.addEventListener("click",e=>{const t=e.target.closest?.("button");if(!t)return;
   if(t.hasAttribute("data-ckget")){t.disabled=true;api("/api/clip/setup",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"}).then(j=>{CK.st=j.error?{ready:false,error:j.error}:j;tlRe();ckPollSetup()});return}
@@ -1628,7 +1643,12 @@ document.addEventListener("click",e=>{const t=e.target.closest?.("button");if(!t
   if(t.hasAttribute("data-tl-check")){const id=ED.id,w=work(id);tlGo(tlKey(id,"check"),{_id:id,kind:"check",folder:w.folder},r=>({msg:""}),tlRe);return}
   if(t.hasAttribute("data-tl-short")){const id=ED.id,w=work(id),o=TL.short[id];if(!o?.file)return;const k=tlKey(id,"short");
     const start=o.start==="custom"?tlAt(o.at):+o.start;if(start==null){TL.res[k]={error:"Type the start time as m:ss, for example 4:20."};tlPaint(k);return}
-    tlGo(k,{_id:id,kind:"short",folder:w.folder,file:o.file,start,seconds:+o.len,title:o.title},r=>({msg:`Saved as ${r.file} in 07 Upload.${r.captions?"":" It has no captions: "+(r.note||"Whisper did not run.")}`}),tlRe);return}});
+    tlGo(k,{_id:id,kind:"short",folder:w.folder,file:o.file,start,seconds:+o.len,style:o.style||"kinetic",title:o.title},r=>({msg:`Saved as ${r.file} in 07 Upload.${r.captions?"":" It has no captions: "+(r.note||"Whisper did not run.")}`}),tlRe);return}
+  if(t.hasAttribute("data-tl-ytshort")){const id=ED.id,w=work(id),yo=TL.yt||{};const k=tlKey(id,"ytshort");
+    const vid=(yo.video&&yo.video!=="__url")?yo.video:(yo.url||"");
+    if(!vid.trim()){TL.res[k]={error:"Choose a YouTube video or paste a YouTube URL."};tlPaint(k);return}
+    const start=tlAt(yo.at||"0:00");if(start==null){TL.res[k]={error:"Type the start time as m:ss, for example 0:30."};tlPaint(k);return}
+    tlGo(k,{_id:id,kind:"ytshort",folder:w.folder,video:vid.trim(),start,seconds:+yo.len||45,style:yo.style||"kinetic",title:yo.title||""},r=>({msg:`Saved as ${r.file} in ${w.folder?"07 Upload":"Shorts"}.${r.captions?"":" No captions: "+(r.note||"Whisper did not run.")}`}),tlRe);return}});
 async function makePack(revoice){const f=lastNarr;if(!f||PK.run||!ownScript(f))return null;const id=mkId(),s=pkState(f,revoice),{w,p,acts}=s,n=acts.length,thumb=mkPlan()?.thumb?id:"";
   const fail=msg=>{PK={run:false,at:-1,msg,err:true,id,stop:false};pkRender(lastNarr);return null};
   if(acts.some(a=>!a.text))return fail("The script is empty.");
@@ -3833,12 +3853,19 @@ function renderAfter(){const el=$("#td-after");if(!el)return;const now=Date.now(
       </div>`:""}
       ${curve?`<p class="note">Retention curve (10%→100%): ${curve.map(x=>x+"%").join(" → ")}</p>`:""}
       ${low?`<p class="note">Below your goal${age>=48?" after 48 hours":""}. Make 3 new thumbnails with different angles and test them in YouTube Studio's Test &amp; Compare.</p>`:""}
-      <div class="chips">${low?`<button type="button" class="btn" data-af-thumbs="${esc(t)}" data-af-date="${esc(v.d)}">Make 3 thumbnails</button>`:""}<button type="button" class="btn ghost sm" data-af-doc="${esc(t)}" data-af-st="${stId}" data-af-ctr="${c??""}" data-af-watch="${watchedPct}" data-af-avg="${f1(avgMin)}" data-af-ret30="${ret30??""}" data-af-ret50="${ret50??""}" data-af-curve="${curve?curve.join(","):""}">Diagnose Retention &amp; Test &amp; Compare</button></div>
+      <div class="chips">${low?`<button type="button" class="btn" data-af-thumbs="${esc(t)}" data-af-date="${esc(v.d)}">Make 3 thumbnails</button>`:""}${v.id?`<button type="button" class="btn ghost sm" data-af-ytshort="${esc(v.id)}" data-af-title="${esc(t)}" data-af-st="${stId}">Make 45s Short</button>`:""}<button type="button" class="btn ghost sm" data-af-doc="${esc(t)}" data-af-st="${stId}" data-af-ctr="${c??""}" data-af-watch="${watchedPct}" data-af-avg="${f1(avgMin)}" data-af-ret30="${ret30??""}" data-af-ret50="${ret50??""}" data-af-curve="${curve?curve.join(","):""}">Diagnose Retention &amp; Test &amp; Compare</button></div>
       <div class="status" id="${stId}" role="status"></div>
       ${doc?`<div class="box" style="margin-top:8px"><p><b>${esc(doc.diagnosis||"")}</b></p><p class="note">${esc(doc.reason||"")}</p>${Array.isArray(doc.angles)?`<ul class="ed-steps">${doc.angles.map(a=>`<li><b>${esc(a.thumb||"")}</b> — ${esc(a.title||"")} <small>(${esc(a.why||"")})</small></li>`).join("")}</ul>`:""}</div>`:""}</div>`}).join("")}
 document.addEventListener("change",async e=>{const i=e.target.closest?.("input[data-ctr]");if(!i)return;const v=parseFloat(String(i.value).replace(",","."));if(!(v>=0&&v<=30))return;
   await remember("_ctr",{...ctrTyped(),[i.dataset.ctr]:{ctr:v,at:Date.now()}});renderAfter()});
 document.addEventListener("click",async e=>{
+  const ys=e.target.closest("[data-af-ytshort]");if(ys){const vid=ys.dataset.afYtshort,t=ys.dataset.afTitle||"",st=$(`#${ys.dataset.afSt}`);
+    ys.disabled=true;if(st){st.className="status";st.textContent="Starting YouTube → Short (downloading + Whisper + 9:16 kinetic captions)…"}
+    const j=await pkPost("/api/tools/run",{kind:"ytshort",video:vid,start:0,seconds:45,style:"kinetic",title:t.slice(0,90)});
+    if(j.error){if(st){st.className="status err";st.textContent=j.error}ys.disabled=false;return}
+    let s;for(;;){await new Promise(r=>setTimeout(r,1000));s=await api("/api/clip/job/"+j.job);if(s.error&&!s.state){s={state:"error",error:s.error};break}
+      if(st){st.className="status";st.textContent=s.msg||"Working…"}if(s.state==="done"||s.state==="error")break}
+    ys.disabled=false;if(st){st.className="status"+(s.state==="error"?" err":"");st.textContent=s.state==="done"?`Saved ${s.result?.file||"short.mp4"} in ${s.result?.dir||"Shorts"}`:(s.error||"Failed.")}return}
   const db=e.target.closest("[data-af-doc]");if(db){const t=db.dataset.afDoc,k=t.trim().toLowerCase(),st=$(`#${db.dataset.afSt}`);
     const plan=plans().find(x=>(x.title||"").trim().toLowerCase()===k),w=plan?work(plan.id):{},n=plan?narrOf(plan.id):null,hook=n?narrText(n).slice(0,550):"";
     const r30=db.dataset.afRet30,r50=db.dataset.afRet50,cv=db.dataset.afCurve;

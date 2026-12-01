@@ -720,13 +720,22 @@ pub fn tool(app: &Path, v: &Value) -> Result<u64, (u16, String)> {
         return Err((409, "The clip maker is not set up yet. Press Get clip maker in the Infographics step first.".into()));
     }
     let kind = v["kind"].as_str().unwrap_or("").to_string();
-    if !["still", "voice", "check", "names", "short", "cues", "roughcut"].contains(&kind.as_str()) {
+    if !["still", "voice", "check", "names", "short", "ytshort", "cues", "roughcut"].contains(&kind.as_str()) {
         return Err((400, "Unknown tool.".into()));
     }
-    let d = video::dir(app, v["folder"].as_str().unwrap_or(""))?;
-    if !d.is_dir() {
-        return Err((404, "The video folder does not exist yet.".into()));
-    }
+    let folder = v["folder"].as_str().unwrap_or("");
+    let has_folder = !folder.trim().is_empty();
+    let d = if kind == "ytshort" && !has_folder {
+        let root = crate::pack::root(app);
+        let _ = fs::create_dir_all(&root);
+        root
+    } else {
+        let d = video::dir(app, folder)?;
+        if !d.is_dir() {
+            return Err((404, "The video folder does not exist yet.".into()));
+        }
+        d
+    };
     let v = v.clone();
     let id = NEXT.fetch_add(1, Ordering::SeqCst);
     jobs(|m| {
@@ -746,6 +755,7 @@ pub fn tool(app: &Path, v: &Value) -> Result<u64, (u16, String)> {
                 "names" => t_names(&b, id, &d, &v),
                 "cues" => t_cues(&b, id, &d, &v),
                 "roughcut" => t_roughcut(&b, id, &d, &v),
+                "ytshort" => t_ytshort(&b, id, &d, has_folder, &v),
                 _ => t_short(&b, id, &d, &v),
             })
         };
@@ -1074,6 +1084,7 @@ fn t_short(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
     let start = v["start"].as_f64().filter(|s| s.is_finite() && *s >= 0.0 && *s < 36_000.0).ok_or("The start time is not valid.")?;
     let secs = v["seconds"].as_f64().filter(|s| (10.0..=60.0).contains(s)).unwrap_or(45.0);
     let title: String = v["title"].as_str().unwrap_or("").chars().take(90).collect();
+    let style = if v["style"].as_str() == Some("kinetic") { "kinetic" } else { "classic" };
     let tmp = kit(b).join("public").join("tmp");
     fs::create_dir_all(&tmp).map_err(|e| video::why(&e))?;
     let seg = tmp.join(format!("{id}.mp4"));
@@ -1092,11 +1103,129 @@ fn t_short(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
     };
     let ws: Vec<Value> = words.iter().map(|(t, s, e)| json!({"text": t, "start": s, "end": e})).collect();
     let out = b.join("work").join(format!("short-{id}.mp4"));
-    let r = remotion(b, id, "Short", &json!({"seconds": secs, "src": format!("tmp/{id}.mp4"), "words": ws, "title": title}), &out, "Drawing the Short");
+    let r = remotion(b, id, "Short", &json!({"seconds": secs, "src": format!("tmp/{id}.mp4"), "words": ws, "title": title, "style": style}), &out, "Drawing the Short");
     let _ = fs::remove_file(&seg);
     r?;
     let f = place(&out, &d.join(video::SUBS[6]), "short.mp4")?;
     Ok(json!({"file": f, "captions": !ws.is_empty(), "note": note}))
+}
+
+pub fn parse_yt_id(raw: &str) -> Option<String> {
+    let s = raw.trim();
+    let valid = |id: &str| id.len() == 11 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    if valid(s) {
+        return Some(s.to_string());
+    }
+    for marker in ["v=", "youtu.be/", "/shorts/", "/embed/", "/live/"] {
+        if let Some(idx) = s.find(marker) {
+            let rest = &s[idx + marker.len()..];
+            let cand: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
+            if valid(&cand) {
+                return Some(cand);
+            }
+        }
+    }
+    None
+}
+
+fn find_ytdlp() -> Option<PathBuf> {
+    if let Ok(out) = Command::new("yt-dlp").arg("--version").output() {
+        if out.status.success() {
+            return Some(PathBuf::from("yt-dlp"));
+        }
+    }
+    #[cfg(windows)]
+    if let Some(la) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+        let link = la.join(r"Microsoft\WinGet\Links\yt-dlp.exe");
+        if link.is_file() {
+            return Some(link);
+        }
+        let pkgs = la.join(r"Microsoft\WinGet\Packages");
+        if let Ok(rd) = fs::read_dir(&pkgs) {
+            for ent in rd.flatten() {
+                if ent.file_name().to_string_lossy().starts_with("yt-dlp") {
+                    let exe = ent.path().join("yt-dlp.exe");
+                    if exe.is_file() {
+                        return Some(exe);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn t_ytshort(b: &Path, id: u64, d: &Path, has_folder: bool, v: &Value) -> Result<Value, String> {
+    let raw = v["video"].as_str().unwrap_or("");
+    let vid = parse_yt_id(raw).ok_or("Enter a valid YouTube video ID or URL.")?;
+    let start = v["start"].as_f64().filter(|s| s.is_finite() && *s >= 0.0 && *s < 36_000.0).ok_or("The start time is not valid.")?;
+    let secs = v["seconds"].as_f64().filter(|s| (10.0..=60.0).contains(s)).unwrap_or(45.0);
+    let title: String = v["title"].as_str().unwrap_or("").chars().take(90).collect();
+    let style = if v["style"].as_str() == Some("classic") { "classic" } else { "kinetic" };
+
+    let work = b.join("work");
+    fs::create_dir_all(&work).map_err(|e| video::why(&e))?;
+    let cached = work.join(format!("yt-{vid}.mp4"));
+    if !cached.is_file() {
+        let ytdlp = find_ytdlp().ok_or("yt-dlp is not installed yet. Run: winget install yt-dlp.yt-dlp")?;
+        update(id, |j| {
+            j.msg = format!("Downloading YouTube video {vid}");
+            j.pct = 8.0;
+        });
+        let mut dc = Command::new(ytdlp);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            dc.creation_flags(0x0800_0000);
+        }
+        let ff_dir = b.join("ffmpeg");
+        if ff_dir.is_dir() {
+            dc.arg("--ffmpeg-location").arg(&ff_dir);
+        }
+        let url = format!("https://www.youtube.com/watch?v={vid}");
+        dc.args(["--no-playlist", "-f", "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b", "--merge-output-format", "mp4", "-o"])
+            .arg(&cached)
+            .arg(&url);
+        let out = dc.output().map_err(|e| format!("Could not run yt-dlp: {e}"))?;
+        if !out.status.success() || !cached.is_file() {
+            let err = String::from_utf8_lossy(&out.stderr);
+            let line = err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("Download failed.");
+            return Err(format!("Could not download YouTube video {vid}: {line}"));
+        }
+    }
+
+    let tmp = kit(b).join("public").join("tmp");
+    fs::create_dir_all(&tmp).map_err(|e| video::why(&e))?;
+    let seg = tmp.join(format!("{id}.mp4"));
+    update(id, |j| {
+        j.msg = "Cutting segment from YouTube video".into();
+        j.pct = 25.0;
+    });
+    let mut c = ff(b, "ffmpeg");
+    c.arg("-y")
+        .args(["-ss", &format!("{start:.3}")])
+        .arg("-i")
+        .arg(&cached)
+        .args(["-t", &format!("{secs:.3}"), "-vf", "scale=1920:-2", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "aac", "-b:a", "192k"])
+        .arg(&seg);
+    if let Err(e) = ff_run(c) {
+        let _ = fs::remove_file(&seg);
+        return Err(format!("Could not cut YouTube segment: {e}"));
+    }
+
+    let (words, note) = match listen(b, id, &seg, "the YouTube clip for captions") {
+        Ok(w) => (w, String::new()),
+        Err(e) => (Vec::new(), e),
+    };
+    let ws: Vec<Value> = words.iter().map(|(t, s, e)| json!({"text": t, "start": s, "end": e})).collect();
+    let out = work.join(format!("ytshort-{id}.mp4"));
+    let r = remotion(b, id, "Short", &json!({"seconds": secs, "src": format!("tmp/{id}.mp4"), "words": ws, "title": title, "style": style}), &out, "Rendering 9:16 Short");
+    let _ = fs::remove_file(&seg);
+    r?;
+
+    let target_dir = if has_folder { d.join(video::SUBS[6]) } else { d.join("Shorts") };
+    let fname = place(&out, &target_dir, &format!("yt-{vid}-{}s.mp4", start.round() as u64))?;
+    Ok(json!({"file": fname, "dir": target_dir.display().to_string(), "captions": !ws.is_empty(), "note": note}))
 }
 
 /// Renders a complete 1920x1080 rough-cut MP4 directly into 08 Premiere using local FFmpeg.
@@ -1318,5 +1447,14 @@ mod tests {
         assert_eq!(cues.len(), 2);
         assert_eq!(cues[0]["text"], "He opened the skull.");
         assert_eq!(cues[1]["text"], "Then came the myth.");
+    }
+
+    #[test]
+    fn yt_id_parsing() {
+        assert_eq!(parse_yt_id("dQw4w9WgXcQ").as_deref(), Some("dQw4w9WgXcQ"));
+        assert_eq!(parse_yt_id("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=12s").as_deref(), Some("dQw4w9WgXcQ"));
+        assert_eq!(parse_yt_id("https://youtu.be/dQw4w9WgXcQ").as_deref(), Some("dQw4w9WgXcQ"));
+        assert_eq!(parse_yt_id("https://www.youtube.com/shorts/dQw4w9WgXcQ").as_deref(), Some("dQw4w9WgXcQ"));
+        assert!(parse_yt_id("not-valid").is_none());
     }
 }
