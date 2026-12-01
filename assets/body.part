@@ -2814,7 +2814,7 @@ function vdInfo(id){const p=plans().find(x=>x.id===id),w=work(id),n=narrOf(id),o
   const tf=VF[id]?.folders?.find(x=>x.name==="06 Thumbnail")?.files||0;if((p&&thumbUrl(p))||tf)R.thumb=r(p&&thumbUrl(p)?"In calendar":plural(tf,"file")+" in 06 Thumbnail",vdDay(p?.tat||A.thumb));
   if(w.seo?.description||w.seo?.titles)R.seo=r(plural((w.seo.tags||[]).length,"tag"),vdDay(w.seo.at));
   const ticked=PUB_KEYS.filter(k=>w.pub?.[k]).length;if(p?.status==="tayang"||ticked===PUB_KEYS.length)R.upload=p?.status==="tayang"?r("Published",fmtShort(p.date)):r("All 8 ticked",vdWhen(A.upload));
-  const next=VD_STEPS.map(s=>s[0]).find(k=>!R[k])||"";
+  const next=p?.status==="tayang"&&!R.script?(R.thumb?"":"thumb"):(VD_STEPS.map(s=>s[0]).find(k=>!R[k])||"");
   return {p,w,n,o,R,next,count:VD_STEPS.filter(([k])=>R[k]).length,words,tk,u,ticked}}
 const vdTile=(hot,ic,label,big,ft)=>`<div class="vd-tile${hot?" hot":""}"><div class="vd-th"><span>${label}</span><span class="vd-ic" aria-hidden="true">${VD_IC[ic]}</span></div><div class="vd-big">${big}</div><div class="vd-ft">${ft}</div></div>`;
 const vdBar=(n,cls)=>`<div class="vd-track${cls?" "+cls:""}" role="img" aria-label="${n} of ${VD_N} steps done"><i style="width:${(n/VD_N*100).toFixed(1)}%"></i></div>`;
@@ -2882,8 +2882,9 @@ function renderDetail(){const id=mkId(),p=mkPlan();$("#vl").hidden=true;$("#vd")
     +vdTile(0,"doc","Script",I.words?`${nf(I.words)} <small>words</small>`:`– <small>not yet</small>`,c?.sig===pkHash(narrText(I.n))?`<span class="vd-delta">${c.score}/10</span> script check`:I.words?"Script check not run yet":"Comes after the outline")
     +vdTile(0,"mic","Audio & Pack",hasPack?`${pkAudioSec?pkClock(pkAudioSec):"Ready"} <small>${pkAudioSec?"min":"pack"}</small>`:u?`${u.seconds?pkClock(u.seconds):"–"} <small>min</small>`:`– <small>not yet</small>`,hasPack?`${plural(w.pack.acts?.length||0,"act MP3")} · edit pack ready`:u?`${plural(tk.length,"take")} · Single MP3`:"Comes after script check")
     +vdTile(0,"dir","Folder",files!=null?`${files} <small>file${files===1?"":"s"}</small>`:`– <small>no folder</small>`,files!=null?`${used} of 8 folders used`:F?.error?esc(F.error):"Made when the video opens"));
-  $("#vd-n").textContent=`${I.count} of ${VD_N}`;$("#vd-left").textContent=I.count===VD_N?"All done. Ready to upload.":`${VD_N-I.count} left before upload`;
-  $("#vd-bar").style.width=(I.count/VD_N*100).toFixed(1)+"%";$("#vd-bar-l").setAttribute("aria-label",`${I.count} of ${VD_N} steps done`);
+  const pub=p.status==="tayang",shownN=pub?VD_N:I.count;
+  $("#vd-n").textContent=`${shownN} of ${VD_N}`;$("#vd-left").textContent=pub?(R.thumb?"Published on YouTube.":"Published on YouTube · Test & Compare thumbnails"):I.count===VD_N?"All done. Ready to upload.":`${VD_N-I.count} left before upload`;
+  $("#vd-bar").style.width=(shownN/VD_N*100).toFixed(1)+"%";$("#vd-bar-l").setAttribute("aria-label",`${shownN} of ${VD_N} steps done`);
   setH($("#vd-phases"),VD_PHASES.map(ph=>{const pd=ph.keys.filter(x=>R[x]).length,on=ph.keys.includes(k)||(k==="voice"&&ph.n===3),nx=ph.keys.includes(I.next),ok=pd===ph.keys.length,firstTodo=ph.keys.find(x=>!R[x])||ph.keys[0];
     return `<button type="button" class="vd-ph${ok?" is-done":nx?" is-next":""}" data-vd-phase="${firstTodo}"${on?' aria-current="true"':""}><small><span>Phase ${ph.n}</span><span>${ok?"Done":`${pd}/${ph.keys.length}`}</span></small><b>${esc(ph.label)}</b></button>`}).join(""));
   const fo=document.activeElement?.closest?.("#vd-steps")?document.activeElement.dataset.vs:null;
@@ -3879,7 +3880,7 @@ Explain briefly whether the bottleneck is Packaging (CTR), Hook-Packaging Mismat
 JSON shape: {"diagnosis":"Packaging|Hook Mismatch|Retention|Healthy","reason":"2 crisp sentences","angles":[{"thumb":"<=4 WORDS","title":"<60 chars","why":"one sentence"}]}`,null,"Analyzing CTR & retention for Test & Compare…");
     if(d?.diagnosis){const cur=LAST._retDoc?.data||{};await remember("_retDoc",{...cur,[k]:d});renderAfter()}return}
   const b=e.target.closest("[data-af-thumbs]");if(!b)return;const t=b.dataset.afThumbs,k=t.trim().toLowerCase();
-  let p=plans().find(x=>(x.title||"").trim().toLowerCase()===k);
+  let p=plans().find(x=>(x.title||"").trim().toLowerCase()===k||(work(x.id).pick||"").trim().toLowerCase()===k||(x.status==="tayang"&&b.dataset.afDate&&x.date===b.dataset.afDate));
   if(!p){p={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),title:t,date:b.dataset.afDate||isoDay(new Date()),type:"video",status:"tayang",note:"Published. New thumbnails for Test & Compare."};await savePlans([...plans(),p])}
   openMake(p.id,"thumb")});
 
