@@ -20,7 +20,10 @@ fn app_dir() -> PathBuf {
 }
 
 fn load(p: &Path) -> Value {
-    fs::read_to_string(p).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Null)
+    fs::read_to_string(p)
+        .ok()
+        .and_then(|s| serde_json::from_str(s.trim_start_matches('\u{FEFF}')).ok())
+        .unwrap_or(Value::Null)
 }
 
 fn long_videos(data: &Value) -> Vec<Value> {
@@ -167,6 +170,73 @@ fn add_idea(dir: &Path, a: &Value) -> Value {
     }
 }
 
+fn active_video(dir: &Path) -> Value {
+    let last = load(&dir.join("last.json"));
+    let plans = last["plans"]["data"].as_array().cloned().unwrap_or_default();
+    let work_map = &last["work"]["data"];
+    let pick = plans
+        .iter()
+        .find(|p| matches!(p["status"].as_str(), Some("edit") | Some("rekam") | Some("naskah") | Some("siap")))
+        .or_else(|| plans.first());
+    let Some(p) = pick else {
+        return json!({"error": "No planned or in-progress video found in Terra Studio."});
+    };
+    let id = p["id"].as_str().unwrap_or("");
+    let w = &work_map[id];
+    let briefs: Vec<Value> = w["briefs"]["list"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .map(|b| json!({"kind": b["kind"], "title": b["title"], "seconds": b["seconds"], "quote": b["quote"]}))
+        .collect();
+    json!({
+        "id": id,
+        "title": w["pick"].as_str().filter(|s| !s.is_empty()).unwrap_or(p["title"].as_str().unwrap_or("")),
+        "status": p["status"],
+        "date": p["date"],
+        "folder": w["folder"],
+        "thumbnail_text": w["thumb"],
+        "infographic_briefs": briefs,
+        "pack_done": w["pack"]["done"].as_bool().unwrap_or(false),
+    })
+}
+
+fn add_brief(dir: &Path, a: &Value) -> Value {
+    let kind = a["kind"].as_str().unwrap_or("quote").trim().to_lowercase();
+    if !["size", "number", "map", "timeline", "chart", "quote"].contains(&kind.as_str()) {
+        return json!({"error": "kind must be one of: size, number, map, timeline, chart, quote."});
+    }
+    let title = a["title"].as_str().unwrap_or("").trim().to_string();
+    let quote = a["quote"].as_str().unwrap_or("").trim().to_string();
+    if title.is_empty() || quote.is_empty() {
+        return json!({"error": "title and quote (spoken narration line) are required."});
+    }
+    let brief = json!({
+        "kind": kind,
+        "title": title.chars().take(100).collect::<String>(),
+        "detail": a["detail"].as_str().unwrap_or("").trim().chars().take(300).collect::<String>(),
+        "seconds": a["seconds"].as_u64().unwrap_or(6).clamp(4, 12),
+        "quote": quote.chars().take(300).collect::<String>(),
+        "from": "claude",
+    });
+    let _ = fs::create_dir_all(dir);
+    let path = dir.join("claude-inbox.json");
+    let mut inbox = load(&path);
+    if !inbox.is_object() {
+        inbox = json!({});
+    }
+    if !inbox["briefs"].is_array() {
+        inbox["briefs"] = json!([]);
+    }
+    inbox["briefs"].as_array_mut().unwrap().push(brief);
+    let tmp = path.with_extension("tmp");
+    match fs::write(&tmp, inbox.to_string()).and_then(|_| fs::rename(&tmp, &path)) {
+        Ok(()) => json!({"ok": true, "note": "Infographic / kinetic text brief queued for Terra Studio."}),
+        Err(e) => json!({"error": format!("Could not save brief: {e}")}),
+    }
+}
+
 fn tools() -> Value {
     let none = json!({"type": "object", "properties": {}});
     json!([
@@ -174,6 +244,7 @@ fn tools() -> Value {
         {"name": "list_videos", "description": "Every published long video (2 minutes or more) with date, length, views, CTR, impressions, average view minutes and percent watched, newest first.", "inputSchema": none, "annotations": {"readOnlyHint": true}},
         {"name": "get_calendar", "description": "Videos planned or in progress in Terra Studio's calendar, with date and status (idea, script, voice over, editing, ready, published).", "inputSchema": none, "annotations": {"readOnlyHint": true}},
         {"name": "get_ideas", "description": "The idea list saved in Terra Studio's Ideas tab, plus ideas from Claude that wait for the app to take them in.", "inputSchema": none, "annotations": {"readOnlyHint": true}},
+        {"name": "get_active_video", "description": "Inspect the active in-progress video in Terra Studio (title, folder, locked thumbnail text, infographic briefs, edit pack status).", "inputSchema": none, "annotations": {"readOnlyHint": true}},
         {"name": "check_animal", "description": "Check whether the channel already has a published video or a calendar entry about an animal (genus or common name). Use this before suggesting any topic.", "inputSchema": {"type": "object", "properties": {"name": {"type": "string", "description": "Genus or common name, e.g. Smilodon or giant lion"}}, "required": ["name"]}, "annotations": {"readOnlyHint": true}},
         {"name": "get_channel_rules", "description": "The channel's fixed house rules: topics, titles, thumbnails, scripts of 3,000 to 5,000 words in 5 acts, the pre-upload checklist and the CTR rule. Read these before suggesting topics or writing anything.", "inputSchema": none, "annotations": {"readOnlyHint": true}},
         {"name": "add_idea", "description": "Send one approved video idea to Terra Studio's Ideas tab. Only call this after the owner agreed to the idea, and after check_animal says the animal is new.", "inputSchema": {"type": "object", "properties": {
@@ -186,7 +257,14 @@ fn tools() -> Value {
             "mammal": {"type": "boolean"}, "predator": {"type": "boolean"},
             "threat": {"type": "boolean", "description": "True only if the evidence supports a danger to humans or our ancestors"},
             "size": {"type": "boolean", "description": "True if the title states a size, weight or record"}
-        }, "required": ["title", "subject", "mammal", "predator", "threat", "size"]}}
+        }, "required": ["title", "subject", "mammal", "predator", "threat", "size"]}},
+        {"name": "add_infographic_brief", "description": "Queue a data infographic or KineticText quote overlay brief for the active video in Terra Studio.", "inputSchema": {"type": "object", "properties": {
+            "kind": {"type": "string", "description": "One of: size, number, map, timeline, chart, quote"},
+            "title": {"type": "string", "description": "Short headline or emphasis phrase"},
+            "detail": {"type": "string", "description": "Numbers or visual notes"},
+            "seconds": {"type": "integer", "description": "Clip length in seconds (4 to 12)"},
+            "quote": {"type": "string", "description": "Exact narration sentence where this graphic should appear"}
+        }, "required": ["kind", "title", "quote"]}}
     ])
 }
 
@@ -196,9 +274,11 @@ fn call(dir: &Path, name: &str, args: &Value) -> Result<String, String> {
         "list_videos" => videos(dir),
         "get_calendar" => calendar(dir),
         "get_ideas" => ideas(dir),
+        "get_active_video" => active_video(dir),
         "check_animal" => check_animal(dir, args["name"].as_str().unwrap_or("")),
         "get_channel_rules" => return Ok(RULES.to_string()),
         "add_idea" => add_idea(dir, args),
+        "add_infographic_brief" => add_brief(dir, args),
         _ => return Err(format!("Unknown tool: {name}")),
     };
     if let Some(e) = v["error"].as_str() {
@@ -261,14 +341,17 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("terra-mcp-{}", std::process::id()));
         let _ = fs::create_dir_all(&dir);
         fs::write(dir.join("data.json"), r#"{"daily":[["2026-11-01",5]],"videos":[{"t":"The Saber-Toothed Predator of the Steppe","d":"2026-11-21","dur":700,"v":10,"h":1}]}"#).unwrap();
-        fs::write(dir.join("last.json"), r#"{"plans":{"data":[{"title":"Megacerops: Titan of the Plains","date":"2026-12-19","status":"ide","type":"video"}]},"_animals":{"data":{"The Saber-Toothed Predator of the Steppe":{"g":"Smilodon","n":["sabertooth"]}}}}"#).unwrap();
+        fs::write(dir.join("last.json"), "\u{FEFF}{\"plans\":{\"data\":[{\"id\":\"v1\",\"title\":\"Megacerops: Titan of the Plains\",\"date\":\"2026-12-19\",\"status\":\"edit\",\"type\":\"video\"}]},\"work\":{\"data\":{\"v1\":{\"folder\":\"2026-12-19 Megacerops\",\"thumb\":\"GIANTS\"}}},\"_animals\":{\"data\":{\"The Saber-Toothed Predator of the Steppe\":{\"g\":\"Smilodon\",\"n\":[\"sabertooth\"]}}}}").unwrap();
         assert_eq!(check_animal(&dir, "Smilodon")["is_new"], false);
         assert_eq!(check_animal(&dir, "megacerops")["already_in_calendar"].as_array().unwrap().len(), 1);
         assert_eq!(check_animal(&dir, "Epicyon")["is_new"], true);
+        assert_eq!(active_video(&dir)["title"], "Megacerops: Titan of the Plains");
+        assert!(add_brief(&dir, &json!({"kind":"quote","title":"TITAN","quote":"It walked the plains."}))["ok"].as_bool().unwrap());
+        assert_eq!(load(&dir.join("claude-inbox.json"))["briefs"].as_array().unwrap().len(), 1);
         assert!(add_idea(&dir, &json!({"title":"Epicyon","subject":"Epicyon","mammal":true,"predator":true,"threat":false,"size":true}))["ok"].as_bool().unwrap());
         assert_eq!(load(&dir.join("claude-inbox.json"))["ideas"].as_array().unwrap().len(), 1);
         let r = reply(&Value::Null, r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#, &dir).unwrap();
-        assert_eq!(r["result"]["tools"].as_array().unwrap().len(), 7);
+        assert_eq!(r["result"]["tools"].as_array().unwrap().len(), 9);
         assert!(reply(&Value::Null, r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#, &dir).is_none());
         let _ = fs::remove_dir_all(&dir);
     }

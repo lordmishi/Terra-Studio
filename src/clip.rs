@@ -25,13 +25,15 @@ const KIT: &[(&str, &[u8])] = &[
     ("src/MapRange.tsx", include_bytes!("../assets/clipkit/src/MapRange.tsx")),
     ("src/Timeline.tsx", include_bytes!("../assets/clipkit/src/Timeline.tsx")),
     ("src/BarChart.tsx", include_bytes!("../assets/clipkit/src/BarChart.tsx")),
+    ("src/KineticText.tsx", include_bytes!("../assets/clipkit/src/KineticText.tsx")),
+    ("src/HyperScene.tsx", include_bytes!("../assets/clipkit/src/HyperScene.tsx")),
     ("src/Still.tsx", include_bytes!("../assets/clipkit/src/Still.tsx")),
     ("src/Short.tsx", include_bytes!("../assets/clipkit/src/Short.tsx")),
     ("scripts/whisper.mjs", include_bytes!("../assets/clipkit/scripts/whisper.mjs")),
     (CUSTOM, include_bytes!("../assets/clipkit/src/custom/Custom.tsx")),
 ];
 const CUSTOM: &str = "src/custom/Custom.tsx";
-pub const TEMPLATES: [&str; 6] = ["BigNumber", "SizeCompare", "MapRange", "Timeline", "BarChart", "Custom"];
+pub const TEMPLATES: [&str; 8] = ["BigNumber", "SizeCompare", "MapRange", "Timeline", "BarChart", "KineticText", "HyperScene", "Custom"];
 
 #[derive(Clone, Default)]
 struct Setup {
@@ -510,7 +512,7 @@ pub fn start(app: &Path, v: &Value) -> Result<u64, (u16, String)> {
         None
     } else {
         let d = video::dir(app, v["folder"].as_str().unwrap_or(""))?.join("05 Infographics");
-        let file = pack::safe_file(v["file"].as_str().unwrap_or("")).filter(|f| f.ends_with(".mov")).ok_or((400, "The clip file name is not valid.".to_string()))?;
+        let file = pack::safe_file(v["file"].as_str().unwrap_or("")).filter(|f| f.ends_with(".mov") || f.ends_with(".mp4")).ok_or((400, "The clip file name is not valid.".to_string()))?;
         Some((d, file))
     };
     let id = NEXT.fetch_add(1, Ordering::SeqCst);
@@ -560,11 +562,16 @@ fn render(b: &Path, id: u64, tpl: &str, props: &Value, code: Option<&str>, targe
     if let Some(c) = code {
         fs::write(&custom, c).map_err(|e| video::why(&e))?;
     }
-    let out = work.join(if target.is_some() { format!("clip-{id}.mov") } else { format!("still-{id}.png") });
+    let is_h264 = tpl == "HyperScene";
+    let out = work.join(if target.is_some() { format!("clip-{id}.{}", if is_h264 { "mp4" } else { "mov" }) } else { format!("still-{id}.png") });
     let mut cmd = node_cmd(b);
     cmd.arg(remotion_cli(b)).current_dir(&k);
     if target.is_some() {
-        cmd.args(["render", "src/index.ts", tpl]).arg(&out).args(["--codec=prores", "--prores-profile=4444", "--pixel-format=yuva444p10le", "--image-format=png"]);
+        if is_h264 {
+            cmd.args(["render", "src/index.ts", tpl]).arg(&out).args(["--codec=h264", "--image-format=jpeg"]);
+        } else {
+            cmd.args(["render", "src/index.ts", tpl]).arg(&out).args(["--codec=prores", "--prores-profile=4444", "--pixel-format=yuva444p10le", "--image-format=png"]);
+        }
     } else {
         cmd.args(["still", "src/index.ts", tpl]).arg(&out).arg("--frame=-1");
     }
@@ -713,7 +720,7 @@ pub fn tool(app: &Path, v: &Value) -> Result<u64, (u16, String)> {
         return Err((409, "The clip maker is not set up yet. Press Get clip maker in the Infographics step first.".into()));
     }
     let kind = v["kind"].as_str().unwrap_or("").to_string();
-    if !["still", "voice", "check", "names", "short"].contains(&kind.as_str()) {
+    if !["still", "voice", "check", "names", "short", "cues", "roughcut"].contains(&kind.as_str()) {
         return Err((400, "Unknown tool.".into()));
     }
     let d = video::dir(app, v["folder"].as_str().unwrap_or(""))?;
@@ -737,6 +744,8 @@ pub fn tool(app: &Path, v: &Value) -> Result<u64, (u16, String)> {
                 "voice" => t_voice(&b, id, &d, &v),
                 "check" => t_check(&b, id, &d),
                 "names" => t_names(&b, id, &d, &v),
+                "cues" => t_cues(&b, id, &d, &v),
+                "roughcut" => t_roughcut(&b, id, &d, &v),
                 _ => t_short(&b, id, &d, &v),
             })
         };
@@ -785,6 +794,12 @@ fn t_voice(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
         return Err("No act MP3s were sent.".into());
     }
     let pause = v["pause"].as_f64().filter(|p| (0.0..=5.0).contains(p)).unwrap_or(1.0);
+    let tighten = v["tighten"].as_bool().unwrap_or(false);
+    let af = if tighten {
+        "silenceremove=stop_periods=-1:stop_duration=0.65:stop_threshold=-42dB,loudnorm=I=-16:TP=-1.5:LRA=11"
+    } else {
+        "loudnorm=I=-16:TP=-1.5:LRA=11"
+    };
     let narr = d.join(video::NARR);
     let lev = narr.join("levelled");
     fs::create_dir_all(&lev).map_err(|e| video::why(&e))?;
@@ -794,12 +809,12 @@ fn t_voice(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
     for (i, a) in acts.iter().enumerate() {
         let src = input(d, video::NARR, a, &["mp3", "wav"])?;
         update(id, |j| {
-            j.msg = format!("Levelling act {} of {}", i + 1, acts.len());
+            j.msg = format!("{} act {} of {}", if tighten { "Tightening & levelling" } else { "Levelling" }, i + 1, acts.len());
             j.pct = i as f64 / (acts.len() + 1) as f64 * 100.0;
         });
         let tmp = work.join(format!("lev-{id}-{i}.mp3"));
         let mut c = ff(b, "ffmpeg");
-        c.arg("-y").arg("-i").arg(&src).args(["-af", "loudnorm=I=-16:TP=-1.5:LRA=11", "-ar", "44100", "-c:a", "libmp3lame", "-b:a", "192k"]).arg(&tmp);
+        c.arg("-y").arg("-i").arg(&src).args(["-af", af, "-ar", "44100", "-c:a", "libmp3lame", "-b:a", "192k"]).arg(&tmp);
         ff_run(c).map_err(|e| format!("Act {} could not be levelled. {e}", i + 1))?;
         done.push(tmp);
     }
@@ -833,7 +848,7 @@ fn t_voice(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
         files.push(place(f, &lev, a)?);
     }
     let joined = place(&all, &narr, "voice-all-acts.mp3")?;
-    Ok(json!({"file": joined, "levelled": files}))
+    Ok(json!({"file": joined, "levelled": files, "tightened": tighten}))
 }
 
 fn thumb_name(f: &Path) -> String {
@@ -959,13 +974,73 @@ fn closest(name: &str, words: &[(String, f64, f64)]) -> Option<(String, f64, f64
             }
             let joined: String = words[i..i + n].iter().map(|w| norm(&w.0)).collect();
             let sim = similar(&want, &joined);
-            if best.as_ref().map_or(true, |b| sim > b.2) {
+            if best.as_ref().is_none_or(|b| sim > b.2) {
                 let text = words[i..i + n].iter().map(|w| w.0.trim()).collect::<Vec<_>>().join(" ");
                 best = Some((text, words[i].1, sim));
             }
         }
     }
     best
+}
+
+/// Groups Whisper word tokens into documentary subtitle cues (breaking on sentence punctuation or ~6.5 s).
+pub fn build_whisper_cues(words: &[(String, f64, f64)]) -> Vec<Value> {
+    let mut cues = Vec::new();
+    let mut start = 0.0f64;
+    let mut end = 0.0f64;
+    let mut buf: Vec<&str> = Vec::new();
+    let flush = |cues: &mut Vec<Value>, buf: &mut Vec<&str>, s: f64, e: f64| {
+        if buf.is_empty() {
+            return;
+        }
+        let text = buf.join(" ").split_whitespace().collect::<Vec<_>>().join(" ");
+        if !text.is_empty() {
+            cues.push(json!({
+                "start": (s * 1000.0).round() / 1000.0,
+                "end": (e.max(s + 0.1) * 1000.0).round() / 1000.0,
+                "text": text
+            }));
+        }
+        buf.clear();
+    };
+    for (raw, ws, we) in words {
+        let w = raw.trim();
+        if w.is_empty() {
+            continue;
+        }
+        if buf.is_empty() {
+            start = *ws;
+        }
+        end = *we;
+        buf.push(w);
+        let punct = w.ends_with(['.', '!', '?']);
+        if (punct && end - start >= 1.5) || (end - start >= 6.5 && buf.len() >= 6) || buf.len() >= 18 {
+            flush(&mut cues, &mut buf, start, end);
+        }
+    }
+    flush(&mut cues, &mut buf, start, end);
+    cues
+}
+
+fn t_cues(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
+    let acts: Vec<String> = v["acts"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+        .unwrap_or_default();
+    if acts.is_empty() || acts.len() > 40 {
+        return Err("No act audio files were sent.".into());
+    }
+    let mut out = Vec::with_capacity(acts.len());
+    for (i, f) in acts.iter().enumerate() {
+        let src = input(d, video::NARR, f, &["mp3", "wav"])?;
+        let words = listen(b, id, &src, &format!("act {} of {} for exact cues", i + 1, acts.len()))?;
+        let secs = edit::sound_info(&src)
+            .map(|(s, _, _)| (s * 1000.0).round() / 1000.0)
+            .unwrap_or_else(|| words.last().map(|w| w.2).unwrap_or(0.0));
+        let cues = build_whisper_cues(&words);
+        out.push(json!({"file": f, "seconds": secs, "cues": cues, "words": words.len()}));
+    }
+    Ok(json!({"acts": out}))
 }
 
 fn t_names(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
@@ -1022,6 +1097,125 @@ fn t_short(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
     r?;
     let f = place(&out, &d.join(video::SUBS[6]), "short.mp4")?;
     Ok(json!({"file": f, "captions": !ws.is_empty(), "note": note}))
+}
+
+/// Renders a complete 1920x1080 rough-cut MP4 directly into 08 Premiere using local FFmpeg.
+fn t_roughcut(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
+    let acts: Vec<String> = v["acts"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+        .unwrap_or_default();
+    if acts.is_empty() || acts.len() > 40 {
+        return Err("No act audio files were sent for the rough cut.".into());
+    }
+    let shots = v["shots"].as_array().cloned().unwrap_or_default();
+    if shots.is_empty() || shots.len() > 240 {
+        return Err("Rough cut needs between 1 and 240 shots.".into());
+    }
+    let pause = v["pause"].as_f64().filter(|p| (0.0..=5.0).contains(p)).unwrap_or(1.0);
+    let work = b.join("work");
+    fs::create_dir_all(&work).map_err(|e| video::why(&e))?;
+
+    update(id, |j| {
+        j.msg = "Joining narration audio".into();
+        j.pct = 5.0;
+    });
+    let mut act_paths = Vec::with_capacity(acts.len());
+    for a in &acts {
+        act_paths.push(input(d, video::NARR, a, &["mp3", "wav"])?);
+    }
+    let audio_out = work.join(format!("rc-audio-{id}.m4a"));
+    let mut ac = ff(b, "ffmpeg");
+    ac.arg("-y");
+    for p in &act_paths {
+        ac.arg("-i").arg(p);
+    }
+    let n = act_paths.len();
+    let mut graph = String::new();
+    for i in 0..n {
+        if i + 1 < n {
+            graph.push_str(&format!("[{i}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad=pad_dur={pause}[a{i}];"));
+        } else {
+            graph.push_str(&format!("[{i}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a{i}];"));
+        }
+    }
+    for i in 0..n {
+        graph.push_str(&format!("[a{i}]"));
+    }
+    graph.push_str(&format!("concat=n={n}:v=0:a=1[o]"));
+    ac.args(["-filter_complex", &graph, "-map", "[o]", "-c:a", "aac", "-b:a", "192k"]).arg(&audio_out);
+    ff_run(ac).map_err(|e| format!("Could not join rough-cut audio. {e}"))?;
+
+    let mut segs = Vec::with_capacity(shots.len());
+    let total_shots = shots.len();
+    for (i, s) in shots.iter().enumerate() {
+        let start = s["start"].as_f64().unwrap_or(0.0);
+        let end = s["end"].as_f64().unwrap_or(start + 4.0);
+        let dur = (end - start).clamp(0.4, 60.0);
+        update(id, |j| {
+            j.msg = format!("Rendering shot {} of {}", i + 1, total_shots);
+            j.pct = 10.0 + (i as f64 / total_shots as f64) * 75.0;
+        });
+        let seg = work.join(format!("rc-seg-{id}-{i}.mp4"));
+        let sub = s["sub"].as_str().unwrap_or("");
+        let file = s["file"].as_str().unwrap_or("");
+        let src_opt = if !file.is_empty() && [video::SUBS[2], video::SUBS[3], video::SUBS[4]].contains(&sub) {
+            input(d, sub, file, &["mp4", "mov", "m4v", "jpg", "jpeg", "png", "webp"]).ok()
+        } else {
+            None
+        };
+        let mut vc = ff(b, "ffmpeg");
+        vc.arg("-y");
+        match src_opt {
+            Some(ref p) if VIDEO_EXT.contains(&ext_of(&p.to_string_lossy()).as_str()) => {
+                vc.args(["-stream_loop", "-1", "-i"])
+                    .arg(p)
+                    .args(["-t", &format!("{dur:.3}"), "-vf", "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=#0d0b0a,fps=30,format=yuv420p", "-an", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23"])
+                    .arg(&seg);
+            }
+            Some(ref p) => {
+                vc.args(["-loop", "1", "-i"])
+                    .arg(p)
+                    .args(["-t", &format!("{dur:.3}"), "-vf", "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=#0d0b0a,fps=30,format=yuv420p", "-an", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23"])
+                    .arg(&seg);
+            }
+            None => {
+                vc.args(["-f", "lavfi", "-i", &format!("color=c=#0d0b0a:s=1920x1080:r=30:d={dur:.3}"), "-vf", "format=yuv420p", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26"])
+                    .arg(&seg);
+            }
+        }
+        ff_run(vc).map_err(|e| format!("Rough cut shot {} failed. {e}", i + 1))?;
+        segs.push(seg);
+    }
+
+    update(id, |j| {
+        j.msg = "Assembling rough-cut.mp4".into();
+        j.pct = 90.0;
+    });
+    let list_file = work.join(format!("rc-list-{id}.txt"));
+    let list_body = segs
+        .iter()
+        .map(|p| format!("file '{}'", p.display().to_string().replace('\'', "'\\''")))
+        .collect::<Vec<_>>()
+        .join("\n");
+    fs::write(&list_file, list_body).map_err(|e| video::why(&e))?;
+    let out = work.join(format!("rough-cut-{id}.mp4"));
+    let mut mc = ff(b, "ffmpeg");
+    mc.args(["-y", "-f", "concat", "-safe", "0", "-i"])
+        .arg(&list_file)
+        .arg("-i")
+        .arg(&audio_out)
+        .args(["-c:v", "copy", "-c:a", "copy", "-shortest", "-movflags", "+faststart"])
+        .arg(&out);
+    let mux = ff_run(mc).map_err(|e| format!("Could not assemble rough-cut.mp4. {e}"));
+    let _ = fs::remove_file(&list_file);
+    let _ = fs::remove_file(&audio_out);
+    for seg in &segs {
+        let _ = fs::remove_file(seg);
+    }
+    mux?;
+    let saved = place(&out, &d.join(video::SUBS[7]), "rough-cut.mp4")?;
+    Ok(json!({"file": saved, "shots": total_shots}))
 }
 
 #[cfg(test)]
@@ -1082,5 +1276,23 @@ mod tests {
         assert_eq!(deps_id(), deps_id());
         assert!(deps_id().starts_with(NODE_VER));
         assert_ne!(fnv(&[b"ab", b"c"]), fnv(&[b"a", b"bc"]));
+    }
+
+    #[test]
+    fn build_whisper_cues_groups_sentences_cleanly() {
+        let words = vec![
+            ("He".into(), 0.0, 0.2),
+            ("opened".into(), 0.2, 0.6),
+            ("the".into(), 0.6, 0.8),
+            ("skull.".into(), 0.8, 1.7),
+            ("Then".into(), 1.9, 2.2),
+            ("came".into(), 2.2, 2.5),
+            ("the".into(), 2.5, 2.7),
+            ("myth.".into(), 2.7, 3.6),
+        ];
+        let cues = build_whisper_cues(&words);
+        assert_eq!(cues.len(), 2);
+        assert_eq!(cues[0]["text"], "He opened the skull.");
+        assert_eq!(cues[1]["text"], "Then came the myth.");
     }
 }

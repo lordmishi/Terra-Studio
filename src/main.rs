@@ -4,6 +4,7 @@
 // and imports YouTube Studio CSV/ZIP exports. Everything is stored per user
 // in %APPDATA%\TerraStudio.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+#![recursion_limit = "256"]
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -18,6 +19,7 @@ use tiny_http::{Header, Method, Request, Response, Server};
 
 mod clip;
 mod flow;
+mod geminitts;
 mod voicestudio;
 
 const PAGE: &str = concat!(
@@ -66,12 +68,16 @@ struct Config {
     eleven_voice: String,
     eleven_voice_name: String,
     eleven_model: String,
-    /// "eleven" or "voicestudio" (local REST API on http://127.0.0.1:3900).
+    /// "eleven", "voicestudio", or "gemini" (Gemini 3.8 Flash TTS + Voice Design).
     voice_provider: String,
     voicestudio_url: String,
     voicestudio_voice: String,
     voicestudio_voice_name: String,
     voicestudio_model: String,
+    gemini_tts_voice: String,
+    gemini_tts_voice_name: String,
+    gemini_tts_model: String,
+    gemini_tts_style: String,
     /// KIE.ai: one prepaid key for Claude text, images and video clips.
     #[serde(skip_serializing_if = "String::is_empty")]
     kie_key: String,
@@ -124,6 +130,10 @@ impl Default for Config {
             voicestudio_voice: String::new(),
             voicestudio_voice_name: String::new(),
             voicestudio_model: String::new(),
+            gemini_tts_voice: String::new(),
+            gemini_tts_voice_name: String::new(),
+            gemini_tts_model: String::new(),
+            gemini_tts_style: String::new(),
             kie_key: String::new(),
             kie_key_dpapi: String::new(),
             kie_model: String::new(),
@@ -263,7 +273,7 @@ fn to_hex(b: &[u8]) -> String {
 }
 
 fn from_hex(s: &str) -> Option<Vec<u8>> {
-    if s.len() % 2 != 0 {
+    if !s.len().is_multiple_of(2) {
         return None;
     }
     (0..s.len()).step_by(2).map(|i| u8::from_str_radix(s.get(i..i + 2)?, 16).ok()).collect()
@@ -343,7 +353,7 @@ fn load_data(dir: &Path) -> Value {
 fn load_json(path: &Path) -> Value {
     fs::read_to_string(path)
         .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
+        .and_then(|s| serde_json::from_str(s.trim_start_matches('\u{FEFF}')).ok())
         .filter(|v: &Value| v.is_object())
         .unwrap_or_else(|| json!({}))
 }
@@ -529,7 +539,7 @@ mod native {
 
     fn build_flow_window(
         target: &EventLoopWindowTarget<UserEvent>,
-        app_dir: &PathBuf,
+        app_dir: &std::path::Path,
     ) -> Option<(Window, WebContext, WebView)> {
         let win = WindowBuilder::new()
             .with_title("Terra Studio - Google Flow")
@@ -541,8 +551,8 @@ mod native {
         let flow_dir = app_dir.join("webview-flow");
         let _ = std::fs::create_dir_all(&flow_dir);
         let mut fctx = WebContext::new(Some(flow_dir));
-        let app_dl = app_dir.clone();
-        let app_done = app_dir.clone();
+        let app_dl = app_dir.to_path_buf();
+        let app_done = app_dir.to_path_buf();
         let wv = WebViewBuilder::with_web_context(&mut fctx)
             .with_url(super::flow::FLOW_URL)
             .with_clipboard(true)
@@ -587,7 +597,7 @@ mod native {
         let main_id = window.id();
         {
             use tao::platform::windows::WindowExtWindows;
-            HWND.store(window.hwnd() as isize, Ordering::Relaxed);
+            HWND.store(window.hwnd(), Ordering::Relaxed);
             tint_title("terang");
         }
         let _ = std::fs::create_dir_all(&data_dir);
@@ -847,11 +857,15 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                     "eleven_voice": c.eleven_voice,
                     "eleven_voice_name": c.eleven_voice_name,
                     "eleven_model": c.eleven_model,
-                    "voice_provider": if voicestudio::is_active(&c) { "voicestudio" } else { "eleven" },
+                    "voice_provider": if geminitts::is_active(&c) { "gemini" } else if voicestudio::is_active(&c) { "voicestudio" } else { "eleven" },
                     "voicestudio_url": if c.voicestudio_url.is_empty() { voicestudio::DEFAULT_URL } else { &c.voicestudio_url },
                     "voicestudio_voice": c.voicestudio_voice,
                     "voicestudio_voice_name": c.voicestudio_voice_name,
                     "voicestudio_model": c.voicestudio_model,
+                    "gemini_tts_voice": c.gemini_tts_voice,
+                    "gemini_tts_voice_name": c.gemini_tts_voice_name,
+                    "gemini_tts_model": geminitts::model(&c),
+                    "gemini_tts_style": c.gemini_tts_style,
                     "audio_dir": eleven::out_dir(dir).display().to_string(),
                     "has_kie": !c.kie_key.is_empty(),
                     "kie_hint": c.kie_key.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect::<String>(),
@@ -908,8 +922,18 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
             if let Some(x) = v["eleven_model"].as_str().filter(|x| safe_id(x)) {
                 c.eleven_model = x.to_string();
             }
-            if let Some(p) = v["voice_provider"].as_str().filter(|p| ["eleven", "voicestudio"].contains(p)) {
+            if let Some(p) = v["voice_provider"].as_str().filter(|p| ["eleven", "voicestudio", "gemini"].contains(p)) {
                 c.voice_provider = p.to_string();
+            }
+            if let Some(x) = v["gemini_tts_voice"].as_str().map(str::trim).filter(|x| x.len() < 120 && x.chars().all(|ch| ch.is_ascii_alphanumeric() || "-_".contains(ch))) {
+                c.gemini_tts_voice = x.to_string();
+                c.gemini_tts_voice_name = v["gemini_tts_voice_name"].as_str().unwrap_or(x).chars().take(120).collect();
+            }
+            if let Some(x) = v["gemini_tts_model"].as_str().map(str::trim).filter(|x| x.is_empty() || safe_id(x)) {
+                c.gemini_tts_model = x.to_string();
+            }
+            if let Some(x) = v["gemini_tts_style"].as_str() {
+                c.gemini_tts_style = x.trim().chars().take(240).collect();
             }
             if let Some(u) = v["voicestudio_url"].as_str() {
                 if let Ok(clean) = voicestudio::base_url(u) {
@@ -1191,20 +1215,67 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                 Err(e) => respond_json(req, 500, json!({"error": e})),
             }
         }
+        (Method::Post, "/api/gemini-tts/voices") => {
+            let c = cfg.lock().unwrap().clone();
+            match geminitts::list_voices(&geminitts::api_key(&c)) {
+                Ok(v) => respond_json(req, 200, v),
+                Err(e) => respond_json(req, 502, json!({"error": e})),
+            }
+        }
+        (Method::Post, "/api/gemini-tts/design") => {
+            let v = match read_json(&mut req, 64 * 1024) {
+                Ok(v) => v,
+                Err(e) => return respond_json(req, 400, json!({"error": e})),
+            };
+            let c = cfg.lock().unwrap().clone();
+            let model = v["model"].as_str().unwrap_or(&geminitts::model(&c)).to_string();
+            let name = v["name"].as_str().unwrap_or("");
+            let gender = v["gender"].as_str().unwrap_or("male");
+            let lang = v["language_code"].as_str().unwrap_or("en-US");
+            let prompt = v["prompt"].as_str().unwrap_or("");
+            match geminitts::design_voice(&geminitts::api_key(&c), &model, name, gender, lang, prompt) {
+                Ok(out) => respond_json(req, 200, out),
+                Err(e) => respond_json(req, 502, json!({"error": e})),
+            }
+        }
+        (Method::Post, "/api/gemini-tts/delete") => {
+            let v = match read_json(&mut req, 16 * 1024) {
+                Ok(v) => v,
+                Err(e) => return respond_json(req, 400, json!({"error": e})),
+            };
+            let c = cfg.lock().unwrap().clone();
+            let id = v["id"].as_str().unwrap_or("");
+            match geminitts::delete_voice(&geminitts::api_key(&c), id) {
+                Ok(()) => respond_json(req, 200, json!({"ok": true})),
+                Err(e) => respond_json(req, 502, json!({"error": e})),
+            }
+        }
         (Method::Post, "/api/eleven/tts") => {
             let v = match read_json(&mut req, 512 * 1024) {
                 Ok(v) => v,
                 Err(e) => return respond_json(req, 400, json!({"error": e})),
             };
             let c = cfg.lock().unwrap().clone();
-            let use_vs = v["provider"].as_str().map_or_else(|| voicestudio::is_active(&c), |p| p == "voicestudio");
+            let prov = v["provider"].as_str().map(String::from).unwrap_or_else(|| {
+                if geminitts::is_active(&c) { "gemini".into() }
+                else if voicestudio::is_active(&c) { "voicestudio".into() }
+                else { "eleven".into() }
+            });
             let parts: Vec<String> = v["parts"].as_array().into_iter().flatten().filter_map(|p| p.as_str().map(String::from)).collect();
             // The folder is checked before ElevenLabs is paid, not after.
             let target = match video::from_req(dir, &v) {
                 Ok(t) => t,
                 Err((code, e)) => return respond_json(req, code, json!({"error": e})),
             };
-            let spoken = if use_vs {
+            let spoken = if prov == "gemini" {
+                let text = parts.join("\n\n");
+                let style = v["style"].as_str().unwrap_or("");
+                geminitts::speak_act(&c, &text, style).map(|(act, _)| eleven::Spoken {
+                    audio: act.audio,
+                    chars: act.chars,
+                    chunks: act.chunks,
+                })
+            } else if prov == "voicestudio" {
                 let voice = v["voice"].as_str().filter(|x| !x.is_empty()).unwrap_or(&c.voicestudio_voice).to_string();
                 voicestudio::speak(&c, &parts, &voice)
             } else {
@@ -1614,7 +1685,7 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                 Err(e) => return respond_json(req, 400, json!({"error": e})),
             };
             let ext = match body.get(..12) {
-                Some(h) if h.starts_with(&[0xFF, 0xD8, 0xFF]) => "jpg",
+                Some([0xFF, 0xD8, 0xFF, ..]) => "jpg",
                 Some(h) if h.starts_with(b"\x89PNG") => "png",
                 Some(h) if h.starts_with(b"RIFF") && &h[8..12] == b"WEBP" => "webp",
                 _ => return respond_json(req, 400, json!({"error": "Choose a JPG, PNG or WebP image."})),
@@ -1677,8 +1748,23 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
             }
         }
         (Method::Get, p) if p.starts_with("/api/audio/") => {
-            match audio_path(dir, &p["/api/audio/".len()..]).and_then(|f| fs::read(f).ok()) {
-                Some(bytes) => respond(req, 200, "audio/mpeg", bytes),
+            match audio_path(dir, &p["/api/audio/".len()..]).and_then(|f| fs::read(&f).ok().map(|b| (f, b))) {
+                Some((f, bytes)) => {
+                    let ct = if f.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("wav")) {
+                        "audio/wav"
+                    } else {
+                        "audio/mpeg"
+                    };
+                    respond(req, 200, ct, bytes)
+                }
+                None => respond_json(req, 404, json!({"error": "not found"})),
+            }
+        }
+        (Method::Get, p) if p.starts_with("/api/vmedia/") => {
+            match vmedia_path(&eleven::out_dir(dir), &p["/api/vmedia/".len()..])
+                .and_then(|(f, ct)| fs::read(&f).ok().map(|b| (b, ct)))
+            {
+                Some((bytes, ct)) => respond(req, 200, ct, bytes),
                 None => respond_json(req, 404, json!({"error": "not found"})),
             }
         }
@@ -1686,7 +1772,7 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
     }
 }
 
-/// "/api/audio/<file>" is an MP3 loose in Downloads (before 2.5); "/api/audio/<video folder>/<file>"
+/// "/api/audio/<file>" is an MP3/WAV loose in Downloads (before 2.5); "/api/audio/<video folder>/<file>"
 /// is a take or act in that video's 02 Narration or its "older takes".
 fn audio_path(app: &Path, rest: &str) -> Option<PathBuf> {
     audio_in(&eleven::out_dir(app), rest)
@@ -1694,12 +1780,42 @@ fn audio_path(app: &Path, rest: &str) -> Option<PathBuf> {
 
 fn audio_in(downloads: &Path, rest: &str) -> Option<PathBuf> {
     let parts: Vec<String> = rest.split('/').map(percent_decode).collect();
-    let mp3 = |f: &str| video::valid_file(f) && f.to_ascii_lowercase().ends_with(".mp3");
+    let ok_audio = |f: &str| {
+        let l = f.to_ascii_lowercase();
+        video::valid_file(f) && (l.ends_with(".mp3") || l.ends_with(".wav"))
+    };
     match parts.as_slice() {
-        [f] if mp3(f) => Some(downloads.join(f)),
-        [folder, f] if mp3(f) && video::valid_name(folder) => {
+        [f] if ok_audio(f) => Some(downloads.join(f)),
+        [folder, f] if ok_audio(f) && video::valid_name(folder) => {
             let narr = pack::root_in(downloads).join(folder).join(video::NARR);
             [narr.join(f), narr.join(video::OLDER).join(f)].into_iter().find(|p| p.is_file())
+        }
+        _ => None,
+    }
+}
+
+/// Read-only media preview path for the Editing Live Sequence Preview Player.
+/// Accepts `<video folder>/<03 Images|04 Video clips|05 Infographics>/<file>`.
+fn vmedia_path(downloads: &Path, rest: &str) -> Option<(PathBuf, &'static str)> {
+    let parts: Vec<String> = rest.split('/').map(percent_decode).collect();
+    match parts.as_slice() {
+        [folder, sub, f]
+            if video::valid_name(folder)
+                && video::valid_file(f)
+                && [video::SUBS[2], video::SUBS[3], video::SUBS[4]].contains(&sub.as_str()) =>
+        {
+            let l = f.to_ascii_lowercase();
+            let ct = if let Some(img) = video::image_type(f) {
+                img
+            } else if l.ends_with(".mp4") || l.ends_with(".m4v") {
+                "video/mp4"
+            } else if l.ends_with(".mov") {
+                "video/quicktime"
+            } else {
+                return None;
+            };
+            let p = pack::root_in(downloads).join(folder).join(sub).join(f);
+            p.is_file().then_some((p, ct))
         }
         _ => None,
     }
@@ -1776,8 +1892,8 @@ fn claude_register() -> Result<Vec<String>, String> {
     Ok(done)
 }
 
-/// Moves ideas from claude-inbox.json (written by TerraMCP) to the front of the saved Ideas list.
-/// Returns how many were added. The inbox file is removed once read.
+/// Moves ideas and infographic briefs from claude-inbox.json (written by TerraMCP) into Terra Studio state.
+/// Returns how many items were added. The inbox file is removed once read.
 fn take_claude_inbox(dir: &Path, all: &mut Value) -> usize {
     let inbox = dir.join("claude-inbox.json");
     let taking = dir.join("claude-inbox.taking");
@@ -1805,6 +1921,69 @@ fn take_claude_inbox(dir: &Path, all: &mut Value) -> usize {
     }
     if n > 0 {
         all["ideas"] = json!({"at": now() * 1000, "data": {"ideas": list, "want": want}});
+    }
+
+    let new_briefs: Vec<Value> = got["briefs"].as_array().cloned().unwrap_or_default();
+    if !new_briefs.is_empty() {
+        let plans = all["plans"]["data"].as_array().cloned().unwrap_or_default();
+        let active_id = plans
+            .iter()
+            .find(|p| matches!(p["status"].as_str(), Some("edit") | Some("rekam") | Some("naskah") | Some("siap")))
+            .or_else(|| plans.first())
+            .and_then(|p| p["id"].as_str())
+            .map(String::from);
+        if let Some(id) = active_id {
+            if !all["work"].is_object() {
+                all["work"] = json!({});
+            }
+            if !all["work"]["data"].is_object() {
+                all["work"]["data"] = json!({});
+            }
+            let work_map = all["work"]["data"].as_object_mut().unwrap();
+            let entry = work_map.entry(id).or_insert_with(|| json!({}));
+            if !entry["briefs"].is_object() {
+                entry["briefs"] = json!({"at": now() * 1000, "list": []});
+            }
+            if !entry["briefs"]["list"].is_array() {
+                entry["briefs"]["list"] = json!([]);
+            }
+            let blist = entry["briefs"]["list"].as_array_mut().unwrap();
+            let mut added_b = 0;
+            for b in new_briefs {
+                let kind = b["kind"].as_str().unwrap_or("quote").trim().to_lowercase();
+                if !["size", "number", "map", "timeline", "chart", "quote"].contains(&kind.as_str()) {
+                    continue;
+                }
+                let title = b["title"].as_str().unwrap_or("").trim().to_string();
+                let quote = b["quote"].as_str().unwrap_or("").trim().to_string();
+                if title.is_empty() || quote.is_empty() {
+                    continue;
+                }
+                if blist.iter().any(|x| x["title"].as_str().unwrap_or("").trim().eq_ignore_ascii_case(&title)) {
+                    continue;
+                }
+                let secs = b["seconds"].as_u64().unwrap_or(6).clamp(4, 12);
+                let detail = b["detail"].as_str().unwrap_or("").trim().to_string();
+                let mut item = json!({
+                    "kind": kind,
+                    "title": title,
+                    "detail": detail,
+                    "seconds": secs,
+                    "quote": quote,
+                    "from": "claude",
+                });
+                if item["kind"] == "quote" {
+                    item["tpl"] = json!({"kicker": "", "lead": "", "emphasis": item["title"], "tail": detail});
+                }
+                blist.push(item);
+                added_b += 1;
+                n += 1;
+            }
+            if added_b > 0 {
+                entry["briefs"]["at"] = json!(now() * 1000);
+                all["work"]["at"] = json!(now() * 1000);
+            }
+        }
     }
     n
 }
@@ -2094,7 +2273,7 @@ mod gemini {
             .into_iter()
             .flatten()
             .filter(|m| {
-                m["supportedGenerationMethods"].as_array().map_or(false, |a| a.iter().any(|x| x == "generateContent"))
+                m["supportedGenerationMethods"].as_array().is_some_and(|a| a.iter().any(|x| x == "generateContent"))
             })
             .filter_map(|m| m["name"].as_str().map(|n| n.trim_start_matches("models/").to_string()))
             .filter(|n| n.starts_with("gemini") && !["tts", "image", "live", "audio", "embedding", "robotics", "computer"].iter().any(|x| n.contains(x)))
@@ -2177,7 +2356,7 @@ mod gemini {
             .as_array()
             .into_iter()
             .flatten()
-            .filter(|m| m["supportedGenerationMethods"].as_array().map_or(false, |a| a.iter().any(|x| x == "generateContent")))
+            .filter(|m| m["supportedGenerationMethods"].as_array().is_some_and(|a| a.iter().any(|x| x == "generateContent")))
             .filter_map(|m| m["name"].as_str().map(|n| n.trim_start_matches("models/").to_string()))
             .filter(|n| n.starts_with("gemini") && (n.contains("image") || n.contains("banana")))
             .collect();
@@ -2990,7 +3169,7 @@ mod kie {
     fn download(url: &str, limit: u64) -> Result<Vec<u8>, String> {
         let trusted = |u: &str| {
             u.starts_with("https://")
-                || (cfg!(debug_assertions) && u.strip_prefix("http://127.0.0.1:").map_or(false, |r| r.starts_with(|c: char| c.is_ascii_digit())))
+                || (cfg!(debug_assertions) && u.strip_prefix("http://127.0.0.1:").is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit())))
         };
         // Redirects are followed by hand so every hop is checked, not only the first URL.
         let dl = ureq::AgentBuilder::new().try_proxy_from_env(true).timeout_connect(Duration::from_secs(20))
@@ -3026,7 +3205,7 @@ mod kie {
         let (url, _) = run_task(key, model, input, 240, "image")?;
         let bytes = download(&url, 25 * 1024 * 1024)?;
         let ext = match bytes.get(..12) {
-            Some(h) if h.starts_with(&[0xFF, 0xD8, 0xFF]) => "jpg",
+            Some([0xFF, 0xD8, 0xFF, ..]) => "jpg",
             Some(h) if h.starts_with(b"\x89PNG") => "png",
             Some(h) if h.starts_with(b"RIFF") && &h[8..12] == b"WEBP" => "webp",
             _ => return Err("KIE.ai sent a file that is not an image. Click Redo.".into()),
@@ -3351,20 +3530,26 @@ mod pack {
         let label = label.strip_prefix(&format!("act-{n}")).unwrap_or(&label).trim_matches('-');
         let label: String = label.chars().take(40).collect();
         let label = label.trim_matches('-');
-        let file = if label.is_empty() { format!("{prefix}.mp3") } else { format!("{prefix}-{label}.mp3") };
-        let (audio, seconds, count, chunks, cue_list) = if voicestudio::is_active(c) {
+        let (audio, seconds, count, chunks, cue_list, ext) = if geminitts::is_active(c) {
+            let style = v["style"].as_str().unwrap_or("");
+            let (act, ext) = geminitts::speak_act(c, text, style).map_err(|e| (502, e))?;
+            (act.audio, act.seconds, act.chars, act.chunks, act.cues, ext)
+        } else if voicestudio::is_active(c) {
             let act = voicestudio::speak_act(c, text).map_err(|e| (502, e))?;
-            (act.audio, act.seconds, act.chars, act.chunks, act.cues)
+            (act.audio, act.seconds, act.chars, act.chunks, act.cues, "mp3")
         } else {
             let timed = eleven::speak_timed(c, text).map_err(|e| (502, e))?;
             let cues = build_cues(&timed.chars, &timed.starts, &timed.ends);
-            (timed.audio, timed.seconds, timed.count, timed.chunks, cues)
+            (timed.audio, timed.seconds, timed.count, timed.chunks, cues, "mp3")
         };
+        let file = if label.is_empty() { format!("{prefix}.{ext}") } else { format!("{prefix}-{label}.{ext}") };
         // A renamed act would otherwise leave two files for the same act.
         // In a video folder the replaced act goes to "older takes" instead of being deleted.
         let older = d.join(video::OLDER);
         for old in listing(&d) {
-            if old.ends_with(".mp3") && (old == format!("{prefix}.mp3") || old.starts_with(&format!("{prefix}-"))) {
+            let is_act_audio = (old.ends_with(".mp3") || old.ends_with(".wav"))
+                && (old == format!("{prefix}.mp3") || old == format!("{prefix}.wav") || old.starts_with(&format!("{prefix}-")));
+            if is_act_audio {
                 if dest.video.is_some() {
                     let _ = fs::create_dir_all(&older);
                     let _ = fs::rename(d.join(&old), video::free_path(&older, &old, |p| p.exists()));
@@ -4333,8 +4518,9 @@ mod edit {
     pub const LIB: &str = "Sound library";
     pub const GUIDE: &str = "edit-guide.xml";
     const TEXTS: [&str; 5] = ["shots.srt", "subtitles-youtube.srt", "sound-list.txt", "chapters.txt", "edit-checklist.txt"];
-    const SOURCES: [&str; 3] = ["02 Narration", "04 Video clips", "05 Infographics"];
+    const SOURCES: [&str; 4] = ["02 Narration", "03 Images", "04 Video clips", "05 Infographics"];
     const VIDEO_EXT: [&str; 3] = ["mov", "mp4", "m4v"];
+    const IMAGE_EXT: [&str; 4] = ["jpg", "jpeg", "png", "webp"];
     const AUDIO_EXT: [&str; 2] = ["mp3", "wav"];
     const MAX_ITEMS: usize = 3000;
     const MAX_SECS: f64 = 6.0 * 3600.0;
@@ -4433,7 +4619,7 @@ mod edit {
         let mut o = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE xmeml>\n<xmeml version=\"4\">\n");
         o += "\t<sequence id=\"sequence-1\">\n";
         o += &format!("\t\t<duration>{}</duration>\n\t\t{}\n\t\t<name>{}</name>\n\t\t<media>\n", s.frames.max(1), rate(), esc(&s.name));
-        let mut clip = |o: &mut String, c: &Clip, audio: bool| {
+        let mut clip = |o: &mut String, c: &Clip, audio: bool, gain: Option<&str>| {
             item += 1;
             let m = &s.media[c.media];
             *o += &format!("\t\t\t\t\t<clipitem id=\"clipitem-{item}\">\n");
@@ -4461,6 +4647,9 @@ mod edit {
             }
             if audio {
                 *o += "\t\t\t\t\t\t<sourcetrack><mediatype>audio</mediatype><trackindex>1</trackindex></sourcetrack>\n";
+                if let Some(level) = gain {
+                    *o += &format!("\t\t\t\t\t\t<filter><effect><name>Audio Levels</name><effectid>audiolevels</effectid><effectcategory>audiolevels</effectcategory><effecttype>audiolevels</effecttype><mediatype>audio</mediatype><parameter><parameterid>level</parameterid><name>Level</name><valuemin>0</valuemin><valuemax>3.98107</valuemax><value>{level}</value></parameter></effect></filter>\n");
+                }
             }
             *o += "\t\t\t\t\t</clipitem>\n";
         };
@@ -4468,7 +4657,7 @@ mod edit {
         for t in &s.video {
             o += "\t\t\t\t<track>\n";
             for c in t {
-                clip(&mut o, c, false);
+                clip(&mut o, c, false, None);
             }
             o += "\t\t\t\t\t<enabled>TRUE</enabled>\n\t\t\t\t\t<locked>FALSE</locked>\n\t\t\t\t</track>\n";
         }
@@ -4479,10 +4668,16 @@ mod edit {
             o += &format!("<group><index>{i}</index><numchannels>1</numchannels><downmix>0</downmix><channel><index>{i}</index></channel></group>");
         }
         o += "</outputs>\n";
-        for t in &s.audio {
+        for (ti, t) in s.audio.iter().enumerate() {
+            // A3 Ambience -> ~ -24 dB (0.0631), A4 Music -> ~ -20 dB (0.1) so dialogue stays clear on A1.
+            let gain = match ti {
+                2 => Some("0.0631"),
+                3 => Some("0.1"),
+                _ => None,
+            };
             o += "\t\t\t\t<track>\n";
             for c in t {
-                clip(&mut o, c, true);
+                clip(&mut o, c, true, gain);
             }
             o += "\t\t\t\t\t<enabled>TRUE</enabled>\n\t\t\t\t\t<locked>FALSE</locked>\n\t\t\t\t</track>\n";
         }
@@ -4566,10 +4761,79 @@ mod edit {
         Ok((name.to_string(), d))
     }
 
+    /// Reads duration in seconds from an MP4/MOV `mvhd` box (fast, pure Rust, no external process).
+    pub fn video_seconds(p: &Path) -> Option<f64> {
+        let mut buf = Vec::new();
+        let meta = fs::metadata(p).ok()?;
+        let file = fs::File::open(p).ok()?;
+        // Most MP4/MOV files place moov near the start or at the end; check first 256 KB, else last 256 KB.
+        let scan = |b: &[u8]| -> Option<f64> {
+            let mut i = 0;
+            while i + 28 < b.len() {
+                if &b[i..i + 4] == b"mvhd" {
+                    let ver = b[i + 4];
+                    if ver == 0 && i + 24 < b.len() {
+                        let scale = u32::from_be_bytes(b[i + 16..i + 20].try_into().ok()?) as f64;
+                        let dur = u32::from_be_bytes(b[i + 20..i + 24].try_into().ok()?) as f64;
+                        if scale > 0.0 && dur > 0.0 {
+                            let s = dur / scale;
+                            if s.is_finite() && s > 0.05 && s < MAX_SECS {
+                                return Some(s);
+                            }
+                        }
+                    } else if ver == 1 && i + 36 < b.len() {
+                        let scale = u32::from_be_bytes(b[i + 24..i + 28].try_into().ok()?) as f64;
+                        let dur = u64::from_be_bytes(b[i + 28..i + 36].try_into().ok()?) as f64;
+                        if scale > 0.0 && dur > 0.0 {
+                            let s = dur / scale;
+                            if s.is_finite() && s > 0.05 && s < MAX_SECS {
+                                return Some(s);
+                            }
+                        }
+                    }
+                }
+                i += 1;
+            }
+            None
+        };
+        file.take(262_144).read_to_end(&mut buf).ok()?;
+        if let Some(s) = scan(&buf) {
+            return Some(s);
+        }
+        if meta.len() > 262_144 {
+            use std::io::Seek;
+            let mut f2 = fs::File::open(p).ok()?;
+            f2.seek(std::io::SeekFrom::End(-262_144)).ok()?;
+            buf.clear();
+            f2.read_to_end(&mut buf).ok()?;
+            return scan(&buf);
+        }
+        None
+    }
+
     /// The files the Editing page matches against: sources in the video folder and the shared sound library.
     pub fn scan(root: &Path, v: &Value) -> Result<Value, Fail> {
         let (name, d) = video_dir(root, v)?;
         let list = |sub: &str| video::files(&d.join(sub));
+        let narr_files = list(video::NARR);
+        let clip_files = list(video::SUBS[3]);
+        let ig_files = list(video::SUBS[4]);
+        let mut narr_info = serde_json::Map::new();
+        for f in &narr_files {
+            if let Some((s, rate, ch)) = sound_info(&d.join(video::NARR).join(f)) {
+                narr_info.insert(f.clone(), json!({"seconds": (s * 1000.0).round() / 1000.0, "rate": rate, "channels": ch}));
+            }
+        }
+        let mut clip_durs = serde_json::Map::new();
+        for (sub, files) in [(video::SUBS[3], &clip_files), (video::SUBS[4], &ig_files)] {
+            for f in files {
+                if VIDEO_EXT.contains(&ext(f).as_str()) {
+                    if let Some(s) = video_seconds(&d.join(sub).join(f)) {
+                        clip_durs.insert(f.clone(), json!((s * 1000.0).round() / 1000.0));
+                    }
+                }
+            }
+        }
         let lib = library(root);
         let sounds: Vec<Value> = video::files(&lib)
             .into_iter()
@@ -4577,8 +4841,8 @@ mod edit {
             .take(400)
             .filter_map(|f| sound_info(&lib.join(&f)).map(|(s, _, _)| json!({"file": f, "seconds": (s * 1000.0).round() / 1000.0})))
             .collect();
-        Ok(json!({"folder": name, "dir": d.display().to_string(), "narration": list(video::NARR), "clips": list(video::SUBS[3]),
-            "infographics": list(video::SUBS[4]), "premiere": list(video::SUBS[7]), "images": list(video::SUBS[2]), "upload": list(video::SUBS[6]), "sounds": sounds,
+        Ok(json!({"folder": name, "dir": d.display().to_string(), "narration": narr_files, "narration_info": narr_info, "clips": clip_files,
+            "infographics": ig_files, "clip_durations": clip_durs, "premiere": list(video::SUBS[7]), "images": list(video::SUBS[2]), "upload": list(video::SUBS[6]), "sounds": sounds,
             "library": lib.display().to_string(), "library_exists": lib.is_dir()}))
     }
 
@@ -4604,14 +4868,19 @@ mod edit {
                     return Err((400, "The edit guide has too many clips.".into()));
                 }
                 let file = it["file"].as_str().unwrap_or("");
-                let ok_ext = if video { VIDEO_EXT.contains(&ext(file).as_str()) } else { AUDIO_EXT.contains(&ext(file).as_str()) };
+                let sub = it["sub"].as_str().unwrap_or("");
+                let is_img = video && [video::SUBS[2], video::SUBS[3]].contains(&sub) && IMAGE_EXT.contains(&ext(file).as_str());
+                let ok_ext = if video {
+                    VIDEO_EXT.contains(&ext(file).as_str()) || is_img
+                } else {
+                    AUDIO_EXT.contains(&ext(file).as_str())
+                };
                 if !video::valid_file(file) || !ok_ext {
                     return Err((400, format!("This file cannot go in the edit guide: {}", file.chars().take(80).collect::<String>())));
                 }
                 let (dir, place) = if it["lib"] == true {
                     (library(root), LIB.to_string())
                 } else {
-                    let sub = it["sub"].as_str().unwrap_or("");
                     if !SOURCES.contains(&sub) {
                         return Err((400, "The edit guide names a folder it may not use.".into()));
                     }
@@ -4632,13 +4901,21 @@ mod edit {
                         let kind = if video {
                             Kind::Video
                         } else if place == video::NARR {
-                            Kind::Audio { rate: 44100, channels: 1 }
+                            let (_, rate, channels) = sound_info(&path).unwrap_or((0.0, 44100, 1));
+                            Kind::Audio { rate, channels }
                         } else {
                             let (_, rate, channels) = sound_info(&path).unwrap_or((0.0, 48000, 2));
                             Kind::Audio { rate, channels }
                         };
+                        let real_secs = if is_img {
+                            secs
+                        } else if video {
+                            video_seconds(&path).unwrap_or(secs)
+                        } else {
+                            sound_info(&path).map(|(s, _, _)| s).unwrap_or(secs)
+                        };
                         seen.push(path.clone());
-                        media.push(Media { name: file.to_string(), url: path_url(&path.display().to_string()), frames: frames(secs), kind });
+                        media.push(Media { name: file.to_string(), url: path_url(&path.display().to_string()), frames: frames(real_secs.max(secs)), kind });
                         media.len() - 1
                     }
                 };
@@ -4863,6 +5140,14 @@ mod edit {
             assert!(x.contains("<pathurl>file://localhost/C%3a/L/whoosh%20%26%20co.wav</pathurl>"));
             assert!(x.contains("<channelcount>1</channelcount>"));
             assert!(x.contains("<sourcetrack><mediatype>audio</mediatype><trackindex>1</trackindex></sourcetrack>"));
+            // A3 Ambience & A4 Music include Audio Levels ducking filters when clips exist on them.
+            let mut ducked = sample();
+            ducked.audio[2].push(Clip { media: 4, start: 0, end: 20, inp: 0 });
+            ducked.audio[3].push(Clip { media: 4, start: 0, end: 20, inp: 0 });
+            let xd = xml(&ducked);
+            well_formed(&xd).unwrap();
+            assert!(xd.contains("<value>0.0631</value>"));
+            assert!(xd.contains("<value>0.1</value>"));
             // Video clips carry only a video stream, so their sound is not placed.
             let clip = &x[x.find("<name>clip-1-1.mp4</name>").unwrap()..];
             let clip = &clip[..clip.find("</clipitem>").unwrap()];
@@ -4967,6 +5252,42 @@ mod edit {
             assert!(x.contains("Sound%20library/low%20growl.wav</pathurl>") && x.contains("<samplerate>48000</samplerate></samplecharacteristics><channelcount>2</channelcount>"));
             let _ = fs::remove_dir_all(&base);
         }
+
+        #[test]
+        fn sequence_accepts_images_from_03_images_on_v1() {
+            let root = std::env::temp_dir().join(format!("terra-img-seq-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&root);
+            let vd = root.join("2026-11-30 Test");
+            fs::create_dir_all(vd.join("03 Images")).unwrap();
+            fs::write(vd.join("03 Images").join("shot-1-1.png"), b"PNG").unwrap();
+            let v = json!({
+                "folder": "2026-11-30 Test",
+                "title": "Test",
+                "seconds": 10.0,
+                "tracks": {
+                    "V1": [{"sub": "03 Images", "file": "shot-1-1.png", "start": 0.0, "end": 5.0, "in": 0.0, "seconds": 5.0}],
+                    "V2": [], "V3": [], "A1": [], "A2": [], "A3": [], "A4": []
+                },
+                "markers": []
+            });
+            let seq = sequence(&root, &vd, &v).unwrap();
+            assert_eq!(seq.video[0].len(), 1);
+            assert_eq!(seq.media[0].frames, 150);
+            let x = xml(&seq);
+            well_formed(&x).unwrap();
+            assert!(x.contains("03%20Images/shot-1-1.png"));
+            // Also accept shot-*.jpg stored inside 04 Video clips.
+            fs::write(vd.join("04 Video clips").join("shot-2-1.jpg"), b"JPG").ok();
+            let _ = fs::create_dir_all(vd.join("04 Video clips"));
+            fs::write(vd.join("04 Video clips").join("shot-2-1.jpg"), b"JPG").unwrap();
+            let v2 = json!({
+                "folder": "2026-11-30 Test", "title": "Test2", "seconds": 10.0,
+                "tracks": { "V1": [{"sub": "04 Video clips", "file": "shot-2-1.jpg", "start": 0.0, "end": 4.0, "in": 0.0, "seconds": 4.0}],
+                    "V2": [], "V3": [], "A1": [], "A2": [], "A3": [], "A4": [] }, "markers": []
+            });
+            assert_eq!(sequence(&root, &vd, &v2).unwrap().video[0].len(), 1);
+            let _ = fs::remove_dir_all(&root);
+        }
     }
 }
 
@@ -4975,7 +5296,7 @@ fn first_run_setup(dir: &Path, c: &mut Config) {
     let Ok(entries) = fs::read_dir(&exe_dir) else { return };
     let files: Vec<PathBuf> = entries.flatten().map(|e| e.path()).filter(|p| p.is_file()).collect();
     let name_of = |p: &PathBuf| p.file_name().and_then(|n| n.to_str()).unwrap_or("").to_lowercase();
-    let profile_empty = c.profile["name"].as_str().map_or(true, |n| n.trim().is_empty());
+    let profile_empty = c.profile["name"].as_str().is_none_or(|n| n.trim().is_empty());
     if profile_empty {
         if let Some(p) = files.iter().find(|p| { let n = name_of(p); n.starts_with("profil") && n.ends_with(".json") }) {
             if let Some(v) = fs::read(p).ok().filter(|b| b.len() < 64 * 1024).and_then(|b| serde_json::from_slice::<Value>(&b).ok()).filter(Value::is_object) {
@@ -5063,7 +5384,7 @@ fn iso_date(s: &str) -> String {
         return s.get(..10).unwrap_or("").to_string();
     }
     const MONTHS: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-    let parts: Vec<&str> = s.split(|c: char| c == ' ' || c == ',').filter(|p| !p.is_empty()).collect();
+    let parts: Vec<&str> = s.split([' ', ',']).filter(|p| !p.is_empty()).collect();
     if parts.len() == 3 {
         let m = MONTHS.iter().position(|m| parts[0].to_lowercase().starts_with(m));
         if let (Some(m), Ok(d), Ok(y)) = (m, parts[1].parse::<u32>(), parts[2].parse::<u32>()) {
@@ -5209,11 +5530,16 @@ mod tests {
     fn claude_inbox_goes_to_front_of_ideas_once() {
         let dir = std::env::temp_dir().join(format!("terra-inbox-{}", std::process::id()));
         let _ = fs::create_dir_all(&dir);
-        fs::write(dir.join("claude-inbox.json"), r#"{"ideas":[{"title":"Epicyon: Biggest Dog","subject":"Epicyon"},{"title":"Old one","subject":"X"}]}"#).unwrap();
-        let mut all = json!({"ideas":{"at":1,"data":{"ideas":[{"title":"Old one","subject":"X"}],"want":1}}});
-        assert_eq!(take_claude_inbox(&dir, &mut all), 1);
+        fs::write(dir.join("claude-inbox.json"), r#"{"ideas":[{"title":"Epicyon: Biggest Dog","subject":"Epicyon"},{"title":"Old one","subject":"X"}],"briefs":[{"kind":"quote","title":"Reaches Its Limit","detail":"and that is where the evidence reaches its limit","seconds":6,"quote":"And that is where the evidence reaches its limit."}]}"#).unwrap();
+        let mut all = json!({
+            "ideas":{"at":1,"data":{"ideas":[{"title":"Old one","subject":"X"}],"want":1}},
+            "plans":{"data":[{"id":"v1","title":"Peking Man","status":"edit"}]}
+        });
+        assert_eq!(take_claude_inbox(&dir, &mut all), 2);
         assert_eq!(all["ideas"]["data"]["ideas"][0]["title"], "Epicyon: Biggest Dog");
         assert_eq!(all["ideas"]["data"]["want"], 2);
+        assert_eq!(all["work"]["data"]["v1"]["briefs"]["list"].as_array().unwrap().len(), 1);
+        assert_eq!(all["work"]["data"]["v1"]["briefs"]["list"][0]["kind"], "quote");
         assert!(!dir.join("claude-inbox.json").exists());
         assert_eq!(take_claude_inbox(&dir, &mut all), 0);
         let _ = fs::remove_dir_all(&dir);
@@ -5240,8 +5566,7 @@ mod tests {
         assert_eq!(from_hex("abc"), None);
         let dir = std::env::temp_dir().join(format!("ts-test-{}", now()));
         fs::create_dir_all(&dir).unwrap();
-        let mut c = Config::default();
-        c.api_key = "sk-ant-x".into();
+        let c = Config { api_key: "sk-ant-x".into(), ..Default::default() };
         save_config(&dir, &c).unwrap();
         assert_eq!(load_config(&dir).api_key, "sk-ant-x");
         let _ = fs::remove_dir_all(&dir);
@@ -5263,9 +5588,7 @@ mod tests {
     fn kie_key_survives_save_and_load() {
         let dir = std::env::temp_dir().join(format!("ts-kie-{}-{}", now(), std::process::id()));
         fs::create_dir_all(&dir).unwrap();
-        let mut c = Config::default();
-        c.kie_key = "kie-secret".into();
-        c.image_provider = "kie".into();
+        let c = Config { kie_key: "kie-secret".into(), image_provider: "kie".into(), ..Default::default() };
         save_config(&dir, &c).unwrap();
         let back = load_config(&dir);
         assert_eq!((back.kie_key.as_str(), back.image_provider.as_str()), ("kie-secret", "kie"));
@@ -5284,11 +5607,12 @@ mod tests {
     fn audio_urls_cannot_leave_the_narration_folders() {
         let base = std::env::temp_dir().join(format!("terra-test-audio-{}", std::process::id()));
         let app = base.as_path();
-        for bad in ["..%2F..%2Fsecret.mp3", "../x.mp3", "%2e%2e/x.mp3", "a/b/c.mp3", "x.wav", "2026-11-20%20Smilodon/..%2Fx.mp3",
+        for bad in ["..%2F..%2Fsecret.mp3", "../x.mp3", "%2e%2e/x.mp3", "a/b/c.mp3", "x.exe", "2026-11-20%20Smilodon/..%2Fx.mp3",
             "..%5Cx.mp3", "2026-11-20%20Smilodon/x.mp3%3Aevil", "x.mp3%00", "", "/x.mp3"] {
             assert_eq!(audio_path(app, bad), None, "{bad:?}");
         }
         assert!(audio_path(app, "smilodon-1731480000.mp3").is_some_and(|p| p.ends_with("smilodon-1731480000.mp3")));
+        assert!(audio_path(app, "smilodon-1731480000.wav").is_some_and(|p| p.ends_with("smilodon-1731480000.wav")));
 
         let dl = base.join("Downloads");
         let narr = pack::root_in(&dl).join("2026-11-20 Smilodon").join(video::NARR);
@@ -5300,6 +5624,13 @@ mod tests {
         assert_eq!(audio_in(&dl, "2026-11-20%20Smilodon/missing-1731480000.mp3"), None);
         assert_eq!(audio_in(&dl, "2026-11-20%20Smilodon%2F..%2F..%2F/x-1731480000.mp3"), None);
         assert_eq!(audio_in(&dl, "smilodon-1731480000.mp3"), Some(dl.join("smilodon-1731480000.mp3")));
+
+        let imgs = pack::root_in(&dl).join("2026-11-20 Smilodon").join(video::SUBS[2]);
+        fs::create_dir_all(&imgs).unwrap();
+        fs::write(imgs.join("shot-1-1.png"), b"PNG").unwrap();
+        assert_eq!(vmedia_path(&dl, "2026-11-20%20Smilodon/03%20Images/shot-1-1.png").map(|x| x.1), Some("image/png"));
+        assert!(vmedia_path(&dl, "2026-11-20%20Smilodon/01%20Script/secret.txt").is_none());
+        assert!(vmedia_path(&dl, "2026-11-20%20Smilodon/03%20Images/..%2Fevil.png").is_none());
         let _ = fs::remove_dir_all(&base);
     }
 
@@ -5824,7 +6155,7 @@ mod youtube {
             assert_eq!(r.last, "20261119");
             assert!(!m.contains_key("v2"));
             let p = "video_id,video_thumbnail_impressions,video_thumbnail_impressions_ctr\nv1,100,4.5\n".to_string();
-            assert!(!ctr_is_fraction(&[p.clone()]));
+            assert!(!ctr_is_fraction(std::slice::from_ref(&p)));
             let mut m = Default::default();
             reach_add(&p, false, &mut m);
             assert!((m["v1"].clicks - 4.5).abs() < 1e-9);

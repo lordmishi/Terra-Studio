@@ -1,8 +1,8 @@
-TERRA STUDIO 3.0.0 (Windows 10/11, 64-bit)
+TERRA STUDIO 5.0.0 (Windows 10/11, 64-bit)
 ==========================================
 
 INSTALL
-Easiest: double-click TerraStudio-Setup-3.0.0.exe, then Next and Install.
+Easiest: double-click TerraStudio-Setup-5.0.0.exe, then Next and Install.
 No admin rights needed. A "Terra Studio" shortcut appears in the Start
 Menu and on the desktop. Uninstall through Settings > Apps.
 Zip version (no install): click "Extract all" first; do not run
@@ -12,6 +12,86 @@ UPDATING
 Run the new installer, or extract the new zip and open TerraStudio.exe.
 If the old version is still running, the new one closes it. Your data and
 settings are kept (they live in %APPDATA%\TerraStudio).
+
+NEW IN 5.0.0
+- 1-Click Rough Cut MP4 Export (Editing > Export Rough Cut MP4):
+  * Renders a full 1920x1080 30fps rough-cut.mp4 directly into 08 Premiere
+    using local FFmpeg — joining A1 narration (+ 1s pauses) with placed
+    V1 clips, moving stills, images, and dark editorial slates for gaps.
+- Smart V1 Dual-Folder Image Support (03 Images & 04 Video clips):
+  * Generated shot-*.jpg/png/webp images are now automatically detected
+    and placed on V1 whether saved in 03 Images or 04 Video clips.
+- HyperScene Documentary Scene Engine (Make video > Infographics):
+  * New "+ Add Documentary Scene" button renders full-screen 1080p
+    editorial documentary scenes (kicker, lead, hero headline, italic
+    tail, and optional crimson archival stamp) as .mp4 in 05 Infographics.
+- AI Retention & Test-and-Compare Doctor (Dashboard > After publishing):
+  * Shows average view duration & % watched alongside CTR, diagnoses
+    Packaging vs. Hook Mismatch vs. Retention bottlenecks, and suggests
+    3 distinct Test & Compare thumbnail/title angles for Watch Time Share.
+
+NEW IN 4.0.0
+- Live Sequence Preview Player (Editing > Timeline & Markers):
+  * Play/pause and scrub directly across your whole video inside Terra
+    Studio using the real act audio in 02 Narration, synced V1 visuals
+    (clips, moving stills, and 03 Images via /api/vmedia), V2 infographic
+    badges, V3 text labels, and live narration subtitles.
+  * Clicking any timeline block or shot row seeks the preview playhead.
+- V1 Shot Coverage Map & Gap Finder (Editing > Timeline & Markers):
+  * See exact shot coverage (Clip / Moving Still / Image / Gap) with
+    All / Gaps / Placed filters and 1-click Copy prompt for missing shots.
+- Whisper Exact Cue Sync & Auto-Trim Silence (Make video > Edit pack):
+  * Optional "Trim long pauses (>0.65s)" before -16 LUFS levelling in
+    Level and join.
+  * New "Sync exact Whisper cues" button analyzes act audio with Whisper
+    to write word-accurate cues and update Premiere & YouTube subtitles
+    (especially useful for Gemini 3.8 Flash TTS takes).
+- Audio preview route (/api/audio/) now supports both .mp3 and .wav.
+
+NEW IN 3.2.0
+- Full V1 visual placement in Premiere XML (Clips + Moving Stills + Images):
+  * Editing > Send to Premiere now automatically places video clips
+    (04 Video clips/clip-*), Moving Stills (04 Video clips/still-shot-*),
+    AND generated shot images (03 Images/shot-*) onto V1 aligned to their
+    narration-matched shots.
+  * Premiere XML now automatically applies Audio Levels ducking on A3
+    Ambience (~ -24 dB) and A4 Music (~ -20 dB) so narration stays clear
+    immediately on import.
+- Manual "+ Add Kinetic Text" button in Make video > Infographics:
+  * Create transparent ProRes 4444 KineticText overlays directly from any
+    narration line without needing AI, preview them, and auto-sync onto V2.
+- Claude Desktop inbox pickup fix:
+  * Infographic & KineticText briefs sent via TerraMCP (add_infographic_brief)
+    now import automatically into the active video's Infographics list.
+- Installer & versioning aligned to 3.2.0.
+
+NEW IN 3.1.0
+- Premiere Pro voice-to-visual timeline sync fix:
+  * Editing > Send to Premiere now reads the real audio duration, sample
+    rate, and channels of every act file in 02 Narration directly from
+    disk (scaling word cues proportionally if an act was levelled/re-voiced)
+    and reads exact .mp4/.mov durations from 04 Video clips & 05 Infographics.
+  * Flow video clips (04 Video clips) are now matched to the exact shot in
+    their act whose narration shares content keywords with the clip prompt,
+    instead of guessing a random motion verb or spreading clips evenly.
+  * Infographics (05 Infographics) now use fuzzy token-window matching as a
+    fallback after exact matching so minor wording edits never drop or
+    misalign graphics on V2.
+- Built-in Gemini 3.8 Flash TTS + Voice Design Studio (Settings > Voice over):
+  * Design persistent custom documentary narrator personas from text
+    (POST /v1beta/voices), audition WAV previews inline, manage/delete
+    saved voices, and steer delivery style (speech_metadata.style) using
+    your existing Gemini API key.
+- New Clip Maker template: KineticText (transparent ProRes 4444 .mov):
+  * Create bold documentary kinetic typography / quote overlays directly in
+    the Infographics step and drop them onto V2 in Premiere.
+- Upload & Retention tools:
+  * 1-click Copy Auto-Chapters in Make video > Upload using exact audio
+    durations (including 1 s act pauses).
+  * Check before upload now verifies first-30s Hook vs. Title & Thumbnail
+    alignment to protect Test & Compare watch time share.
+- Expanded TerraMCP.exe (9 tools): added get_active_video and
+  add_infographic_brief for Claude Desktop collaboration.
 
 NEW IN 3.0.0
 - Direct Google Flow inside Terra Studio (no Chrome extension needed):

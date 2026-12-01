@@ -23,7 +23,7 @@
     <div class="rail-sp"></div>
     <button type="button" class="rail-plus" id="rail-plus" aria-label="New content plan" data-tip="New plan"><i aria-hidden="true">+</i><span>New plan</span></button>
     <button type="button" class="skin" id="skin-tog" role="switch" aria-checked="false" aria-label="Dark look" data-tip="Switch light / dark"><u aria-hidden="true"><i class="sun"><svg viewBox="0 0 14 14"><circle cx="7" cy="7" r="2.5"/><path d="M7 .75v1.5M7 11.75v1.5M.75 7h1.5M11.75 7h1.5M2.6 2.6l1.05 1.05M10.35 10.35l1.05 1.05M2.6 11.4l1.05-1.05M10.35 3.65l1.05-1.05"/></svg></i><i class="moon"><svg viewBox="0 0 14 14"><path d="M12.25 8.4A5.6 5.6 0 0 1 5.6 1.75a5.6 5.6 0 1 0 6.65 6.65"/></svg></i></u><span id="skin-name">Light look</span></button>
-    <p class="ver">v3.0.0</p>
+    <p class="ver">v5.0.0</p>
   </aside>
   <aside class="side" aria-label="Calendar and schedule">
     <div class="box calw">
@@ -390,7 +390,7 @@
         <h4>Check before upload</h4>
         <p class="sub">The AI checks the facts in the script, the title, description and tags. The app checks chapters and thumbnails itself. It only gives a list; you decide.</p>
         <div data-runw="upcheck"></div>
-        <div class="chips" style="margin-top:10px"><button type="button" class="btn" id="mk-upcheck" data-run="upcheck">Check before upload</button></div>
+        <div class="chips" style="margin-top:10px"><button type="button" class="btn" id="mk-upcheck" data-run="upcheck">Check before upload</button><button type="button" class="btn ghost" id="mk-autochap">Copy Auto-Chapters</button></div>
         <div class="status" id="s-upcheck" role="status"></div>
         <div id="o-upcheck"></div>
       </div>
@@ -691,13 +691,31 @@
 
       <form class="tool" id="f-voice" data-set-panel="voice">
         <h2>Voice over</h2>
-        <p class="hint">Turns the full narration into MP3 audio. Use local VoiceStudio (free, unlimited) or ElevenLabs.</p>
+        <p class="hint">Turns the full narration into audio. Use local VoiceStudio (free), Gemini 3.8 Flash TTS + Voice Design (uses your Gemini key), or ElevenLabs.</p>
         <label for="cfg-vprov">Make voice over with
           <select id="cfg-vprov">
             <option value="voicestudio">VoiceStudio (local on this PC, free)</option>
+            <option value="gemini">Gemini 3.8 Flash TTS + Voice Design (Google AI)</option>
             <option value="eleven">ElevenLabs (API key, paid character quota)</option>
           </select>
         </label>
+        <div id="grp-vgem" class="grp" hidden>
+          <p class="note">Uses your Gemini API key from <strong>AI provider</strong> (or Thumbnail images key). Design a custom persistent documentary narrator from text, audition it immediately, and steer emotion per script.</p>
+          <div class="chips"><button class="btn ghost" type="button" id="cfg-gtts-load">Load Gemini voices</button><button class="btn ghost" type="button" id="cfg-gtts-del">Delete selected custom voice</button></div>
+          <label for="cfg-gtts-voice">Narrator voice<select id="cfg-gtts-voice"><option value="Charon">Charon (Prebuilt · Informative, deep documentary narrator)</option><option value="Fenrir">Fenrir (Prebuilt · Rich storytelling voice)</option><option value="Kore">Kore (Prebuilt · Firm, clear documentary narrator)</option><option value="Aoede">Aoede (Prebuilt · Warm, calm narrative voice)</option></select></label>
+          <label for="cfg-gtts-model">TTS model<select id="cfg-gtts-model"><option value="gemini-3.8-flash-tts">Gemini 3.8 Flash TTS (best quality)</option><option value="gemini-3.8-flash-lite-tts">Gemini 3.8 Flash-Lite TTS (faster, lower cost)</option></select></label>
+          <label for="cfg-gtts-style">Default delivery style (optional)<input id="cfg-gtts-style" autocomplete="off" placeholder="e.g. calm documentary narrator with quiet suspense"></label>
+          <details class="fold"><summary>Voice Design Studio — create a custom narrator from text</summary>
+            <div class="row2">
+              <label for="vd-name">Voice name<input id="vd-name" autocomplete="off" placeholder="e.g. Warm British Documentary Narrator"></label>
+              <label for="vd-gender">Gender<select id="vd-gender"><option value="male">Male</option><option value="female">Female</option></select></label>
+            </div>
+            <label for="vd-lang">Language code<input id="vd-lang" value="en-US" placeholder="en-US, en-GB, id-ID"></label>
+            <label for="vd-prompt">Vocal persona description (age, timbre, accent, baseline delivery)<textarea id="vd-prompt" rows="3" placeholder="A warm, deep-voiced natural history narrator in his late 40s with a calm, measured cadence and subtle authority."></textarea></label>
+            <div class="chips"><button class="btn ghost" type="button" id="cfg-gtts-design">Design &amp; preview voice</button></div>
+            <div id="vd-preview"></div>
+          </details>
+        </div>
         <div id="grp-vs" class="grp">
           <p class="note">Terra Studio starts VoiceStudio automatically in the background when needed. Click <strong>Load voices &amp; engines</strong> to refresh, or open the VoiceStudio app to record or edit voice profiles. Commercial-OK engines for YouTube include VoxCPM2, CosyVoice 3, and KittenTTS.</p>
           <label for="cfg-vsurl">VoiceStudio URL<input id="cfg-vsurl" autocomplete="off" placeholder="http://127.0.0.1:3900"></label>
@@ -1556,11 +1574,13 @@ function pkTools(f,s,p){const id=mkId(),w=s.w;if(!w.folder)return "";const S=ED.
   if(s.todo)return stills;
   const n=s.acts.length,files=p.acts.slice(0,n).map(a=>a?.file).filter(Boolean),vk=tlKey(id,"voice"),nk=tlKey(id,"names"),nr=TL.res[nk]?.data;
   const names=nr?`<ul class="tl-names">${nr.acts.map((a,i)=>`<li><b>Act ${i+1}</b> ${a.odd.length?a.odd.map(o=>o.heard?`<span class="tl-odd">“${esc(o.name)}” sounded like “${esc(o.heard)}” at ${tlClock(o.at)}</span>`:`<span class="tl-odd">“${esc(o.name)}” was not heard</span>`).join(""):`<span class="ok">All names sounded right.</span>`}</li>`).join("")}</ul><p class="note">Whisper can mishear rare names too, so listen at the time shown before you voice an act again.</p>`:"";
+  const ck=tlKey(id,"cues"),tight=!!TL.tighten;
   return stills+`<section class="tl-box tl-voice" aria-labelledby="tl-v-h"><h4 id="tl-v-h">Voice tools (free, on this PC)</h4>${gate}
-    ${ready?`<div class="tl-two"><div><p class="note"><b>Even loudness and one long MP3.</b> Every act gets the same loudness (-16 LUFS), saved in 02 Narration\\levelled, and the acts are joined with 1 s pauses into voice-all-acts.mp3. ${voiceVS()?"Runs locally on this PC.":"No ElevenLabs characters used."}</p>
+    ${ready?`<div class="tl-two"><div><p class="note"><b>Even loudness and one long MP3.</b> Every act gets the same loudness (-16 LUFS), saved in 02 Narration\\levelled, and the acts are joined with 1 s pauses into voice-all-acts.mp3.</p>
+      <label class="ck-f" style="margin-bottom:8px;display:flex;align-items:center;gap:8px"><input type="checkbox" id="tl-tighten"${tight?" checked":""}><span>Trim long pauses (&gt;0.65s) before levelling</span></label>
       <button type="button" class="btn ghost sm" data-tl-voice${TL.run[vk]?" disabled":""}>Level and join the ${n} acts</button>${tlSt(vk)}</div>
-      <div><p class="note"><b>Check names with Whisper.</b> Whisper listens to each act and lists genus and place names that sounded wrong, with the time. The first use downloads Whisper (about 150 MB).</p>
-      <button type="button" class="btn ghost sm" data-tl-names${TL.run[nk]?" disabled":""}>Check names in ${n} acts</button>${tlSt(nk)}${names}</div></div>`:""}</section>`}
+      <div><p class="note"><b>Whisper name check &amp; exact cue sync.</b> Check tricky names or sync word-accurate subtitles &amp; Premiere timestamps from the actual audio (great for Gemini TTS).</p>
+      <div class="chips"><button type="button" class="btn ghost sm" data-tl-names${TL.run[nk]?" disabled":""}>Check names in ${n} acts</button><button type="button" class="btn ghost sm" data-tl-cues${TL.run[ck]?" disabled":""}>Sync exact Whisper cues</button></div>${tlSt(nk)}${tlSt(ck)}${names}</div></div>`:""}</section>`}
 async function tlStill(x){const id=mkId(),w=mkW();if(!w.folder)return false;const k=tlKey(id,"still:"+x),i=(ED.scan[id]?.images||[]).indexOf(x),mv=TL.move[x]||["in","out","left","right"][Math.max(0,i)%4];
   await tlGo(k,{_id:id,kind:"still",folder:w.folder,file:x,move:mv},r=>({msg:`Saved as ${r.file} in 04 Video clips.`}),tlRe);return !TL.res[k]?.error}
 async function tlStillAll(){const id=mkId(),S=ED.scan[id];if(!S||TL.stillAll)return;const clips=S.clips||[];
@@ -1589,7 +1609,8 @@ function tlEdit(id,P,S){const w=work(id),p=plans().find(x=>x.id===id);if(!w.fold
           <p class="note">A Short works best as a self-contained moment: a hook, one fact, an ending. The suggestions start at act openings and 3 s before infographics; these times follow the edit guide, so check them if you changed the cut.</p>`}</div>
     </div></section>`}
 const tlAt=s=>{const m=String(s||"").trim().match(/^(\d+)(?::(\d{1,2}))?$/);return m?(m[2]!=null?+m[1]*60+ +m[2]:+m[1]):null};
-document.addEventListener("change",e=>{const m=e.target.closest?.("[data-tl-move]");if(m){TL.move[m.dataset.tlMove]=m.value;return}
+document.addEventListener("change",e=>{if(e.target.id==="tl-tighten"){TL.tighten=e.target.checked;return}
+  const m=e.target.closest?.("[data-tl-move]");if(m){TL.move[m.dataset.tlMove]=m.value;return}
   const sh=e.target.closest?.("[data-tl-sh]");if(sh){const o=TL.short[ED.id];if(!o)return;o[sh.dataset.tlSh]=sh.value;if(sh.dataset.tlSh==="start"){edRender();if(sh.value==="custom")$('[data-tl-sh="at"]')?.focus()}}});
 document.addEventListener("input",e=>{const sh=e.target.closest?.("[data-tl-sh]");if(sh&&sh.tagName==="INPUT"){const o=TL.short[ED.id];if(o)o[sh.dataset.tlSh]=sh.value}});
 document.addEventListener("toggle",e=>{if(e.target.id==="tl-stills")TL.openStills=e.target.open},true);
@@ -1600,8 +1621,9 @@ document.addEventListener("click",e=>{const t=e.target.closest?.("button");if(!t
   if(t.hasAttribute("data-tl-stillstop")){TL.stillStop=true;t.disabled=true;t.textContent="Stopping after this one";return}
   if(t.hasAttribute("data-tl-rescan")){edScan(mkId(),true).then(tlRe);return}
   if(t.hasAttribute("data-tl-rescan-ed")){edScan(ED.id,true).then(tlRe);return}
-  if(t.hasAttribute("data-tl-voice")||t.hasAttribute("data-tl-names")){const id=mkId(),f=lastNarr;if(!f)return;const s=pkState(f),n=s.acts.length,files=s.p.acts.slice(0,n).map(a=>a?.file);if(files.some(x=>!x))return;
-    if(t.hasAttribute("data-tl-voice"))tlGo(tlKey(id,"voice"),{_id:id,kind:"voice",folder:s.w.folder,acts:files},r=>({msg:`Saved ${r.file} in 02 Narration, and ${plural((r.levelled||[]).length,"levelled act")} in 02 Narration\\levelled.`}),tlRe);
+  if(t.hasAttribute("data-tl-voice")||t.hasAttribute("data-tl-names")||t.hasAttribute("data-tl-cues")){const id=mkId(),f=lastNarr;if(!f)return;const s=pkState(f),n=s.acts.length,files=s.p.acts.slice(0,n).map(a=>a?.file);if(files.some(x=>!x))return;
+    if(t.hasAttribute("data-tl-voice"))tlGo(tlKey(id,"voice"),{_id:id,kind:"voice",folder:s.w.folder,acts:files,tighten:!!TL.tighten},r=>({msg:`Saved ${r.file} in 02 Narration, and ${plural((r.levelled||[]).length,"levelled act")} in 02 Narration\\levelled${r.tightened?" (long pauses trimmed)":""}.`}),tlRe);
+    else if(t.hasAttribute("data-tl-cues"))tlGo(tlKey(id,"cues"),{_id:id,kind:"cues",folder:s.w.folder,acts:files},r=>{const res=r.acts||[];res.forEach((a,i)=>{if(s.p.acts[i]){if(a.seconds>0.1)s.p.acts[i].seconds=a.seconds;if(Array.isArray(a.cues)&&a.cues.length)s.p.acts[i].cues=a.cues}});saveWork();return {msg:`Synced exact Whisper cues across ${res.length} acts. Subtitles & Premiere timeline updated.`}},tlRe);
     else tlGo(tlKey(id,"names"),{_id:id,kind:"names",folder:s.w.folder,acts:s.acts.map((a,i)=>({file:files[i],names:tlNames(a.text)}))},r=>{const odd=r.acts.reduce((k,a)=>k+a.odd.length,0);return {msg:odd?`${plural(odd,"name")} to listen to, below.`:"Every name sounded right."}},tlRe);return}
   if(t.hasAttribute("data-tl-check")){const id=ED.id,w=work(id);tlGo(tlKey(id,"check"),{_id:id,kind:"check",folder:w.folder},r=>({msg:""}),tlRe);return}
   if(t.hasAttribute("data-tl-short")){const id=ED.id,w=work(id),o=TL.short[id];if(!o?.file)return;const k=tlKey(id,"short");
@@ -1634,7 +1656,7 @@ document.addEventListener("click",async e=>{
   if(e.target.closest("#pk-open")){const w=mkW(),slug=w.pack?.slug;if(!slug&&!w.folder)return;const r=w.folder?await pkPost("/api/video/open",{name:w.folder}):await pkPost("/api/pack/open",{slug});if(r.error&&!PK.run){PK={run:false,at:-1,msg:r.error,err:true,id:mkId()};pkRender(lastNarr)}}});
 
 /* Infographic briefs: the app finds the moments; the clip maker below renders them. */
-const IG_KIND={size:["Size comparison","size-comparison"],number:["Big number","big-number"],map:["Map","map"],timeline:["Timeline","timeline"],chart:["Chart","chart"]};
+const IG_KIND={size:["Size comparison","size-comparison"],number:["Big number","big-number"],map:["Map","map"],timeline:["Timeline","timeline"],chart:["Chart","chart"],quote:["Kinetic text","kinetic-text"],hscene:["Documentary scene (full-screen)","hyper-scene"]};
 const igNorm=s=>String(s||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
 let IG={msg:"",err:false,show:0};
 // Where the quoted sentence is spoken: real cue times when a finished pack matches this script, else 145 words per minute.
@@ -1645,7 +1667,7 @@ function igTime(f,quote,cues){const all=igNorm(narrText(f)),q=igNorm(quote);if(!
     if(Math.abs(tot-nw)<=nw*.03){let k=0;for(let i=0;i<cues.length;i++){if(wi<k+cw[i])return {t:cues[i].start+(cues[i].end-cues[i].start)*(wi-k)/cw[i],real:true};k+=cw[i]}}}
   return {t:wi/SC_WPM*60,real:false}}
 function igCues(f){const s=pkState(f);return s.p.done&&!s.todo?pkCues(s.p,s.acts.length):null}
-const igName=(m,i)=>`${String(i+1).padStart(2,"0")}-${IG_KIND[m.kind][1]}.mov`;
+const igName=(m,i)=>`${String(i+1).padStart(2,"0")}-${IG_KIND[m.kind][1]}.${m.kind==="hscene"?"mp4":"mov"}`;
 function igBrief(f,m,i,cues){const at=igTime(f,m.quote,cues),name=(CFG.profile?.name||"").trim();
   return `Use the Remotion skill. Make one ${m.seconds}-second clip: 1920x1080, 30 fps, ${m.seconds*30} frames. Transparent background, rendered as ProRes 4444 (.mov with alpha), so it overlays footage in Premiere.
 
@@ -1664,7 +1686,7 @@ The numbers in these briefs come from the script. Check them the same way you ch
 function igCost(f){return costTag({input_tokens:(channelContext().length+2600+narrText(f).length)/4,output_tokens:1400},"ig")}
 /* Clip maker (2.7): Make clip fills a template and renders it on this PC with no AI. Make with AI writes a custom clip
    for a brief no template fits, shows a still first, and saves only when asked. */
-const CK_TPL={number:"BigNumber",size:"SizeCompare",map:"MapRange",timeline:"Timeline",chart:"BarChart"};
+const CK_TPL={number:"BigNumber",size:"SizeCompare",map:"MapRange",timeline:"Timeline",chart:"BarChart",quote:"KineticText",hscene:"HyperScene"};
 const CK_SHAPES=[["hyena","Hyena"],["hyena-heavy","Heavy hyena"],["bigcat","Big cat"],["bear","Bear"],["elephant","Elephant or mammoth"],["whale","Whale"],["bird","Big bird"]];
 const CK_REGIONS=[["africa","Africa"],["europe","Europe"],["middle-east","Middle East"],["asia","Asia"],["east-asia","East Asia"],["north-america","North America"],["south-america","South America"],["australia","Australia"]];
 const CK_SPEC=`"tpl" holds the boxes of the clip template for that kind. Use only facts from the narration; map pins may use the well-known location of a site the narration names.
@@ -1672,7 +1694,8 @@ const CK_SPEC=`"tpl" holds the boxes of the clip template for that kind. Use onl
 - number: {"kicker":"","value":"the number as written, for example ~40 or 1,100","label":"what it counts","caption":"short or empty"}
 - map: {"kicker":"","title":"","regions":["africa|europe|middle-east|asia|east-asia|north-america|south-america|australia"],"pins":[{"name":"","lat":0,"lon":0}],"caption":""}. Up to 4 pins.
 - timeline: {"kicker":"","title":"","unit":"years ago|year","rows":[{"label":"","from":0,"to":0}],"marks":[{"at":0,"label":""}],"highlight":0}. Up to 4 rows and 2 marks. With years ago, from is the older (bigger) number.
-- chart: {"kicker":"","title":"","unit":"","bars":[{"label":"","value":0}],"highlight":0}. 2 to 5 bars.`;
+- chart: {"kicker":"","title":"","unit":"","bars":[{"label":"","value":0}],"highlight":0}. 2 to 5 bars.
+- quote: {"kicker":"","lead":"short lead-in line from the narration","emphasis":"2 to 6 punchy words to highlight","tail":"short closing line or empty"}`;
 let CK={st:null,stP:null,vid:"",run:{},open:-1,ai:{},all:false};
 const ckPath=(o,k)=>k.split(".").reduce((a,p)=>a==null?a:a[p],o);
 function ckSet(o,k,v){const p=k.split(".");let a=o;p.forEach((x,i)=>{if(i===p.length-1){a[x]=v;return}if(a[x]==null||typeof a[x]!=="object")a[x]=/^\d+$/.test(p[i+1])?[]:{};a=a[x]})}
@@ -1684,6 +1707,8 @@ function ckProps(m){const t=m.tpl||{},s=x=>String(x??"").replace(/\s+/g," ").tri
   if(m.kind==="size")return {...base,person:t.person!==false&&t.person!=="no",animals:L(t.animals).slice(0,3).map((a,i)=>({shape:CK_SHAPES.some(x=>x[0]===a.shape)?a.shape:"bigcat",name:s(a.name),lines:s(a.note)?[s(a.note)]:[],sizeFt:n(a.sizeFt),highlight:i===hl})).filter(a=>a.name&&a.sizeFt>0)};
   if(m.kind==="map")return {...base,caption:s(t.caption),regions:L(t.regions).filter(r=>CK_REGIONS.some(x=>x[0]===r)),pins:L(t.pins).slice(0,4).map(p=>({name:s(p.name),lat:n(p.lat),lon:n(p.lon)})).filter(p=>p.name&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180)};
   if(m.kind==="timeline")return {...base,unit:t.unit==="year"?"year":"years ago",rows:L(t.rows).slice(0,4).map((r,i)=>({label:s(r.label),from:n(r.from),to:n(r.to),highlight:i===hl})).filter(r=>r.label),marks:L(t.marks).slice(0,2).map(k=>({at:n(k.at),label:s(k.label)})).filter(k=>k.label)};
+  if(m.kind==="quote")return {...base,lead:s(t.lead),emphasis:s(t.emphasis||m.title),tail:s(t.tail)};
+  if(m.kind==="hscene")return {...base,lead:s(t.lead),emphasis:s(t.emphasis||m.title),tail:s(t.tail),stamp:s(t.stamp)};
   return {...base,unit:s(t.unit),bars:L(t.bars).slice(0,5).map(b=>({label:s(b.label),value:n(b.value)})).filter(b=>b.label),highlight:hl}}
 // Why Make clip cannot run yet, or "".
 function ckWhy(m){if(!m.tpl)return "The boxes are empty. Press Fill the clip boxes above.";const p=ckProps(m);
@@ -1691,6 +1716,7 @@ function ckWhy(m){if(!m.tpl)return "The boxes are empty. Press Fill the clip box
   if(m.kind==="size")return p.animals.length?"":"Add an animal with its size in feet in Edit.";
   if(m.kind==="map")return p.regions.length||p.pins.length?"":"Tick a region or add a place in Edit.";
   if(m.kind==="timeline")return p.rows.length?"":"Add a row in Edit.";
+  if(m.kind==="quote"||m.kind==="hscene")return p.emphasis?"":"Type the emphasis phrase in Edit.";
   return p.bars.length?"":"Add a bar in Edit."}
 async function ckStatus(force){if(CK.stP)return CK.stP;if(CK.st&&!force&&!CK.st.running)return CK.st;
   CK.stP=(async()=>{const j=await api("/api/clip/status");CK.st=j.error?{ready:false,error:j.error}:j;return CK.st})();
@@ -1723,12 +1749,12 @@ async function ckMakeAll(btn){const list=mkW().briefs?.list||[],id=mkId(),todo=l
   CK.all=true;btn.disabled=true;let ok=0;for(const i of todo){if(mkId()!==id)break;if(await ckMake(i))ok++}CK.all=false;if($("#ck-all"))$("#ck-all").disabled=false;
   const st=$("#s-ck");if(st){st.className="status";st.textContent=`${ok} of ${todo.length} clip${todo.length>1?"s":""} saved in 05 Infographics.`}}
 // The brief's boxes, edited in place; nothing renders until Preview or Make clip.
-function ckForm(i,m){const t=m.tpl||(m.tpl={}),v=k=>esc(String(ckPath(t,k)??"")),
+function ckForm(i,m){const t=m.tpl||(m.tpl={}),v=k=>esc(String((k==="quote"?m.quote:ckPath(t,k))??"")),
   inp=(k,l,num)=>`<label class="ck-f"><span>${l}</span><input ${num?'type="number" step="any" inputmode="decimal"':'type="text"'} data-ck="${k}" value="${v(k)}" autocomplete="off"></label>`,
-  sel=(k,l,o,d)=>{const cur=String(ckPath(t,k)??d??"");return `<label class="ck-f"><span>${l}</span><select data-ck="${k}">${o.map(([a,b])=>`<option value="${esc(String(a))}"${cur===String(a)?" selected":""}>${esc(b)}</option>`).join("")}</select></label>`},
+  sel=(k,l,o,d)=>{const cur=String((k==="seconds"?m.seconds:ckPath(t,k))??d??"");return `<label class="ck-f"><span>${l}</span><select data-ck="${k}">${o.map(([a,b])=>`<option value="${esc(String(a))}"${cur===String(a)?" selected":""}>${esc(b)}</option>`).join("")}</select></label>`},
   rows=(key,n,lg,cells)=>`<fieldset class="ck-rows"><legend>${lg}</legend>${Array.from({length:n},(_,r)=>`<div class="ck-row">${cells(key+"."+r,r).join("")}</div>`).join("")}</fieldset>`,
   pick=(key,n,l)=>sel("highlight","Amber highlight",Array.from({length:n},(_,r)=>[r,`${l} ${r+1}`]),0),
-  head=[sel("kind","Template",Object.keys(CK_TPL).map(k=>[k,IG_KIND[k][0]]),m.kind),sel("seconds","Length",[4,5,6,7,8].map(x=>[x,x+" seconds"]),m.seconds),inp("kicker","Small line on top")];
+  head=[sel("kind","Template",Object.keys(CK_TPL).map(k=>[k,IG_KIND[k][0]]),m.kind),sel("seconds","Length",[4,5,6,7,8,9,10,11,12].map(x=>[x,x+" seconds"]),m.seconds),inp("kicker","Small line on top")];
   let body=[];
   if(m.kind==="number")body=[inp("value","The number"),inp("label","Under the number"),inp("caption","Small caption")];
   else if(m.kind==="size")body=[inp("title","Title"),sel("person","Person for scale",[["true","Yes, 5 ft 9 in"],["false","No"]],t.person===false||t.person==="false"?"false":"true"),pick("animals",3,"Animal"),
@@ -1737,16 +1763,20 @@ function ckForm(i,m){const t=m.tpl||(m.tpl={}),v=k=>esc(String(ckPath(t,k)??""))
     rows("pins",4,"Places · latitude and longitude in degrees (south and west are minus)",k=>[inp(k+".name","Place"),inp(k+".lat","Latitude",1),inp(k+".lon","Longitude",1)])];
   else if(m.kind==="timeline")body=[inp("title","Title"),sel("unit","Years",[["years ago","Years ago"],["year","Calendar year"]],"years ago"),pick("rows",4,"Row"),
     rows("rows",4,"Rows · from is the older year",k=>[inp(k+".label","Label"),inp(k+".from","From",1),inp(k+".to","To",1)]),rows("marks",2,"Markers",k=>[inp(k+".at","At",1),inp(k+".label","Label")])];
+  else if(m.kind==="quote")body=[inp("lead","Lead-in line"),inp("emphasis","Key phrase (highlighted)"),inp("tail","Closing line"),inp("quote","Narration sentence where it appears (for Premiere V2 sync)")];
+  else if(m.kind==="hscene")body=[inp("lead","Lead-in line"),inp("emphasis","Hero headline"),inp("tail","Italic closing line"),inp("stamp","Crimson archival stamp (optional)"),inp("quote","Narration sentence where it appears (for Premiere V2 sync)")];
   else body=[inp("title","Title"),inp("unit","Unit, for example psi or kg"),pick("bars",5,"Bar"),rows("bars",5,"Bars",k=>[inp(k+".label","Label"),inp(k+".value","Value",1)])];
   const pv=CK.prev?.i===i?`<img class="ck-still" src="${esc(CK.prev.url)}" alt="Preview of clip ${i+1}, last frame">`:"";
   return `<div class="ck-form" data-ckform="${i}"><div class="ck-grid">${head.concat(body).join("")}</div>
     <p class="note"><strong>Check the numbers.</strong> They come from the script. Map places come from the AI's knowledge, so check those too.</p>
-    <div class="ck-btns"><button type="button" class="btn ghost" data-ckprev="${i}">Preview</button><button type="button" class="btn" data-ckmake="${i}">Make clip</button><button type="button" class="btn ghost" data-ckclose>Close</button></div>${pv}</div>`}
+    <div class="ck-btns"><button type="button" class="btn ghost" data-ckprev="${i}">Preview</button><button type="button" class="btn" data-ckmake="${i}">Make clip</button><button type="button" class="btn ghost" data-ckdel="${i}">Remove</button><button type="button" class="btn ghost" data-ckclose>Close</button></div>${pv}</div>`}
 let ckSaveT=0;
 function ckEdit(el){const f=el.closest("[data-ckform]");if(!f)return;const i=+f.dataset.ckform,m=mkW().briefs?.list?.[i];if(!m)return;m.tpl=m.tpl||{};
   if(el.dataset.ckset){m.tpl[el.dataset.ckset]=[...f.querySelectorAll(`[data-ckset="${el.dataset.ckset}"]:checked`)].map(x=>x.value)}
   else{const k=el.dataset.ck;let v=el.value;if(k==="seconds"){m.seconds=+v;return ckSoon()}if(k==="kind"){m.kind=v;ckSoon();igRender(lastNarr);return}
-    if(k==="person")v=v==="true";else if(k==="highlight")v=+v;ckSet(m.tpl,k,v)}
+    if(k==="quote"){m.quote=String(v||"").trim();return ckSoon()}
+    if(k==="person")v=v==="true";else if(k==="highlight")v=+v;ckSet(m.tpl,k,v);
+    if(m.kind==="quote"||m.kind==="hscene"){if(k==="emphasis"&&String(v||"").trim())m.title=String(v).trim().slice(0,90)}}
   ckSoon()}
 const ckSoon=()=>{clearTimeout(ckSaveT);ckSaveT=setTimeout(saveWork,600)};
 // Make with AI: the AI writes one Remotion component on the clip kit, the app draws its last frame, and the clip is saved only when the user says so.
@@ -1805,14 +1835,14 @@ function igRender(f){const box=$("#ig-box");if(!box||!f)return;const id=mkId(),b
   const row=(m,i)=>{const fl=files[i],why=ckWhy(m),ai=CK.ai[i],busy=CK.run[i]?.busy||ai?.busy;
     const acts=ready?`${fl?`<span class="ck-done">✓ ${esc(fl)}</span><button type="button" class="btn ghost sm" data-ckopen>Open folder</button>`:`<button type="button" class="btn sm" data-ckmake="${i}"${why||busy?" disabled":""}${why?` title="${esc(why)}"`:""}>Make clip</button>`}
       <button type="button" class="btn ghost sm" data-ckedit="${i}" aria-expanded="${CK.open===i}">${fl?"Edit and make again":"Edit"}</button>
-      <button type="button" class="btn ghost sm" data-ckai="${i}" data-run="ig"${busy?" disabled":""}>Make with AI${ckAICost()}</button>`:"";
+      ${m.kind==="quote"||m.kind==="hscene"?"":`<button type="button" class="btn ghost sm" data-ckai="${i}" data-run="ig"${busy?" disabled":""}>Make with AI${ckAICost()}</button>`}`:"";
     const aiBox=ai?.url?`<div class="ck-ai"><img class="ck-still" src="${esc(ai.url)}" alt="Preview of the AI clip for brief ${i+1}, last frame"><div class="ck-btns"><button type="button" class="btn" data-cksave="${i}"${ai.saving?" disabled":""}>Save clip</button><button type="button" class="btn ghost" data-ckai="${i}" data-run="ig"${ai.saving?" disabled":""}>Write a new version${ckAICost()}</button><button type="button" class="btn ghost" data-ckdrop="${i}">Discard</button></div></div>`:"";
     return `<li><div><b><span class="pill${times[i]?" good":""}">${times[i]?pkClock(times[i].t):"time not found"} · ${m.seconds} s</span>${esc(IG_KIND[m.kind][0])}: ${esc(m.title)}</b><span>${esc(m.detail)}</span>${ready&&why&&!fl?`<span class="ck-why">${esc(why)}</span>`:""}</div>
       <div class="ck-acts">${acts}<button type="button" class="btn ghost sm" data-brief="${i}" aria-label="Copy brief ${i+1}: ${esc(m.title)}">Copy brief</button></div>
       <div class="ck-s" id="ck-s-${i}">${ckBar(CK.run[i])}</div>${aiBox}${CK.open===i&&ready?ckForm(i,m):""}</li>`};
   box.innerHTML=`<span class="layer">Infographics</span><h3 id="ig-h" tabindex="-1">${list.length?`${list.length} infographic moment${list.length>1?"s":""} found`:"Infographic moments"}</h3>
   <p class="note">The app finds the moments in your script that deserve a graphic: a size comparison, a timeline, a map, one big number, a chart. <strong>Make clip</strong> fills a template with the brief's numbers and renders a see-through clip on this PC, with no AI and no cost. When no template fits, <strong>Make with AI</strong> writes a custom clip and shows it before saving. Copy brief still works with Claude and the Remotion skill.</p>
-  ${runW("ig")}<button type="button" class="btn${list.length?" ghost":""}" id="ig-find" data-run="ig" data-base="${esc((list.length?"Find them again":"Find infographic moments")+igCost(f))}">${runTxt("ig",list.length?"Find them again":"Find infographic moments")}${igCost(f)}</button><div class="status${IG.err?" err":""}" id="s-ig" role="status">${esc(IG.msg)}</div>
+  ${runW("ig")}<div class="chips"><button type="button" class="btn${list.length?" ghost":""}" id="ig-find" data-run="ig" data-base="${esc((list.length?"Find them again":"Find infographic moments")+igCost(f))}">${runTxt("ig",list.length?"Find them again":"Find infographic moments")}${igCost(f)}</button><button type="button" class="btn ghost" id="ig-add-quote">+ Add Kinetic Text</button><button type="button" class="btn ghost" id="ig-add-hscene">+ Add Documentary Scene</button></div><div class="status${IG.err?" err":""}" id="s-ig" role="status">${esc(IG.msg)}</div>
   ${list.length?`<div id="ck-banner">${ckBanner()}</div>
   ${ready&&noTpl?`<div class="ck-fill"><p>These briefs were found before the clip maker existed, so their boxes are empty. One short AI run fills them from the briefs.</p><button type="button" class="btn ghost" id="ck-fill" data-run="ig">Fill the clip boxes${costTag({input_tokens:2500+narrText(f).length/4,output_tokens:1200},"ig")}</button></div>`:""}
   ${ready&&left?`<div class="ck-btns ck-allrow"><button type="button" class="btn" id="ck-all"${CK.all?" disabled":""}>Make all clips (${left} left)</button><span class="note">Free · about 30 to 60 seconds each on this PC</span></div>`:""}<div class="status" id="s-ck" role="status"></div>
@@ -1838,8 +1868,22 @@ JSON shape: {"moments":[{"kind":"size","title":"","detail":"","seconds":6,"quote
   IG={msg:st.textContent.replace(", result saved","")+". Briefs saved.",err:false,show:0};igRender(lastNarr);pkRender(lastNarr);$("#ig-h")?.focus();return list}
 document.addEventListener("input",e=>{if(e.target.closest?.("[data-ckform]")&&e.target.matches("input[type=text],input[type=number]"))ckEdit(e.target)});
 document.addEventListener("change",e=>{if(e.target.closest?.("[data-ckform]")&&e.target.matches("select,input[type=checkbox]"))ckEdit(e.target)});
+function ckAddPreset(kind){const f=lastNarr,w=mkW();if(!f||!ownScript(f))return;
+  const firstLine=narrText(f).split(/(?<=[.!?])\s+/).find(s=>s.trim().length>20)||"";
+  const b=w.briefs||(w.briefs={sig:pkHash(narrText(f)),at:Date.now(),list:[]});
+  b.list=b.list||[];
+  const idx=b.list.length;
+  if(kind==="hscene"){
+    b.list.push({kind:"hscene",title:"Documentary Scene",detail:"Full-screen 1080p editorial documentary scene",seconds:6,quote:firstLine.trim(),tpl:{kicker:"01 / ARCHIVAL RECORD",lead:firstLine.trim().slice(0,70),emphasis:"KEY MOMENT",tail:"",stamp:""}});
+  }else{
+    b.list.push({kind:"quote",title:"Key Phrase",detail:"Transparent kinetic typography overlay",seconds:6,quote:firstLine.trim(),tpl:{kicker:"",lead:"",emphasis:"KEY PHRASE",tail:firstLine.trim().slice(0,80)}});
+  }
+  saveWork();CK.open=idx;IG={msg:`${kind==="hscene"?"Documentary scene":"Kinetic text"} brief added. Edit the text and narration sentence below, then Preview or Make clip.`,err:false,show:idx};igRender(lastNarr);pkRender(lastNarr);
+  $(`[data-ckform="${idx}"] [data-ck="emphasis"]`)?.focus()}
 document.addEventListener("click",e=>{
   const fb=e.target.closest("#ig-find");if(fb&&lastNarr){findMoments(fb);return}
+  const aq=e.target.closest("#ig-add-quote");if(aq&&lastNarr){ckAddPreset("quote");return}
+  const ah=e.target.closest("#ig-add-hscene");if(ah&&lastNarr){ckAddPreset("hscene");return}
   if(!lastNarr||!e.target.closest?.("#ig-box"))return;
   const t=e.target.closest("button");if(!t)return;
   if(t.id==="ck-get"){api("/api/clip/setup",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"}).then(j=>{CK.st=j.error?{ready:false,error:j.error}:j;$("#ck-banner").innerHTML=ckBanner();$("#ck-banner .ck-inst")?.focus?.();ckPollSetup()});return}
@@ -1847,6 +1891,7 @@ document.addEventListener("click",e=>{
   if(t.id==="ck-fill"){ckFill(t);return}
   if(t.dataset.ckmake!=null){const i=+t.dataset.ckmake;t.disabled=true;ckMake(i).finally(()=>{const b=$(`[data-ckmake="${i}"]`);if(b)b.disabled=false});return}
   if(t.dataset.ckprev!=null){const i=+t.dataset.ckprev;t.disabled=true;ckMake(i,true).finally(()=>{const b=$(`[data-ckprev="${i}"]`);if(b)b.disabled=false});return}
+  if(t.dataset.ckdel!=null){const i=+t.dataset.ckdel,list=mkW().briefs?.list;if(list&&list[i]){list.splice(i,1);CK.open=-1;CK.prev=null;saveWork();igRender(lastNarr);pkRender(lastNarr)}return}
   if(t.dataset.ckedit!=null){const i=+t.dataset.ckedit;CK.open=CK.open===i?-1:i;igRender(lastNarr);(CK.open===i?$(`[data-ckform="${i}"] select, [data-ckform="${i}"] input`):$(`[data-ckedit="${i}"]`))?.focus();return}
   if(t.hasAttribute("data-ckclose")){const i=CK.open;CK.open=-1;igRender(lastNarr);$(`[data-ckedit="${i}"]`)?.focus();return}
   if(t.hasAttribute("data-ckopen")){pkPost("/api/video/open",{name:mkW().folder,sub:"05 Infographics"});return}
@@ -2118,23 +2163,27 @@ $("#cfg-gmodels").addEventListener("click",async e=>{const st=$("#s-key"),g=$("#
 function fillGModels(list,def){const sel=$("#cfg-gmodel"),cur=sel.value||CFG.gemini_model||"";sel.innerHTML=`<option value="">Automatic: ${esc(def||"latest Gemini Flash")}</option>`+list.map(m=>`<option value="${esc(m)}">${esc(m)}</option>`).join("");sel.value=list.includes(cur)?cur:""}
 $("#cfg-gclear").addEventListener("click",async()=>{if(await saveConfig({clear_gemini:true,provider:$("#cfg-provider").value==="gemini"?"manual":$("#cfg-provider").value},$("#s-key")))$("#s-key").textContent="Gemini key removed."});
 $("#cfg-clear").addEventListener("click",async()=>{if(await saveConfig({clear_key:true,provider:$("#cfg-provider").value==="claude"?"manual":$("#cfg-provider").value},$("#s-key")))$("#s-key").textContent="Claude key removed."});
-/* Voice over: local VoiceStudio or ElevenLabs */
-let EVOICES=[],VSVOICES=[];
+/* Voice over: local VoiceStudio, Gemini 3.8 Flash TTS, or ElevenLabs */
+let EVOICES=[],VSVOICES=[],GVOICES=[];
+const voiceGem=()=>CFG.voice_provider==="gemini";
 const voiceVS=()=>CFG.voice_provider==="voicestudio";
-const voiceReady=()=>voiceVS()?!!CFG.voicestudio_voice:(!!CFG.has_eleven&&!!CFG.eleven_voice);
-const activeVoiceId=()=>voiceVS()?CFG.voicestudio_voice:CFG.eleven_voice;
-const activeVoiceModel=()=>voiceVS()?(CFG.voicestudio_model||"tts-1"):CFG.eleven_model;
-const activeVoiceName=()=>voiceVS()?(CFG.voicestudio_voice_name||CFG.voicestudio_voice):(CFG.eleven_voice_name||CFG.eleven_voice);
-function showVoiceProv(){const vs=$("#cfg-vprov").value==="voicestudio";$("#grp-vs").hidden=!vs;$("#grp-vel").hidden=vs}
+const voiceReady=()=>voiceGem()?((CFG.has_gemini||CFG.has_image)&&!!CFG.gemini_tts_voice):voiceVS()?!!CFG.voicestudio_voice:(!!CFG.has_eleven&&!!CFG.eleven_voice);
+const activeVoiceId=()=>voiceGem()?CFG.gemini_tts_voice:voiceVS()?CFG.voicestudio_voice:CFG.eleven_voice;
+const activeVoiceModel=()=>voiceGem()?(CFG.gemini_tts_model||"gemini-3.8-flash-tts"):voiceVS()?(CFG.voicestudio_model||"tts-1"):CFG.eleven_model;
+const activeVoiceName=()=>voiceGem()?(CFG.gemini_tts_voice_name||CFG.gemini_tts_voice):voiceVS()?(CFG.voicestudio_voice_name||CFG.voicestudio_voice):(CFG.eleven_voice_name||CFG.eleven_voice);
+function showVoiceProv(){const v=$("#cfg-vprov").value;$("#grp-vs").hidden=v!=="voicestudio";$("#grp-vgem").hidden=v!=="gemini";$("#grp-vel").hidden=v!=="eleven"}
 function voiceFields(){
-  $("#cfg-vprov").value=voiceVS()?"voicestudio":"eleven";showVoiceProv();
+  $("#cfg-vprov").value=voiceGem()?"gemini":voiceVS()?"voicestudio":"eleven";showVoiceProv();
   $("#cfg-vsurl").value=CFG.voicestudio_url||"http://127.0.0.1:3900";
   const vvs=$("#cfg-vsvoice");if(CFG.voicestudio_voice&&![...vvs.options].some(o=>o.value===CFG.voicestudio_voice))vvs.innerHTML=`<option value="${esc(CFG.voicestudio_voice)}">${esc(CFG.voicestudio_voice_name||CFG.voicestudio_voice)}</option>`;vvs.value=CFG.voicestudio_voice||"";
   const vms=$("#cfg-vsmodel");if(CFG.voicestudio_model&&![...vms.options].some(o=>o.value===CFG.voicestudio_model))vms.insertAdjacentHTML("beforeend",`<option value="${esc(CFG.voicestudio_model)}">${esc(CFG.voicestudio_model)}</option>`);vms.value=CFG.voicestudio_model||"tts-1";
+  const gvs=$("#cfg-gtts-voice");if(CFG.gemini_tts_voice&&![...gvs.options].some(o=>o.value===CFG.gemini_tts_voice))gvs.insertAdjacentHTML("afterbegin",`<option value="${esc(CFG.gemini_tts_voice)}">${esc(CFG.gemini_tts_voice_name||CFG.gemini_tts_voice)}</option>`);if(CFG.gemini_tts_voice)gvs.value=CFG.gemini_tts_voice;
+  $("#cfg-gtts-model").value=CFG.gemini_tts_model||"gemini-3.8-flash-tts";
+  $("#cfg-gtts-style").value=CFG.gemini_tts_style||"";
   $("#cfg-ekey-hint").textContent=CFG.has_eleven?"Saved: key ending in "+CFG.eleven_hint+". Leave the field empty to keep using this key.":"No ElevenLabs key saved yet.";
   const vs=$("#cfg-evoice");if(CFG.eleven_voice&&![...vs.options].some(o=>o.value===CFG.eleven_voice))vs.innerHTML=`<option value="${esc(CFG.eleven_voice)}">${esc(CFG.eleven_voice_name||CFG.eleven_voice)}</option>`;vs.value=CFG.eleven_voice||"";
   const ms=$("#cfg-emodel");if(CFG.eleven_model&&![...ms.options].some(o=>o.value===CFG.eleven_model))ms.insertAdjacentHTML("beforeend",`<option value="${esc(CFG.eleven_model)}">${esc(CFG.eleven_model)}</option>`);ms.value=CFG.eleven_model||"";
-  $("#cfg-adir").textContent=CFG.audio_dir?"MP3 files are saved in "+CFG.audio_dir:"";showPreview();
+  $("#cfg-adir").textContent=CFG.audio_dir?"Audio files are saved in "+CFG.audio_dir:"";showPreview();
   if(lastNarr&&!$("#p-make").hidden){voTool(lastNarr);pkRender(lastNarr)}}
 function showPreview(){const v=EVOICES.find(x=>x.id===$("#cfg-evoice").value);$("#cfg-epreview").innerHTML=v?.preview?`<p class="note">${esc(v.desc||"")}</p><audio controls preload="none" src="${esc(v.preview)}" style="width:100%"></audio>`:""}
 $("#cfg-vprov").addEventListener("change",showVoiceProv);
@@ -2168,7 +2217,38 @@ $("#cfg-eload").addEventListener("click",async e=>{const st=$("#s-voice"),k=$("#
   $("#eleven-quota").innerHTML=`<div class="qbar" role="img" aria-label="Quota used ${nf(j.used)} of ${nf(j.limit)} characters"><span style="width:${j.limit?Math.min(100,j.used/j.limit*100).toFixed(1):0}%"></span></div>Plan ${esc(j.tier||"-")}: <strong>${nf(j.left)}</strong> of ${nf(j.limit)} characters${reset?", refills "+reset:""}. One 4,000-word video is about 24,000 characters.`;
   store.set("eq",{left:j.left,limit:j.limit,at:Date.now()});
   st.textContent=`${EVOICES.length} voices loaded. Pick one, listen to the sample, then Save.`;showPreview()});
+$("#cfg-gtts-load").addEventListener("click",async e=>{const st=$("#s-voice"),b=e.currentTarget;
+  st.className="status";st.textContent="Loading Gemini TTS voices…";b.disabled=true;
+  const j=await api("/api/gemini-tts/voices",{method:"POST"});b.disabled=false;
+  if(j.error){st.className="status err";st.textContent=j.error;return}
+  GVOICES=j.voices||[];const cur=$("#cfg-gtts-voice").value||CFG.gemini_tts_voice||"Charon";
+  $("#cfg-gtts-voice").innerHTML=GVOICES.map(v=>`<option value="${esc(v.id)}">${esc(v.name)} (${esc(v.desc||"")})</option>`).join("");
+  $("#cfg-gtts-voice").value=GVOICES.some(v=>v.id===cur)?cur:(GVOICES[0]?.id||"Charon");
+  st.textContent=`${GVOICES.length} Gemini voices loaded (${GVOICES.filter(v=>v.kind==="prompted").length} custom designed). Pick one and click Save.`});
+$("#cfg-gtts-design").addEventListener("click",async e=>{const st=$("#s-voice"),b=e.currentTarget;
+  const name=$("#vd-name").value.trim(),prompt=$("#vd-prompt").value.trim(),gender=$("#vd-gender").value,language_code=$("#vd-lang").value.trim()||"en-US",model=$("#cfg-gtts-model").value||"gemini-3.8-flash-tts";
+  if(!name||!prompt){st.className="status err";st.textContent="Enter a voice name and persona description first.";return}
+  st.className="status";st.textContent="Designing custom voice with Gemini…";b.disabled=true;
+  const j=await api("/api/gemini-tts/design",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,prompt,gender,language_code,model})});b.disabled=false;
+  if(j.error){st.className="status err";st.textContent=j.error;return}
+  const sel=$("#cfg-gtts-voice");sel.insertAdjacentHTML("afterbegin",`<option value="${esc(j.id)}">${esc(j.name)} (Designed · ${esc(gender)} · ${esc(language_code)})</option>`);sel.value=j.id;
+  GVOICES.unshift({id:j.id,name:j.name,kind:"prompted"});
+  $("#vd-preview").innerHTML=j.sample_audio?`<p class="note">Designed voice <strong>${esc(j.name)}</strong> (${esc(j.id)}):</p><audio controls autoplay src="data:${esc(j.sample_mime||"audio/wav")};base64,${j.sample_audio}" style="width:100%"></audio>`:`<p class="note">Created voice ID: ${esc(j.id)}</p>`;
+  st.textContent=`Voice "${j.name}" created and selected. Click Save to use it for narration.`});
+$("#cfg-gtts-del").addEventListener("click",async e=>{const st=$("#s-voice"),sel=$("#cfg-gtts-voice"),id=sel.value,b=e.currentTarget;
+  if(!id||!id.startsWith("voice_")){st.className="status err";st.textContent="Select a custom designed voice (ID starting with voice_) to delete.";return}
+  b.disabled=true;const j=await api("/api/gemini-tts/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id})});b.disabled=false;
+  if(j.error){st.className="status err";st.textContent=j.error;return}
+  sel.querySelector(`option[value="${CSS.escape(id)}"]`)?.remove();st.textContent="Custom Gemini voice deleted."});
 $("#f-voice").addEventListener("submit",async e=>{e.preventDefault();const st=$("#s-voice"),vp=$("#cfg-vprov").value;
+  if(vp==="gemini"){
+    const sel=$("#cfg-gtts-voice");
+    if(!CFG.has_gemini&&!CFG.has_image){st.className="status err";st.textContent="Save a Gemini API key in Settings > AI provider first.";return}
+    if(!sel.value){st.className="status err";st.textContent="Choose or design a Gemini voice first.";return}
+    const x={voice_provider:"gemini",gemini_tts_voice:sel.value,gemini_tts_voice_name:GVOICES.find(v=>v.id===sel.value)?.name||sel.selectedOptions[0]?.textContent||sel.value,gemini_tts_model:$("#cfg-gtts-model").value||"gemini-3.8-flash-tts",gemini_tts_style:$("#cfg-gtts-style").value.trim()};
+    if(await saveConfig(x,st))st.textContent=`Saved. Voice over and Edit pack now use Gemini TTS (${x.gemini_tts_voice_name}).`;
+    return;
+  }
   if(vp==="voicestudio"){
     const sel=$("#cfg-vsvoice"),u=$("#cfg-vsurl").value.trim()||"http://127.0.0.1:3900";
     if(!sel.value){st.className="status err";st.textContent="Click Load voices & engines and choose a VoiceStudio voice first.";return}
@@ -3148,7 +3228,7 @@ $("#mk-done").addEventListener("click",async()=>{const p=mkPlan();if(!p)return;a
 /* Editing: every long video, from its edit pack to a Premiere sequence. All times come from the per-act MP3s
    and their subtitle cues, and one plan feeds both this page and the files Send to Premiere writes. */
 const ED_GAP=1;
-const ED={view:"list",id:"",tab:"tl",pub:false,zoom:"all",scan:{},scanP:{},msg:"",err:false,msgId:"",sel:-1,send:"",focus:false,ai:{msg:"",err:false}};
+const ED={view:"list",id:"",tab:"tl",pub:false,zoom:"all",cov:"all",scan:{},scanP:{},msg:"",err:false,msgId:"",sel:-1,send:"",focus:false,ai:{msg:"",err:false},playT:0,playing:false,actIdx:-1,timer:0};
 const ED_ST={script:["Needs script","wait","Write script"],pack:["Needs edit pack","wait","Make edit pack"],ready:["Ready to edit","ready","Send to Premiere"],editing:["Editing","ready","Open checklist"],edited:["Edited","done","Upload checklist"],pub:["Published","done",""]};
 const ED_RULES={R1:"Shots are 4 to 7 s. Short cues are merged, long ones split at word gaps.",R2:"Cut on cue edges, never mid-word.",R3:"Hook (0:00 to 1:00): a new picture every 2.5 to 4 s, first change by 0:03.",R4:"Slow zoom on stills, 100 to 108%, alternate the direction.",R5:"A video clip goes on a motion word inside its own act (clip 2.1 belongs to act 2).",R6:"An infographic goes at its brief's sentence, for the brief's length.",R7:"A label at the first mention of a genus name or a period, 3.5 s, using only words from the narration.",R8:"An ambience bed from the first place word of an act (cave, river, plain, forest…).",R9:"An impact sound on an impact word (snap, crack, crush, bite).",R10:"A creature sound in the pause after a sound word (call, roar, growl).",R11:"A low riser that ends on a reveal or death word (vanished, extinct, gone).",R12:"A soft whoosh 4 frames before each infographic.",R13:"At most about 2 sound effects a minute, and none in the first 3 s of a sentence with a number.",R14:"Act start: whoosh, new music bed, optional title card for 2 to 3 s.",R15:"One music bed per act, 18 to 24 dB under the voice. Mood from the act's place and its danger words.",R16:"A 1 s pause at every act end, built into the edit guide.",R17:"Music 6 dB lower during each pause.",R18:"Last 20 s: end screen, no new graphics, calm pictures, music resolves.",R19:"Optional: export at about -14 LUFS, true peak -1 dB.",check:"The script check: a long stretch with no number, no danger word and no question."};
 const ED_WHY={R1:"shot length",R2:"cut on cue edges",R3:"fast hook",R4:"slow zoom",R5:"clip in its own act",R6:"infographic at its sentence",R7:"label at first mention",R8:"ambience from a place word",R9:"impact word",R10:"creature sound",R11:"riser on a reveal word",R12:"whoosh before infographic",R13:"sound effect limit",R14:"act start",R15:"one music bed per act",R16:"act pause",R17:"music lower in pauses",R18:"end screen",R19:"loudness"};
@@ -3178,8 +3258,17 @@ function edState(id){const p=plans().find(x=>x.id===id);
   if(p?.status==="tayang")return "pub";if(p?.status==="siap")return "edited";if(work(id).edit?.sent)return "editing";
   if(!wordsOf(narrText(narrOf(id))))return "script";return edReady(id).ok?"ready":"pack"}
 const edCanPlan=id=>{const p=work(id).pack,n=narrOf(id);return !!p?.done&&pkActs(n).every((a,i)=>p.acts?.[i]?.cues?.length&&p.acts[i].seconds>0)};
-function edClipFile(id,c){const list=ED.scan[id]?.clips||[],saved=work(id).pack?.clips?.[c.n]?.file,pre="clip-"+c.n.replace(".","-");
-  if(saved&&list.includes(saved))return saved;return list.find(f=>{const l=f.toLowerCase();return (l.startsWith(pre+".")||l.startsWith(pre+" ("))&&/\.(mp4|mov|m4v)$/.test(l)})||""}
+function edClipFile(id,c){const clips=ED.scan[id]?.clips||[],imgs=ED.scan[id]?.images||[],saved=work(id).pack?.clips?.[c.n]?.file,slug=c.n.replace(".","-"),pre="clip-"+slug,stPre="still-shot-"+slug,stAlt="still-"+slug,shPre="shot-"+slug;
+  if(saved&&clips.includes(saved))return {sub:"04 Video clips",file:saved};
+  const vid=clips.find(f=>{const l=f.toLowerCase();return (l.startsWith(pre+".")||l.startsWith(pre+" ("))&&/\.(mp4|mov|m4v)$/.test(l)});
+  if(vid)return {sub:"04 Video clips",file:vid};
+  const still=clips.find(f=>{const l=f.toLowerCase();return (l.startsWith(stPre+".")||l.startsWith(stPre+"-")||l.startsWith(stPre+" ")||l.startsWith(stAlt+".")||l.startsWith(stAlt+" "))&&/\.(mp4|mov|m4v)$/.test(l)});
+  if(still)return {sub:"04 Video clips",file:still};
+  const img=imgs.find(f=>{const l=f.toLowerCase();return (l.startsWith(shPre+".")||l.startsWith(shPre+" (")||l.startsWith(slug+".")||l.startsWith(slug+" "))&&/\.(jpe?g|png|webp)$/.test(l)});
+  if(img)return {sub:"03 Images",file:img};
+  const imgInClips=clips.find(f=>{const l=f.toLowerCase();return (l.startsWith(shPre+".")||l.startsWith(shPre+" (")||l.startsWith(slug+".")||l.startsWith(slug+" "))&&/\.(jpe?g|png|webp)$/.test(l)});
+  if(imgInClips)return {sub:"04 Video clips",file:imgInClips};
+  return null}
 function edIgFile(id,i,m){const list=ED.scan[id]?.infographics||[],want=igName(m,i),pre=String(i+1).padStart(2,"0")+"-";
   return list.includes(want)?want:list.find(f=>f.startsWith(pre)&&/\.(mov|mp4|m4v)$/i.test(f))||""}
 // A Sound library file whose name holds one of the search words, most specific word first.
@@ -3190,9 +3279,11 @@ async function edScan(id,force){const w=work(id);if(!w.folder)return null;if(ED.
   try{return await ED.scanP[id]}finally{delete ED.scanP[id]}}
 
 /* The plan: acts, shots, clips, infographics, labels, sound ideas and markers, all on one clock that includes the act pauses. */
-function edPlan(id){const p=plans().find(x=>x.id===id),n=narrOf(id),w=work(id),pk=w.pack,acts=pkActs(n),N=acts.length;
+function edPlan(id){const p=plans().find(x=>x.id===id),n=narrOf(id),w=work(id),pk=w.pack,acts=pkActs(n),N=acts.length,S=ED.scan[id]||{},nInfo=S.narration_info||{},cDur=S.clip_durations||{};
   const A=[];let t=0;
-  for(let i=0;i<N;i++){const a=pk.acts[i];A.push({i,name:acts[i].name,file:a.file,secs:a.seconds,start:t,end:t+a.seconds,cues:a.cues||[]});t+=a.seconds+ED_GAP}
+  for(let i=0;i<N;i++){const a=pk.acts[i],diskSec=nInfo[a.file]?.seconds,secs=diskSec>0.1?diskSec:a.seconds,scale=a.seconds>0.1?secs/a.seconds:1;
+    const cues=(a.cues||[]).map(c=>({...c,start:c.start*scale,end:c.end*scale}));
+    A.push({i,name:acts[i].name,file:a.file,secs,start:t,end:t+secs,cues});t+=secs+ED_GAP}
   const total=A.length?A[A.length-1].end:0,C=[],W=[],items=[],add=o=>{items.push(o);return o};
   // Word times inside a cue are a straight-line split of the cue, so they are estimates.
   A.forEach(a=>a.cues.forEach(c=>{const toks=String(c.text).split(/\s+/).filter(Boolean),s=a.start+c.start,e=a.start+Math.max(c.end,c.start),d=(e-s)/Math.max(1,toks.length),k=C.length;
@@ -3228,28 +3319,44 @@ function edPlan(id){const p=plans().find(x=>x.id===id),n=narrOf(id),w=work(id),p
       add({t:a.start,lane:"all",track:"all",cat:"ACT START",mark:false,what:`Act ${a.i+1} starts: whoosh, new music bed (${m[0]}), optional title card for 2 to 3 s.`,why:"R14 / R15",quote:edSnip(words(...actW[a.i]),14)})}
     if(a.i<N-1)add({t:a.end,end:a.end+ED_GAP,lane:"mark",track:"marker",cat:"PAUSE",mark:true,label:"pause",what:`1 s pause after "${edSnip(words(...actW[a.i]),8,1)}". Music 6 dB lower.`,why:"R16 / R17"})});
 
-  // Video clips (R5), video only, at a motion word inside their own act.
+  // Video clips (R5), video only, aligned to the shot in their act whose narration best matches the clip prompt.
+  const ED_STOP=new Set(["the","and","for","that","with","from","this","into","over","their","they","them","were","was","are","have","has","had","been","being","would","could","should","about","after","before","through","under","above","between","around","where","when","what","which","while","then","than","just","only","also","very","more","most","some","such","each","other","camera","shot","slow","motion","cinematic","wide","close","angle","light","lighting","dark","moody","realistic","documentary","scene","view","frame","style","photorealistic"]);
+  const edKeys=txt=>[...new Set(igNorm(txt).split(" ").filter(x=>x.length>=3&&!ED_STOP.has(x)))];
   const flows=edFlow(id),clips=[];
   A.forEach(a=>{const fl=flows.filter(f=>f.act===a.i);if(!fl.length)return;const sh=shots.filter(s=>s.act===a.i),[w0,w1]=actW[a.i],used=new Set();let last=-99;
-    fl.forEach((f,j)=>{let s=null,k=-1;
-      for(let i=w0;i<w1&&!s;i++)if(ED_W.motion.test(W[i].w)){const x=shotAt(i);if(x&&!used.has(x)&&x.start-last>=20){s=x;k=i}}
+    fl.forEach((f,j)=>{let s=null,k=-1,matched=false;
+      // 1) Content-word overlap between the Flow prompt and each shot's narration in this act.
+      const keys=edKeys(f.text);
+      if(keys.length){let bestScore=0,bestShot=null;
+        sh.forEach(x=>{if(used.has(x))return;const sw=edKeys(x.text);if(!sw.length)return;
+          let sc=0;keys.forEach(kw=>{if(sw.includes(kw))sc+=kw.length>=6?2.5:1.5;else if(sw.some(u=>u.startsWith(kw.slice(0,5))&&kw.length>=5))sc+=0.8});
+          if(sc>bestScore){bestScore=sc;bestShot=x}});
+        if(bestShot&&bestScore>=1.5){s=bestShot;k=bestShot.w0;matched=true}}
+      // 2) Fallback: motion word inside the act, then even spread.
+      if(!s){for(let i=w0;i<w1&&!s;i++)if(ED_W.motion.test(W[i].w)){const x=shotAt(i);if(x&&!used.has(x)&&x.start-last>=20){s=x;k=i}}}
       if(!s){const want=a.start+a.secs*(j+1)/(fl.length+1);s=sh.filter(x=>!used.has(x)).sort((x,y)=>Math.abs(x.start-want)-Math.abs(y.start-want))[0]}
-      if(!s)return;used.add(s);last=s.start;const len=Math.min(8,Math.max(4,s.end-s.start)),file=edClipFile(id,f);
-      clips.push(add({t:s.start,end:Math.min(s.start+len,a.end),lane:"clip",track:"V1",cat:"CLIP",n:f.n,file,found:!!file,mark:!file,label:f.n,
-        what:(file?`Clip ${f.n} on "${edSnip(k>=0?quoteOf(k):s.text,9)}", trimmed to ${Math.round(len)} s.`:`Clip ${f.n} is not in 04 Video clips yet (${edSnip(f.text,8)}). Make it in the Edit pack step or in Google Flow.`)+(k<0?" No motion word in this act, so it is spread over the act.":""),
+      if(!s)return;used.add(s);last=s.start;const hit=edClipFile(id,f),file=hit?.file||"",sub=hit?.sub||"04 Video clips",realLen=sub==="04 Video clips"&&file&&cDur[file]>0.5?cDur[file]:Math.max(4,Math.min(8,s.end-s.start)),len=sub==="03 Images"?Math.max(2.5,s.end-s.start):Math.min(realLen,Math.max(4,s.end-s.start));
+      clips.push(add({t:s.start,end:Math.min(s.start+len,a.end),secs:realLen,sub,lane:"clip",track:"V1",cat:"CLIP",n:f.n,file,found:!!file,mark:!file,label:f.n,
+        what:(file?`${sub==="03 Images"?"Image":file.startsWith("still-")?"Moving still":"Clip"} ${f.n} (${file}) on "${edSnip(k>=0?quoteOf(k):s.text,9)}", ${Math.round(len*10)/10} s.`:`Visual ${f.n} is not in 03 Images or 04 Video clips yet (${edSnip(f.text,8)}). Make it in the Edit pack step or in Google Flow.`)+(matched?" Matched to narration.":k<0?" No matching word in this act, so it is spread over the act.":""),
         why:"R5",quote:k>=0?quoteOf(k):s.text}))})});
   const hookClip=clips.find(c=>c.t<60&&c.found);
   add({t:0,end:Math.min(60,total),lane:"mark",track:"V1",cat:"HOOK",mark:true,label:"hook",what:`Hook: a new picture every 2.5 to 4 s, first change by 0:03.${hookClip?` Clip ${hookClip.n} is placed here.`:""}`,why:"R3"});
 
-  // Infographics (R6) at their brief's sentence, with a whoosh just before (R12).
+  // Infographics (R6) at their brief's sentence (exact match first, then fuzzy token-window match so minor edits never break sync).
   const NT=[];W.forEach((x,k)=>igNorm(x.raw).split(" ").filter(Boolean).forEach(s=>NT.push([s,k])));
   const find=q=>{const qt=igNorm(q).split(" ").filter(Boolean),hit=L=>{for(let i=0;i+L.length<=NT.length;i++){let ok=true;for(let j=0;j<L.length;j++)if(NT[i+j][0]!==L[j]){ok=false;break}if(ok)return NT[i][1]}return -1};
-    if(!qt.length)return -1;let k=hit(qt);if(k<0&&qt.length>=4)k=hit(qt.slice(0,6));return k};
+    if(!qt.length)return -1;let k=hit(qt);if(k<0&&qt.length>=4)k=hit(qt.slice(0,6));
+    if(k<0&&qt.length>=3){const qSet=new Set(qt.filter(x=>x.length>=3));if(qSet.size>=2){const win=Math.min(NT.length,Math.max(qt.length+4,8));let best=0,bestK=-1;
+      for(let i=0;i+Math.min(3,qt.length)<=NT.length;i++){let m=0;const seenW=new Set();
+        for(let j=i;j<Math.min(NT.length,i+win);j++){const tk=NT[j][0];if(qSet.has(tk)&&!seenW.has(tk)){seenW.add(tk);m++}}
+        const ratio=m/qSet.size;if(ratio>best){best=ratio;bestK=NT[i][1]}}
+      if(best>=0.5)k=bestK}}
+    return k};
   const briefs=w.briefs?.list||[],igs=[],igLost=[];
   briefs.forEach((m,i)=>{const k=find(m.quote),name=igName(m,i);if(k<0){igLost.push(name);return}
-    const at=W[k].t,len=m.seconds,file=edIgFile(id,i,m),hook=at<60&&len>4,late=at+len>total-20,kind=IG_KIND[m.kind][0];
-    igs.push(add({t:at,end:Math.min(at+len,total),lane:"ig",track:"V2",cat:"INFOGRAPHIC",file,found:!!file,name,mark:!file,label:name.slice(0,2)+" "+kind.toLowerCase(),
-      what:file?`${file} (found), ${len} s, on "${edSnip(m.quote,8)}".${hook?" It sits inside the hook, so trim it to 4 s.":""}${late?" It runs into the end screen, so move it earlier.":""}`:`${name} missing (${kind}, ${len} s). Make it in the Infographics step.${hook?" Inside the hook, keep it to 4 s.":""}`,
+    const at=W[k].t,file=edIgFile(id,i,m),realLen=file&&cDur[file]>0.5?cDur[file]:m.seconds,len=realLen,hook=at<60&&len>4,late=at+len>total-20,kind=IG_KIND[m.kind]?.[0]||"Graphic";
+    igs.push(add({t:at,end:Math.min(at+len,total),secs:realLen,lane:"ig",track:"V2",cat:"INFOGRAPHIC",file,found:!!file,name,mark:!file,label:name.slice(0,2)+" "+kind.toLowerCase(),
+      what:file?`${file} (found), ${Math.round(len*10)/10} s, on "${edSnip(m.quote,8)}".${hook?" It sits inside the hook, so trim it to 4 s.":""}${late?" It runs into the end screen, so move it earlier.":""}`:`${name} missing (${kind}, ${len} s). Make it in the Infographics step.${hook?" Inside the hook, keep it to 4 s.":""}`,
       why:hook?"R6 + R3":"R6",quote:m.quote,ok:file,miss:file?"":name}))});
 
   // Labels (R7): genus names and periods, first mention only, words from the narration only.
@@ -3296,8 +3403,8 @@ function edSteps(P,tok){const d=work(P.id).edit||{},sent=tok?"{edit-guide.xml}":
   const nums=a=>scList(a.map(g=>g.name.slice(0,2)));
   return [["import","Import the edit guide",`File › Import (Ctrl+I), pick 08 Premiere\\${sent}, then double-click the new sequence in the new bin. The act MP3s are on A1 with the 1 s pauses.`],
     ["shots",`Import ${nm("shots.srt")} as a caption track`,`Drag it onto the sequence. Each block is one suggested shot (${nf(P.shots.length)} in all), so cut V1 at the block edges. For YouTube Studio captions, upload 08 Premiere\\${subs}: it has the 1 s pauses, and 02 Narration\\subtitle.srt does not.`],
-    ["clips","Check the video clips on V1",!cl.length?"This outline has no Flow prompts, so there are no clips to place.":(cf.length?`${plural(cf.length,"clip")} ${cf.length===1?"is":"are"} placed, video only.`:"No clip file was found yet.")+(cm.length?` Missing from 04 Video clips: ${scList(cm.map(c=>c.n))}.`:"")],
-    ["images","Fill V1 with your images","One per shot block. Slow zoom from 100 to 108%, and alternate the direction (R4)."],
+    ["clips","Check the visuals on V1 (clips, moving stills & images)",!cl.length?"This outline has no Flow prompts, so there are no visuals placed on V1.":(cf.length?`${plural(cf.length,"visual")} ${cf.length===1?"is":"are"} placed on V1.`:"No clip or image file was found yet.")+(cm.length?` Missing from 03 Images / 04 Video clips: ${scList(cm.map(c=>c.n))}.`:"")],
+    ["images","Fill remaining gaps on V1","Any shot without a placed clip/still/image can be filled from your own footage or images (slow zoom 100 to 108%, alternating direction, R4)."],
     ["igs","Check the infographics on V2",!P.briefs?"No infographic briefs yet. The Infographics step finds them.":(gf.length?`${nums(gf)} ${gf.length===1?"is":"are"} placed. Trim any render whose length differs from its brief.`:"None is made yet.")+(gm.length?` Make ${nums(gm)} in the Infographics step.`:"")+(P.igLost.length?` The sentence for ${scList(P.igLost)} was not found in the voice over.`:"")],
     ["text","Add the text labels at the TEXT markers",P.labels.length?`${plural(P.labels.length,"label")}: ${P.labels.slice(0,3).map(l=>l.label).join("; ")}${P.labels.length>3?"; …":""}. Act title cards are optional.`:"No genus name or period was found. Act title cards are optional."],
     ["music","Music on A4",`One bed per act: ${P.music.map(m=>`act ${m.act+1}: ${m.label}`).join("; ")}. Keep it 18 to 24 dB under the voice.`],
@@ -3318,8 +3425,8 @@ function edFiles(P){const lib=ED.scan[P.id]?.library||"Downloads\\Terra Studio\\
   return {"shots.srt":srt,...(P.A.some(a=>a.cues.length)?{"subtitles-youtube.srt":subs}:{}),"sound-list.txt":sounds,"chapters.txt":chapters,"edit-checklist.txt":check}}
 function edBody(P){const T={V1:[],V2:[],V3:[],A1:[],A2:[],A3:[],A4:[]},r3=x=>Math.round(x*1000)/1000;
   P.A.forEach(a=>T.A1.push({sub:"02 Narration",file:a.file,start:r3(a.start),end:r3(a.end),in:0,seconds:r3(a.secs)}));
-  P.clips.filter(c=>c.found).forEach(c=>T.V1.push({sub:"04 Video clips",file:c.file,start:r3(c.t),end:r3(c.end),in:0,seconds:8}));
-  P.igs.filter(g=>g.found).forEach(g=>T.V2.push({sub:"05 Infographics",file:g.file,start:r3(g.t),end:r3(g.end),in:0,seconds:r3(g.end-g.t)}));
+  P.clips.filter(c=>c.found).forEach(c=>T.V1.push({sub:c.sub||"04 Video clips",file:c.file,start:r3(c.t),end:r3(c.end),in:0,seconds:r3(c.secs||Math.max(1,c.end-c.t))}));
+  P.igs.filter(g=>g.found).forEach(g=>T.V2.push({sub:"05 Infographics",file:g.file,start:r3(g.t),end:r3(g.end),in:0,seconds:r3(g.secs||Math.max(1,g.end-g.t))}));
   // A library sound never runs past the next one on its track. A riser ends on its word: it starts after the sound before it and stops where a sound inside it begins.
   const lib=(key,list)=>{const L=list.filter(x=>x.lib),N=L.filter(x=>x.kind!=="riser"),k=[];
     N.forEach((x,i)=>{const nx=N[i+1]?.t??Infinity,len=Math.min(x.lib.seconds,x.end?x.end-x.t:x.kind==="whoosh"?2:4,nx-x.t);
@@ -3358,7 +3465,7 @@ JSON shape: {"pictures":["picture for shot 1","picture for shot 2"]}`,null,"AI i
   const s2=$("#s-ed-ai");if(s2){s2.className="status";s2.textContent=st.textContent.replace(", result saved","")+`. Saved: shots.srt now names a picture for each shot. Send to Premiere again to write it.`}}
 
 /* Page */
-function edOpen(id,where){if(!plans().some(p=>p.id===id))return;delete ED.scan[id];ED.view="detail";ED.id=id;ED.tab=where==="check"?"guide":"tl";ED.sel=-1;ED.focus=where||"head";show("edit")}
+function edOpen(id,where){if(!plans().some(p=>p.id===id))return;edStopPlay();ED.playT=0;ED.actIdx=-1;ED.lastSig="";delete ED.scan[id];ED.view="detail";ED.id=id;ED.tab=where==="check"?"guide":"tl";ED.sel=-1;ED.focus=where||"head";show("edit")}
 function edRender(){if($("#p-edit").hidden)return;const ok=ED.view==="detail"&&edPlans().some(p=>p.id===ED.id);if(!ok)ED.view="list";
   const fo=document.activeElement,key=fo&&fo.closest?.("#p-edit")?[...fo.attributes].find(a=>a.name.startsWith("data-ed")||a.name==="id"):null,kv=key?`[${key.name}="${CSS.escape(key.value)}"]`:"";
   if(ED.view==="detail")edDetail();else edList();
@@ -3378,6 +3485,60 @@ function edList(){$("#el").hidden=false;$("#ed").hidden=true;const today=isoDay(
     :`<tr><td colspan="7" class="vd-none">${all.length?"Every long video is published. Switch on Show published to see them.":"No long videos yet. Start one in Make video, or add a plan in the Calendar."}</td></tr>`);
   const st=$("#s-el");if(ED.msgId&&ED.msg){st.className="status"+(ED.err?" err":"");st.textContent=(plans().find(p=>p.id===ED.msgId)?.title||"")+": "+ED.msg}else st.textContent=""}
 
+function edMediaUrl(folder,sub,file){return `/api/vmedia/${encodeURIComponent(folder)}/${encodeURIComponent(sub)}/${encodeURIComponent(file)}`}
+function edAudioUrl(folder,file){return `/api/audio/${encodeURIComponent(folder)}/${encodeURIComponent(file)}`}
+function edSnapshotAt(P,t){const folder=work(P.id).folder||"";
+  const shotIdx=P.shots.findIndex(s=>t>=s.start&&t<s.end),shot=shotIdx>=0?P.shots[shotIdx]:P.shots[P.shots.length-1];
+  const clip=P.clips.find(c=>c.found&&t>=c.t&&t<c.end);
+  const ig=P.igs.find(g=>g.found&&t>=g.t&&t<g.end);
+  const label=P.labels.find(l=>t>=l.t&&t<l.end);
+  const act=P.A.find(a=>t>=a.start&&t<=a.end);
+  let cue=null;if(act){const loc=t-act.start;cue=act.cues.find(c=>loc>=c.start&&loc<=c.end)}
+  return {folder,shotIdx,shot,clip,ig,label,act,cue}}
+function edPreviewHTML(P){const t=Math.max(0,Math.min(P.total||0,ED.playT||0)),snap=edSnapshotAt(P,t);
+  let stage="";
+  if(snap.clip&&snap.folder){
+    const u=edMediaUrl(snap.folder,snap.clip.sub||"04 Video clips",snap.clip.file);
+    if(snap.clip.sub==="03 Images"){stage=`<img class="pv-media" src="${u}" alt="${esc(snap.clip.file)}">`}
+    else{stage=`<video class="pv-media" id="ed-pv-vid" src="${u}" muted playsinline loop autoplay></video>`}
+  }else{
+    const desc=snap.shotIdx>=0&&P.pics?.[snap.shotIdx]?P.pics[snap.shotIdx]:(snap.shot?.text||"Pause between acts");
+    stage=`<div class="pv-empty"><small>${snap.shot?`SHOT ${snap.shotIdx+1} OF ${P.shots.length} · VISUAL NEEDED`:"ACT PAUSE"}</small><b>${esc(desc)}</b><span>${snap.shot?"Add a Flow image, Moving Still, or video clip for this shot in 03 Images / 04 Video clips.":""}</span></div>`;
+  }
+  const tags=[
+    snap.clip?`<span class="pv-tag v1">V1 · ${esc(snap.clip.file)}</span>`:snap.shot?`<span class="pv-tag">V1 · Gap (Shot ${snap.shotIdx+1})</span>`:"",
+    snap.ig?`<span class="pv-tag ig">V2 · ${esc(snap.ig.file)}</span>`:"",
+    snap.label?`<span class="pv-tag txt">V3 · ${esc(snap.label.label)}</span>`:""
+  ].filter(Boolean).join("");
+  const subText=snap.cue?.text||snap.shot?.text||"";
+  return `<div class="pv-deck" id="ed-pv-deck">
+    <div class="pv-stage" id="ed-pv-stage">${stage}<div class="pv-ov">${tags}</div>${subText?`<div class="pv-sub"><span>${esc(subText)}</span></div>`:""}</div>
+    <div class="pv-ctrl">
+      <button type="button" class="btn sm" id="ed-pv-play">${ED.playing?"Pause":"Play preview"}</button>
+      <button type="button" class="btn ghost sm" data-ed-step="-1">Prev shot</button>
+      <button type="button" class="btn ghost sm" data-ed-step="1">Next shot</button>
+      <input type="range" class="pv-scrub" id="ed-pv-scrub" min="0" max="${Math.max(1,Math.round(P.total*10)/10)}" step="0.1" value="${Math.round(t*10)/10}" aria-label="Sequence preview time">
+      <span class="pv-clock" id="ed-pv-clock">${edClock(t)} / ${edClock(P.total)}</span>
+    </div>
+    <audio id="ed-pv-audio" hidden></audio>
+  </div>`}
+function edCoverageHTML(P){const placed=new Map();
+  P.clips.forEach(c=>{const idx=P.shots.findIndex(s=>c.t>=s.start-0.1&&c.t<s.end);if(idx>=0)placed.set(idx,c)});
+  const f=ED.cov||"all",covered=P.shots.filter((_,i)=>placed.get(i)?.found).length;
+  const rows=P.shots.map((s,i)=>{const c=placed.get(i),ok=!!c?.found,kind=!c?"Gap":!ok?`Missing ${c.n}`:c.sub==="03 Images"?"Image":c.file.startsWith("still-")?"Moving Still":"Video Clip";
+    if(f==="gaps"&&ok)return "";if(f==="placed"&&!ok)return "";
+    const prompt=P.pics?.[i]||s.text;
+    return `<div class="cov-row${ED.playT>=s.start&&ED.playT<s.end?" on":""}">
+      <div class="cov-main"><b><span class="vd-mono">${edClock(s.start)}–${edClock(s.end)}</span><span class="cov-tag ${ok?"ok":"gap"}">${esc(kind)}</span><span>Shot ${i+1}${ok?` · ${esc(c.file)}`:""}</span></b><span title="${esc(prompt)}">${esc(prompt)}</span></div>
+      <div class="chips"><button type="button" class="btn ghost sm" data-ed-seek="${s.start.toFixed(2)}">Preview</button>${ok?"":`<button type="button" class="btn ghost sm" data-ed-copy="${esc(prompt)}">Copy prompt</button>`}</div>
+    </div>`}).filter(Boolean);
+  return `<div class="vd-tbar"><h3 id="ed-cov-h">V1 Shot Coverage (${covered} / ${P.shots.length} covered)</h3>
+    <div class="seg" role="group" aria-label="Shot coverage filter">
+      <button type="button" data-ed-cov="all" aria-pressed="${f==="all"}">All (${P.shots.length})</button>
+      <button type="button" data-ed-cov="gaps" aria-pressed="${f==="gaps"}">Gaps (${P.shots.length-covered})</button>
+      <button type="button" data-ed-cov="placed" aria-pressed="${f==="placed"}">Placed (${covered})</button>
+    </div></div>
+    <div class="cov-list">${rows.length?rows.join(""):'<p class="note">No shots match this filter.</p>'}</div>`}
 function edTimeline(P){const E=ED.zoom==="hook"?Math.min(180,P.total):P.total,L=Math.max(1,E),pc=x=>(Math.min(Math.max(x,0),E)/L*100).toFixed(3)+"%",wd=(a,b)=>((Math.min(b,E)-Math.max(a,0))/L*100).toFixed(3)+"%";
   const vis=x=>x.t<E&&(x.end??x.t)>=0,idx=new Map(P.items.map((x,i)=>[x,i])),zoom=ED.zoom==="hook";
   const blk=(x,c,lab)=>vis(x)?`<span class="ed-blk ${c}" data-ei="${idx.get(x)}" style="left:${pc(x.t)};width:${wd(x.t,x.end??x.t+1)}" title="${esc(edClock(x.t)+" "+x.what)}">${lab?esc(x.label||""):""}</span>`:"";
@@ -3386,6 +3547,7 @@ function edTimeline(P){const E=ED.zoom==="hook"?Math.min(180,P.total):P.total,L=
   const step=zoom?30:E>900?180:120,marks=[];for(let t=0;t<=E;t+=step)marks.push(t);if(E-marks[marks.length-1]<step*.5)marks.pop();marks.push(E);
   const cuts=P.shots.filter(s=>s.start>0&&s.start<E).map(s=>`<i style="left:${pc(s.start)}"></i>`).join("");
   return `<div class="lab ed-rl" aria-hidden="true"></div><div class="ed-ruler" aria-hidden="true">${marks.map(t=>`<span style="left:${pc(t)}">${edClock(t)}</span>`).join("")}</div>`
+    +`<div class="ed-playhead" id="ed-playhead" style="left:${pc(ED.playT||0)}"></div>`
     +lane("Narration","A1",of("act").map(x=>blk(x,"act",1)).join(""))
     +lane("Shots","V1",`<span class="ed-cuts">${cuts}</span>`+of("clip").map(x=>blk(x,"clip"+(x.found?"":" miss"),zoom)).join(""))
     +lane("Infographics","V2",of("ig").map(x=>blk(x,"ig"+(x.found?"":" miss"),zoom)).join(""))
@@ -3424,7 +3586,9 @@ function edDetail(){const id=ED.id,p=plans().find(x=>x.id===id),w=work(id),s=edS
       <div class="ed-tile"><small>Sound library (A2-A4)</small><b>${sndFiles} files</b><span class="ed-st ${sndMatch?"done":"wait"}">${sndMatch?`${sndMatch} matched`:"Markers only"}</span></div>
     </div>`;
     const tab=ED.tab||"tl";
-    return `<div class="chips ed-acts"><button type="button" class="btn" id="ed-send"${sendOk&&!busy?"":' aria-disabled="true"'}>${busy?"Sending…":sent?"Send to Premiere again":"Send to Premiere"}</button><button type="button" class="btn ghost" data-ed-folder="">Open video folder</button>${sent?`<button type="button" class="btn ghost" data-ed-folder="08 Premiere">Open 08 Premiere</button>`:""}</div>
+    const rcKey=tlKey(id,"roughcut");
+    return `<div class="chips ed-acts"><button type="button" class="btn" id="ed-send"${sendOk&&!busy?"":' aria-disabled="true"'}>${busy?"Sending…":sent?"Send to Premiere again":"Send to Premiere"}</button><button type="button" class="btn ghost" id="ed-roughcut"${!sendOk||!CK.st?.ready||TL.run[rcKey]?" disabled":""}>${TL.run[rcKey]?"Rendering rough-cut.mp4…":"Export Rough Cut MP4"}</button><button type="button" class="btn ghost" data-ed-folder="">Open video folder</button>${sent?`<button type="button" class="btn ghost" data-ed-folder="08 Premiere">Open 08 Premiere</button>`:""}</div>
+    ${tlSt(rcKey)}
     ${msg}${sent&&!(ED.msgId===id&&ED.msg)?`<p class="note ed-sent">Sent ${esc(vdWhen(sent.at))} as ${esc(sent.file)}. A new send makes a new file and a new sequence; your cuts in the old one stay.</p>`:""}${banner}
     ${readyStrip}
     <div class="subtabs" id="ed-tabs" role="tablist" aria-label="Editing sections">
@@ -3433,11 +3597,18 @@ function edDetail(){const id=ED.id,p=plans().find(x=>x.id===id),w=work(id),s=edS
       <button type="button" role="tab" aria-selected="${tab==="tools"}" data-ed-tab="tools">Clip Check &amp; Shorts</button>
     </div>
     <div id="ed-t0" class="stack"${tab==="tl"?"":" hidden"}>
+    <section class="card ed-card" aria-labelledby="ed-pv-h">
+      <div class="vd-tbar"><h3 id="ed-pv-h">Live Sequence Preview</h3><span class="note">Plays synced narration + V1/V2/V3 layers</span></div>
+      ${edPreviewHTML(P)}
+    </section>
     <section class="card ed-card" aria-labelledby="ed-tl-h">
       <div class="vd-tbar"><h3 id="ed-tl-h">Edit timeline</h3><div class="seg" role="group" aria-label="Zoom"><button type="button" data-ed-zoom="all" aria-pressed="${ED.zoom!=="hook"}">Whole video</button><button type="button" data-ed-zoom="hook" aria-pressed="${ED.zoom==="hook"}">First 3 min</button></div></div>
       <div class="ed-tlw"><div class="ed-tl" role="img" aria-label="Timeline of ${esc(edClock(P.total))}: ${P.A.length} acts, ${P.shots.length} shots, ${P.igs.length} infographics, ${P.sfx.length} sound effects. The same items are listed in the table below.">${edTimeline(P)}</div></div>
       <div class="ed-legend" aria-hidden="true"><span><i class="act"></i>Narration</span><span><i class="clip"></i>Video clip</span><span><i class="ig"></i>Infographic made</span><span><i class="ig miss"></i>Missing</span><span><i class="sfx"></i>Sound effect</span><span><i class="amb"></i>Ambience</span><span><i class="mus"></i>Music</span><span><i class="weak"></i>Weak spot, end screen</span></div>
       <div class="ed-info" id="ed-info" aria-live="polite">${edInfo(P)}</div>
+    </section>
+    <section class="card ed-card" aria-labelledby="ed-cov-h">
+      ${edCoverageHTML(P)}
     </section>
     <section class="card ed-card" aria-labelledby="ed-what-h">
       <h3 id="ed-what-h">What goes where</h3>
@@ -3496,20 +3667,69 @@ function edLimitsBody(){return `<li><b>Times come from the Audio &amp; Edit pack
 function edLimits(){return `<details class="fold card ed-card ed-lim"><summary>Honest limits &amp; workflow notes</summary><ul>${edLimitsBody()}</ul></details>`}
 function edFocus(){if(!ED.focus)return;const f=ED.focus;ED.focus=false;(f==="check"?$("#ed-chk-h"):$("#ed-h"))?.focus();if(f==="check")$("#ed-chk-h")?.scrollIntoView({block:"start"})}
 
+function edStopPlay(){ED.playing=false;clearInterval(ED.timer);ED.timer=0;const au=$("#ed-pv-audio");if(au)au.pause();const b=$("#ed-pv-play");if(b)b.textContent="Play preview"}
+function edPaintPreview(P){const t=ED.playT||0,deck=$("#ed-pv-deck");if(!deck)return;
+  const clk=$("#ed-pv-clock"),scr=$("#ed-pv-scrub"),ph=$("#ed-playhead");
+  if(clk)clk.textContent=`${edClock(t)} / ${edClock(P.total)}`;
+  if(scr&&document.activeElement!==scr)scr.value=String(Math.round(t*10)/10);
+  if(ph){const E=ED.zoom==="hook"?Math.min(180,P.total):P.total;ph.style.left=(Math.min(Math.max(t,0),E)/Math.max(1,E)*100).toFixed(3)+"%"}
+  const snap=edSnapshotAt(P,t),sig=`${snap.clip?.file||""}|${snap.shotIdx}|${snap.ig?.file||""}|${snap.label?.label||""}|${snap.cue?.text||""}`;
+  if(ED.lastSig===sig)return;ED.lastSig=sig;
+  const stg=$("#ed-pv-stage");if(!stg)return;
+  let inner="";
+  if(snap.clip&&snap.folder){const u=edMediaUrl(snap.folder,snap.clip.sub||"04 Video clips",snap.clip.file);
+    inner=snap.clip.sub==="03 Images"?`<img class="pv-media" src="${u}" alt="${esc(snap.clip.file)}">`:`<video class="pv-media" src="${u}" muted playsinline loop autoplay></video>`}
+  else{const desc=snap.shotIdx>=0&&P.pics?.[snap.shotIdx]?P.pics[snap.shotIdx]:(snap.shot?.text||"Pause between acts");
+    inner=`<div class="pv-empty"><small>${snap.shot?`SHOT ${snap.shotIdx+1} OF ${P.shots.length} · VISUAL NEEDED`:"ACT PAUSE"}</small><b>${esc(desc)}</b><span>${snap.shot?"Add a Flow image, Moving Still, or video clip in 03 Images / 04 Video clips.":""}</span></div>`}
+  const tags=[snap.clip?`<span class="pv-tag v1">V1 · ${esc(snap.clip.file)}</span>`:snap.shot?`<span class="pv-tag">V1 · Gap (Shot ${snap.shotIdx+1})</span>`:"",snap.ig?`<span class="pv-tag ig">V2 · ${esc(snap.ig.file)}</span>`:"",snap.label?`<span class="pv-tag txt">V3 · ${esc(snap.label.label)}</span>`:""].filter(Boolean).join("");
+  const sub=snap.cue?.text||snap.shot?.text||"";
+  stg.innerHTML=`${inner}<div class="pv-ov">${tags}</div>${sub?`<div class="pv-sub"><span>${esc(sub)}</span></div>`:""}`}
+function edSyncAudio(P,play){const au=$("#ed-pv-audio"),folder=work(P.id).folder;if(!au||!folder)return;
+  const t=ED.playT||0,ai=P.A.findIndex(a=>t>=a.start&&t<=a.end+0.05);
+  if(ai<0){au.pause();ED.actIdx=-1;return}
+  const a=P.A[ai],want=edAudioUrl(folder,a.file),loc=Math.max(0,t-a.start);
+  if(ED.actIdx!==ai||!au.src.endsWith(want)){ED.actIdx=ai;au.src=want;au.currentTime=loc}
+  else if(Math.abs(au.currentTime-loc)>0.45)au.currentTime=loc;
+  if(play&&au.paused)au.play().catch(()=>{})}
+function edSeek(t){if(!ED.id||!edCanPlan(ED.id))return;const P=edPlan(ED.id);ED.playT=Math.max(0,Math.min(P.total,t));edSyncAudio(P,ED.playing);edPaintPreview(P)}
+function edTogglePlay(){if(!ED.id||!edCanPlan(ED.id))return;const P=edPlan(ED.id);
+  if(ED.playing){edStopPlay();return}
+  if(ED.playT>=P.total-0.2)ED.playT=0;
+  ED.playing=true;const b=$("#ed-pv-play");if(b)b.textContent="Pause";
+  edSyncAudio(P,true);
+  let last=performance.now();
+  ED.timer=setInterval(()=>{if(!ED.playing||$("#p-edit").hidden||ED.view!=="detail"||(ED.tab||"tl")!=="tl"){edStopPlay();return}
+    const now=performance.now(),dt=(now-last)/1000;last=now;
+    const P2=edPlan(ED.id),au=$("#ed-pv-audio"),ai=P2.A.findIndex(a=>ED.playT>=a.start&&ED.playT<=a.end+0.05);
+    if(ai>=0&&au&&!au.paused&&ED.actIdx===ai)ED.playT=P2.A[ai].start+au.currentTime;
+    else ED.playT+=dt;
+    if(ED.playT>=P2.total){ED.playT=P2.total;edStopPlay()}
+    else edSyncAudio(P2,true);
+    edPaintPreview(P2)},100)}
 $("#el-pub").addEventListener("change",e=>{ED.pub=e.target.checked;edRender()});
+$("#p-edit").addEventListener("input",e=>{if(e.target.id==="ed-pv-scrub")edSeek(+e.target.value)});
 $("#p-edit").addEventListener("click",async e=>{const t=e.target;let b;
+  if(t.closest("#ed-pv-play")){edTogglePlay();return}
+  if((b=t.closest("[data-ed-step]"))){if(ED.id&&edCanPlan(ED.id)){const P=edPlan(ED.id),d=+b.dataset.edStep;const cur=P.shots.findIndex(s=>ED.playT>=s.start&&ED.playT<s.end);const nx=Math.max(0,Math.min(P.shots.length-1,(cur<0?0:cur)+d));if(P.shots[nx])edSeek(P.shots[nx].start)}return}
+  if((b=t.closest("[data-ed-seek]"))){edSeek(+b.dataset.edSeek);return}
+  if((b=t.closest("[data-ed-cov]"))){ED.cov=b.dataset.edCov;edRender();return}
+  if((b=t.closest("[data-ed-copy]"))){try{await navigator.clipboard.writeText(b.dataset.edCopy);b.textContent="Copied";setTimeout(()=>b.textContent="Copy prompt",1200)}catch{}return}
   if((b=t.closest("[data-ed-hero]")))return edOpen(b.dataset.edHero);
   if((b=t.closest("[data-ed-next]"))){const id=b.dataset.edId,k=b.dataset.edNext;
     if(k==="script")return openMake(id,"script");if(k==="pack")return openMake(id,"pack");if(k==="edited")return openMake(id,"upload");
     if(k==="editing")return edOpen(id,"check");if(k==="ready"){if(b.getAttribute("aria-disabled")!=="true")edSend(id,$("#s-el"));return}}
   if((b=t.closest("[data-ed-open]")))return edOpen(b.dataset.edOpen);
   if((b=t.closest("[data-ed-row]"))&&!t.closest("button"))return edOpen(b.dataset.edRow);
-  if(t.closest("#ed-back")){const id=ED.id;ED.view="list";edRender();$("#main").scrollTop=0;$(`[data-ed-open="${CSS.escape(id)}"]`)?.focus();return}
+  if(t.closest("#ed-back")){edStopPlay();const id=ED.id;ED.view="list";edRender();$("#main").scrollTop=0;$(`[data-ed-open="${CSS.escape(id)}"]`)?.focus();return}
   if((b=t.closest("[data-ed-make]")))return openMake(ED.id,b.dataset.edMake);
-  if((b=t.closest("[data-ed-tab]"))){ED.tab=b.dataset.edTab;edRender();return}
+  if((b=t.closest("[data-ed-tab]"))){edStopPlay();ED.tab=b.dataset.edTab;edRender();return}
   if((b=t.closest("[data-ed-zoom]"))){ED.zoom=b.dataset.edZoom;edRender();return}
-  if((b=t.closest("[data-ei]"))){ED.sel=+b.dataset.ei;edRender();return}
+  if((b=t.closest("[data-ei]"))){ED.sel=+b.dataset.ei;if(ED.id&&edCanPlan(ED.id)){const it=edPlan(ED.id).items[ED.sel];if(it)ED.playT=it.t}edRender();return}
   if((b=t.closest("#ed-send"))){if(b.getAttribute("aria-disabled")!=="true")edSend(ED.id,$("#s-ed"));return}
+  if((b=t.closest("#ed-roughcut"))){const id=ED.id,w=work(id),P=edPlan(id);if(!w.folder||!P.A.length||!P.shots.length)return;
+    const placed=new Map();P.clips.forEach(c=>{if(!c.found)return;const idx=P.shots.findIndex(s=>c.t>=s.start-0.1&&c.t<s.end);if(idx>=0)placed.set(idx,c)});
+    const shots=P.shots.map((s,i)=>{const c=placed.get(i);return {start:s.start,end:s.end,...(c?{sub:c.sub||"04 Video clips",file:c.file}:{})}});
+    tlGo(tlKey(id,"roughcut"),{_id:id,kind:"roughcut",folder:w.folder,acts:P.A.map(a=>a.file),shots,pause:ED_GAP},r=>({msg:`Saved 08 Premiere\\${r.file} (${r.shots} shots).`}),edRender);return}
   if((b=t.closest("#ed-edited"))){b.disabled=true;await advance(ED.id,"siap");ED.msg="Marked as edited. The Dashboard and the Calendar show it as ready to upload.";ED.err=false;ED.msgId=ED.id;edRender();$("#ed-chk-h")?.focus();return}
   if((b=t.closest("#ed-pics")))return edPics(b);
   if(t.closest("#ed-lib")){const r=await pkPost("/api/edit/library",{});const st=$("#s-ed");st.className=r.error?"status err":"status";st.textContent=r.error||`Opened ${r.dir} in Explorer.`;edScan(ED.id,true).then(()=>edRender());return}
@@ -3547,11 +3767,19 @@ $("#mk-upcheck").addEventListener("click",async e=>{const id=mkId(),w=mkW(),p=mk
   const d=await ask(st,btn,`Check this video before upload. Title: ${JSON.stringify(w.pick||p?.title||"")}. Thumbnail text: ${JSON.stringify(w.thumb||"")}.
 Description: ${JSON.stringify((w.seo?.description||"").slice(0,4000))}
 Tags: ${JSON.stringify(w.seo?.tags||[])}
+First 30 seconds (opening hook): ${JSON.stringify(script.slice(0,600))}
 Script (narration): ${JSON.stringify(script.slice(0,40000))}
-Find: claims or numbers that are wrong or need a source or a range, ideas presented as fact that are debated, a title or thumbnail promise the script does not pay off, a description whose first two lines do not name the animal and the hook, tags that are missing obvious names (genus, common names, era). List at most 8 items, the most important first. Do not list things that are fine, except one item with level "ok" when the facts look right.
+Find: claims or numbers that are wrong or need a source or a range, ideas presented as fact that are debated, whether the first 30 seconds immediately pay off the title and thumbnail promise (critical for YouTube Test & Compare watch time share and preventing early retention drop-off), a description whose first two lines do not name the animal and the hook, tags that are missing obvious names (genus, common names, era). List at most 8 items, the most important first. Do not list things that are fine, except one item with level "ok" when the facts and hook-packaging alignment look right.
 JSON shape: {"items":[{"level":"bad|warn|ok","text":"short finding","fix":"what to change, one sentence"}]}`,null);
   if(!d?.items?.length||mkId()!==id)return;const items=[...d.items.map(x=>[["bad","warn","ok"].includes(x.level)?x.level:"warn",x.text||"",x.fix||""]),...local];
   work(id).upcheck={items,at:Date.now()};saveWork();ucRender(items)});
+$("#mk-autochap").addEventListener("click",async()=>{const id=mkId(),st=$("#s-upcheck");
+  if(!edCanPlan(id)){st.className="status err";st.textContent="Finish the Edit pack narration first so exact chapter timestamps can be calculated from the audio.";return}
+  await edScan(id,true);const P=edPlan(id);
+  const txt=P.A.map(a=>`${edChap(a.start)} ${a.name.replace(/^act\s*\d+\s*[·:.-]?\s*/i,"")}`).join("\n");
+  try{await navigator.clipboard.writeText(txt);st.className="status";st.textContent=`Copied ${P.A.length} exact chapters (matching Premiere timeline & 1 s pauses) to clipboard.`}
+  catch{st.className="status";st.textContent="Chapters ready below."}
+  $("#o-upcheck").insertAdjacentHTML("afterbegin",`<pre class="box" style="margin-bottom:10px;white-space:pre-wrap;font-size:13px">${esc(txt)}</pre>`)});
 
 /* 2.9: After publishing. CTR comes from the Reporting API reach report (rctr, about 2 days behind);
    until that has data, the CTR typed from YouTube Studio is used. */
@@ -3566,12 +3794,29 @@ function renderAfter(){const el=$("#td-after");if(!el)return;const now=Date.now(
   if(!lf.length){el.hidden=true;return}el.hidden=false;const typed=ctrTyped();
   $("#af-list").innerHTML=reachNote()+lf.map(v=>{const t=(v.t||"").trim(),k=t.toLowerCase(),c=v.rctr!=null?+v.rctr:v.ctr!=null?+v.ctr:typed[k]?.ctr,age=Math.floor((now-new Date(v.d+"T12:00:00"))/36e5),early=age<48;
     const low=c!=null&&c<CTR_GOAL;
+    const views=+v.v||0,hours=+v.h||0,dur=+v.dur||0,avgMin=views>0?hours*60/views:0,watchedPct=dur>0?(avgMin*60/dur*100):0;
+    const doc=LAST._retDoc?.data?.[k];
     return `<div class="af"><div class="af-h"><b>${esc(t)}</b><span class="tag ${c==null?"":low?"n2":"y"}">${c==null?(early?"Wait until 48 h":"CTR not known yet"):`CTR ${f1(c)}% · goal ${CTR_GOAL}%`}</span></div>
-      ${c==null&&!early?`<label class="af-in">CTR from YouTube Studio (%)<input type="number" step="0.1" min="0" max="30" inputmode="decimal" data-ctr="${esc(k)}" placeholder="e.g. 2.4"></label><p class="note">No CTR from YouTube yet. To see it sooner: YouTube Studio, the video, Analytics, Reach, then type the impressions click-through rate here.</p>`:""}${v.rimp?`<p class="note">${nf(v.rimp)} impressions so far.</p>`:""}
-      ${low?`<p class="note">Below your goal${age>=48?" after 48 hours":""}. Make 3 new thumbnails with different angles and test them in YouTube Studio's Test &amp; Compare.</p><div class="chips"><button type="button" class="btn" data-af-thumbs="${esc(t)}" data-af-date="${esc(v.d)}">Make 3 thumbnails</button></div>`:c!=null?`<p class="note">On or above your goal. Leave the thumbnail as it is.</p>`:""}</div>`}).join("")}
+      ${c==null&&!early?`<label class="af-in">CTR from YouTube Studio (%)<input type="number" step="0.1" min="0" max="30" inputmode="decimal" data-ctr="${esc(k)}" placeholder="e.g. 2.4"></label><p class="note">No CTR from YouTube yet. To see it sooner: YouTube Studio, the video, Analytics, Reach, then type the impressions click-through rate here.</p>`:""}
+      <p class="note">${v.rimp?`${nf(v.rimp)} impressions · `:""}${views?`${nf(views)} views · avg ${f1(avgMin)} min (${Math.round(watchedPct)}% watched)`:""}</p>
+      ${low?`<p class="note">Below your goal${age>=48?" after 48 hours":""}. Make 3 new thumbnails with different angles and test them in YouTube Studio's Test &amp; Compare.</p>`:""}
+      <div class="chips">${low?`<button type="button" class="btn" data-af-thumbs="${esc(t)}" data-af-date="${esc(v.d)}">Make 3 thumbnails</button>`:""}<button type="button" class="btn ghost sm" data-af-doc="${esc(t)}" data-af-ctr="${c??""}" data-af-watch="${Math.round(watchedPct)}" data-af-avg="${f1(avgMin)}">Diagnose Retention &amp; Test &amp; Compare</button></div>
+      <div class="status" id="s-af-${esc(k.replace(/[^a-z0-9]/g,""))}" role="status"></div>
+      ${doc?`<div class="box" style="margin-top:8px"><p><b>${esc(doc.diagnosis||"")}</b></p><p class="note">${esc(doc.reason||"")}</p>${Array.isArray(doc.angles)?`<ul class="ed-steps">${doc.angles.map(a=>`<li><b>${esc(a.thumb||"")}</b> — ${esc(a.title||"")} <small>(${esc(a.why||"")})</small></li>`).join("")}</ul>`:""}</div>`:""}</div>`}).join("")}
 document.addEventListener("change",async e=>{const i=e.target.closest?.("input[data-ctr]");if(!i)return;const v=parseFloat(String(i.value).replace(",","."));if(!(v>=0&&v<=30))return;
   await remember("_ctr",{...ctrTyped(),[i.dataset.ctr]:{ctr:v,at:Date.now()}});renderAfter()});
-document.addEventListener("click",async e=>{const b=e.target.closest("[data-af-thumbs]");if(!b)return;const t=b.dataset.afThumbs,k=t.trim().toLowerCase();
+document.addEventListener("click",async e=>{
+  const db=e.target.closest("[data-af-doc]");if(db){const t=db.dataset.afDoc,k=t.trim().toLowerCase(),st=$(`#s-af-${k.replace(/[^a-z0-9]/g,"")}`);
+    const plan=plans().find(x=>(x.title||"").trim().toLowerCase()===k),w=plan?work(plan.id):{},n=plan?narrOf(plan.id):null,hook=n?narrText(n).slice(0,550):"";
+    const d=await ask(st,db,`Diagnose YouTube performance for this documentary video.
+Title: ${JSON.stringify(t)}
+Locked thumbnail text: ${JSON.stringify(w.thumb||"unknown")}
+CTR: ${db.dataset.afCtr||"unknown"}% (goal ${CTR_GOAL}%), Average view duration: ${db.dataset.afAvg} min, Retention watched: ${db.dataset.afWatch}%
+First 30s opening hook: ${JSON.stringify(hook||"not saved")}
+Explain briefly whether the bottleneck is Packaging (CTR), Hook-Packaging Mismatch (early drop-off because the opening does not pay off the thumbnail), or Mid-Video Retention, and propose 3 distinct YouTube Test & Compare thumbnail+title variations (max 4 words on thumbnail, title under 60 chars) optimized for Watch Time Share.
+JSON shape: {"diagnosis":"Packaging|Hook Mismatch|Retention|Healthy","reason":"2 crisp sentences","angles":[{"thumb":"<=4 WORDS","title":"<60 chars","why":"one sentence"}]}`,null,"Analyzing CTR & retention for Test & Compare…");
+    if(d?.diagnosis){const cur=LAST._retDoc?.data||{};await remember("_retDoc",{...cur,[k]:d});renderAfter()}return}
+  const b=e.target.closest("[data-af-thumbs]");if(!b)return;const t=b.dataset.afThumbs,k=t.trim().toLowerCase();
   let p=plans().find(x=>(x.title||"").trim().toLowerCase()===k);
   if(!p){p={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),title:t,date:b.dataset.afDate||isoDay(new Date()),type:"video",status:"tayang",note:"Published. New thumbnails for Test & Compare."};await savePlans([...plans(),p])}
   openMake(p.id,"thumb")});

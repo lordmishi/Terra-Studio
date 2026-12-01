@@ -97,7 +97,7 @@ pub fn app_exe() -> Option<PathBuf> {
         if let Some(local) = std::env::var_os("LOCALAPPDATA") {
             cands.push(PathBuf::from(local).join("Programs").join("VoiceStudio").join("VoiceStudio.exe"));
         }
-        return cands.into_iter().find(|p| p.is_file());
+        cands.into_iter().find(|p| p.is_file())
     }
     #[cfg(not(windows))]
     {
@@ -255,7 +255,7 @@ pub fn chunks(parts: &[String]) -> Vec<String> {
             out.push(std::mem::take(cur));
         }
         if !cur.is_empty() {
-            cur.push_str(" ");
+            cur.push(' ');
         }
         cur.push_str(piece);
     };

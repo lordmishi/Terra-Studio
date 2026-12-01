@@ -2,7 +2,7 @@
   "manifest_version": "0.2",
   "name": "terra-studio",
   "display_name": "Terra Studio",
-  "version": "2.9.1",
+  "version": "5.0.0",
   "description": "Lets Claude read your Terra Studio channel data (numbers, videos, calendar, ideas) and send approved video ideas to the Ideas tab.",
   "long_description": "Reads the files Terra Studio keeps in %APPDATA%\\TerraStudio. It can add ideas to an inbox that Terra Studio takes in. It cannot delete, upload or change anything else, and it makes no network calls.",
   "author": {
@@ -35,6 +35,10 @@
       "description": "Saved ideas and ideas waiting from Claude"
     },
     {
+      "name": "get_active_video",
+      "description": "Active in-progress video, folder, thumbnail text, and briefs"
+    },
+    {
       "name": "check_animal",
       "description": "Is this animal already made or planned?"
     },
@@ -45,6 +49,10 @@
     {
       "name": "add_idea",
       "description": "Send an approved idea to the Ideas tab"
+    },
+    {
+      "name": "add_infographic_brief",
+      "description": "Queue an infographic or KineticText brief for the active video"
     }
   ],
   "compatibility": {

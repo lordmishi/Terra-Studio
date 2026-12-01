@@ -3,6 +3,8 @@ import { CalculateMetadataFunction, Composition } from "remotion";
 import { BarChart } from "./BarChart";
 import { BigNumber } from "./BigNumber";
 import { Custom } from "./custom/Custom";
+import { HyperScene } from "./HyperScene";
+import { KineticText } from "./KineticText";
 import { MapRange } from "./MapRange";
 import { Short } from "./Short";
 import { SizeCompare } from "./SizeCompare";
@@ -35,6 +37,8 @@ export const Root: React.FC = () => (
     {C("MapRange", MapRange)}
     {C("Timeline", Timeline)}
     {C("BarChart", BarChart)}
+    {C("KineticText", KineticText)}
+    <Composition id="HyperScene" component={HyperScene} durationInFrames={180} fps={FPS} width={1920} height={1080} defaultProps={{ seconds: 6, emphasis: "DOCUMENTARY SCENE" }} calculateMetadata={film} />
     {C("Custom", Custom)}
     <Composition id="Still" component={Still} durationInFrames={240} fps={FPS} width={1920} height={1080} defaultProps={{ seconds: 8, src: "", move: "in" as const }} calculateMetadata={film} />
     <Composition id="Short" component={Short} durationInFrames={900} fps={FPS} width={1080} height={1920} defaultProps={{ seconds: 30, src: "", words: [] }} calculateMetadata={film} />
