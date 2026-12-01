@@ -1,11 +1,18 @@
 import React from "react";
-import { AbsoluteFill, OffthreadVideo, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
-import { AMBER, FONT, TEXT, fadeUp } from "./kit";
+import { AbsoluteFill, OffthreadVideo, interpolate, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
+import { AMBER, FONT, TEXT, clamp, fadeUp } from "./kit";
 
 export type Word = { text: string; start: number; end: number };
-export type ShortProps = { seconds: number; src: string; words?: Word[]; title?: string; style?: "classic" | "kinetic" };
+export type ShortProps = {
+  seconds: number;
+  src: string;
+  words?: Word[];
+  title?: string;
+  style?: "classic" | "kinetic";
+  variant?: number;
+};
 
-// Words grouped into short pages, so at most 3 words sit on screen at a time.
+// Words grouped into tight editorial beats (2-3 words, or breaking at punctuation).
 const pages = (words: Word[]) => {
   const out: Word[][] = [];
   let cur: Word[] = [];
@@ -22,48 +29,164 @@ const pages = (words: Word[]) => {
   return out;
 };
 
-// 1080x1920: the film in the middle over a blurred copy of itself, big captions below.
-export const Short: React.FC<ShortProps> = ({ src, words = [], title, style = "classic" }) => {
+const SERIF = 'Georgia, "Times New Roman", serif';
+const PALETTES = ["#f3a847", "#f7d070", "#e88b5a", "#ffe4a8"];
+
+// 1080x1920: full-bleed 9:16 editorial documentary crop with subtle anti-spam variations.
+export const Short: React.FC<ShortProps> = ({ src, words = [], title, style = "kinetic", variant = 0 }) => {
   const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
+  const { fps, durationInFrames } = useVideoConfig();
   const now = frame / fps;
   const ps = pages(words);
   const page = ps.find((p, i) => now >= p[0].start && now < (ps[i + 1]?.[0].start ?? p[p.length - 1].end + 0.6));
   const video = staticFile(src);
-  const kinetic = style === "kinetic";
-  return (
-    <AbsoluteFill style={{ backgroundColor: "black" }}>
-      <AbsoluteFill style={{ overflow: "hidden" }}>
-        <OffthreadVideo src={video} muted style={{ width: "100%", height: "100%", objectFit: "cover", filter: kinetic ? "blur(42px) brightness(0.32)" : "blur(36px) brightness(0.45)", transform: "scale(1.15)" }} />
+
+  if (style === "classic") {
+    return (
+      <AbsoluteFill style={{ backgroundColor: "black" }}>
+        <AbsoluteFill style={{ overflow: "hidden" }}>
+          <OffthreadVideo src={video} muted style={{ width: "100%", height: "100%", objectFit: "cover", filter: "blur(36px) brightness(0.45)", transform: "scale(1.15)" }} />
+        </AbsoluteFill>
+        {title ? (
+          <div style={{ position: "absolute", top: 230, left: 70, right: 70, textAlign: "center", fontFamily: FONT, fontWeight: 700, fontSize: 64, lineHeight: 1.05, color: TEXT, textTransform: "uppercase", textShadow: "0 3px 14px rgba(0,0,0,.8)", ...fadeUp(frame, 0) }}>
+            {title}
+          </div>
+        ) : null}
+        <div style={{ position: "absolute", top: 656, left: 0, width: 1080, height: 608, boxShadow: "0 20px 60px rgba(0,0,0,.6)" }}>
+          <OffthreadVideo src={video} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+        </div>
+        {page ? (
+          <div style={{ position: "absolute", top: 1360, left: 60, right: 60, textAlign: "center", fontFamily: FONT, fontWeight: 700, fontSize: 96, lineHeight: 1.05, textTransform: "uppercase", textShadow: "0 4px 18px rgba(0,0,0,.9)" }}>
+            {page.map((w, i) => (
+              <span key={i} style={{ color: now >= w.start && now < w.end + 0.05 ? AMBER : TEXT }}>
+                {w.text}{" "}
+              </span>
+            ))}
+          </div>
+        ) : null}
       </AbsoluteFill>
-      {title ? (
-        <div style={{ position: "absolute", top: 230, left: 70, right: 70, textAlign: "center", fontFamily: FONT, fontWeight: 700, fontSize: kinetic ? 58 : 64, lineHeight: 1.05, color: TEXT, textTransform: "uppercase", letterSpacing: kinetic ? 1.5 : 0, textShadow: "0 4px 18px rgba(0,0,0,.9)", ...fadeUp(frame, 0) }}>
+    );
+  }
+
+  const v = Math.abs(Math.floor(variant)) % 4;
+  const accent = PALETTES[v];
+  const scale =
+    v === 0
+      ? interpolate(frame, [0, durationInFrames], [1.0, 1.06], clamp)
+      : v === 1
+        ? interpolate(frame, [0, durationInFrames], [1.06, 1.0], clamp)
+        : 1.04;
+  const tx =
+    v === 2
+      ? interpolate(frame, [0, durationInFrames], [-16, 16], clamp)
+      : v === 3
+        ? interpolate(frame, [0, durationInFrames], [16, -16], clamp)
+        : 0;
+  const showTitle = Boolean(title) && v !== 2;
+  const leftAlign = v === 1;
+
+  return (
+    <AbsoluteFill style={{ backgroundColor: "#090807", overflow: "hidden" }}>
+      <AbsoluteFill style={{ transform: `translateX(${tx}px) scale(${scale})` }}>
+        <OffthreadVideo src={video} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+      </AbsoluteFill>
+
+      <div
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          right: 0,
+          height: 520,
+          background: "linear-gradient(to bottom, rgba(0,0,0,0.72) 0%, rgba(0,0,0,0) 100%)",
+          pointerEvents: "none",
+        }}
+      />
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: 1040,
+          background: "linear-gradient(to top, rgba(0,0,0,0.88) 0%, rgba(0,0,0,0.48) 58%, rgba(0,0,0,0) 100%)",
+          pointerEvents: "none",
+        }}
+      />
+
+      {showTitle ? (
+        <div
+          style={{
+            position: "absolute",
+            top: 296,
+            left: 120,
+            width: 720,
+            textAlign: leftAlign ? "left" : "center",
+            borderLeft: leftAlign ? `3px solid ${accent}` : "none",
+            paddingLeft: leftAlign ? 22 : 0,
+            fontFamily: v === 3 ? FONT : SERIF,
+            fontStyle: v === 3 ? "normal" : "italic",
+            fontWeight: 800,
+            fontSize: v === 3 ? 42 : 46,
+            lineHeight: 1.08,
+            letterSpacing: v === 3 ? 0.5 : 0,
+            color: "#f5f0d0",
+            textShadow: "0 4px 18px rgba(0,0,0,0.88)",
+            ...fadeUp(frame, 0),
+          }}
+        >
           {title}
         </div>
       ) : null}
-      <div style={{ position: "absolute", top: 656, left: 0, width: 1080, height: 608, boxShadow: "0 20px 60px rgba(0,0,0,.65)" }}>
-        <OffthreadVideo src={video} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-      </div>
+
       {page ? (
-        <div style={{ position: "absolute", top: kinetic ? 1330 : 1360, left: 60, right: 60, textAlign: "center", fontFamily: FONT, fontWeight: 800, fontSize: kinetic ? 92 : 96, lineHeight: 1.08, textTransform: kinetic ? "none" : "uppercase", textShadow: "0 6px 24px rgba(0,0,0,.95)", display: "flex", flexWrap: "wrap", justifyContent: "center", alignItems: "baseline", gap: "10px 18px" }}>
-          {page.map((w, i) => {
-            const active = now >= w.start && now < w.end + 0.05;
-            const hero = kinetic && (active || w.text.replace(/[^a-zA-Z0-9]/g, "").length >= 6);
-            return (
-              <span
-                key={i}
-                style={{
-                  color: active ? AMBER : TEXT,
-                  fontSize: kinetic ? (hero ? 108 : 64) : 96,
-                  fontWeight: kinetic ? (hero ? 800 : 500) : 700,
-                  transform: kinetic && active ? "scale(1.08)" : "scale(1)",
-                  display: "inline-block",
-                }}
-              >
-                {w.text}
-              </span>
-            );
-          })}
+        <div
+          style={{
+            position: "absolute",
+            top: 930,
+            left: 120,
+            width: 640,
+            height: 310,
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "flex-end",
+            alignItems: "center",
+            textAlign: "center",
+            pointerEvents: "none",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              justifyContent: "center",
+              alignItems: "baseline",
+              gap: "8px 14px",
+              lineHeight: 1.06,
+              textShadow: "0 4px 18px rgba(0,0,0,0.92), 0 8px 32px rgba(0,0,0,0.65)",
+            }}
+          >
+            {page.map((w, i) => {
+              const active = now >= w.start && now < w.end + 0.05;
+              const isHero = active || w.text.replace(/[^a-zA-Z0-9]/g, "").length >= 7;
+              return (
+                <span
+                  key={i}
+                  style={{
+                    display: "inline-block",
+                    fontFamily: isHero ? SERIF : FONT,
+                    fontStyle: isHero ? "italic" : "normal",
+                    fontWeight: isHero ? 800 : 500,
+                    fontSize: isHero ? 86 : 44,
+                    color: active ? accent : "#f5f0d0",
+                    transform: active ? "scale(1.06)" : "scale(1)",
+                  }}
+                >
+                  {w.text}
+                </span>
+              );
+            })}
+          </div>
         </div>
       ) : null}
     </AbsoluteFill>

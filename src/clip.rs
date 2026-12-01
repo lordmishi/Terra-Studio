@@ -1171,7 +1171,8 @@ fn t_short(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
     };
     let ws: Vec<Value> = words.iter().map(|(t, s, e)| json!({"text": t, "start": s, "end": e})).collect();
     let out = b.join("work").join(format!("short-{id}.mp4"));
-    let r = remotion(b, id, "Short", &json!({"seconds": secs, "src": format!("tmp/{id}.mp4"), "words": ws, "title": title, "style": style}), &out, "Drawing the Short");
+    let variant = fnv(&[title.as_bytes(), &start.to_bits().to_le_bytes()]).bytes().fold(0usize, |a, c| a.wrapping_add(c as usize)) % 4;
+    let r = remotion(b, id, "Short", &json!({"seconds": secs, "src": format!("tmp/{id}.mp4"), "words": ws, "title": title, "style": style, "variant": variant}), &out, "Drawing the Short");
     let _ = fs::remove_file(&seg);
     r?;
     let f = place(&out, &d.join(video::SUBS[6]), "short.mp4")?;
@@ -1287,7 +1288,8 @@ fn t_ytshort(b: &Path, id: u64, d: &Path, has_folder: bool, v: &Value) -> Result
     };
     let ws: Vec<Value> = words.iter().map(|(t, s, e)| json!({"text": t, "start": s, "end": e})).collect();
     let out = work.join(format!("ytshort-{id}.mp4"));
-    let r = remotion(b, id, "Short", &json!({"seconds": secs, "src": format!("tmp/{id}.mp4"), "words": ws, "title": title, "style": style}), &out, "Rendering 9:16 Short");
+    let variant = fnv(&[vid.as_bytes(), &start.to_bits().to_le_bytes()]).bytes().fold(0usize, |a, c| a.wrapping_add(c as usize)) % 4;
+    let r = remotion(b, id, "Short", &json!({"seconds": secs, "src": format!("tmp/{id}.mp4"), "words": ws, "title": title, "style": style, "variant": variant}), &out, "Rendering 9:16 Short");
     let _ = fs::remove_file(&seg);
     r?;
 
