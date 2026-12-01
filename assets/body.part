@@ -1818,6 +1818,7 @@ Rules for the file:
 - "../kit" exports: AMBER "#F2A230" (the one accent), TEXT "#EDE6DA", MUTED "#9A9187", STONE, LAND "#2B2722", FONT (Oswald, weights 500 and 700, use uppercase), W, H, clamp (interpolate options), out and inOut (easings), shadow (CSS filter), textShadow, Stage, fadeUp(frame, startFrame, dist) (style object), Headline({kicker, title, align: "left"|"right"|"center"}) at the top, Label({x, y, title, lines, color, start, align, width, size}), fmtNum(n).
 - "../shapes" exports SHAPES: Record<"hyena"|"hyena-heavy"|"bigcat"|"bear"|"elephant"|"whale"|"bird", {near: string (SVG path d, a side view facing left), size, top, width}>. Draw a path with fill={TEXT} or {AMBER}.
 - Style: big uppercase Oswald labels, flat shapes, amber only on the subject of the film, text with textShadow so it reads over footage. Keep the main content inside 120 px from each edge.
+- Anti-slop: no glowing pills, neon gradients, glassmorphism cards, decorative dots, or em dashes; stick to clean documentary typography and flat geometry.
 ${fix?`
 The last version failed to render. Fix it and return the whole file again.
 Error: ${fix.error}
@@ -1894,17 +1895,18 @@ document.addEventListener("input",e=>{if(e.target.closest?.("[data-ckform]")&&e.
 document.addEventListener("change",e=>{if(e.target.closest?.("[data-ckform]")&&e.target.matches("select,input[type=checkbox]"))ckEdit(e.target)});
 function ckAddPreset(kind){const f=lastNarr,w=mkW();if(!f||!ownScript(f))return;
   const firstLine=narrText(f).split(/(?<=[.!?])\s+/).find(s=>s.trim().length>20)||"";
+  const topic=(w.topic||mkPlan()?.title||"[TOPIC]").trim().slice(0,48);
   const b=w.briefs||(w.briefs={sig:pkHash(narrText(f)),at:Date.now(),list:[]});
   b.list=b.list||[];
   const idx=b.list.length;
   if(kind==="hscene"){
-    b.list.push({kind:"hscene",title:"Documentary Scene",detail:"Full-screen 1080p editorial documentary scene",seconds:6,quote:firstLine.trim(),tpl:{kicker:"01 / ARCHIVAL RECORD",lead:firstLine.trim().slice(0,70),emphasis:"KEY MOMENT",tail:"",stamp:""}});
+    b.list.push({kind:"hscene",title:topic,detail:"Full-screen 1080p editorial documentary scene",seconds:6,quote:firstLine.trim(),tpl:{kicker:topic.toUpperCase(),lead:firstLine.trim().slice(0,70),emphasis:"[KEY MOMENT]",tail:"",stamp:""}});
   }else if(kind==="callout"){
-    b.list.push({kind:"quote",title:"Name Callout",detail:"Lower-left transparent V2 editorial name/place callout",seconds:4,quote:firstLine.trim(),tpl:{layout:"callout",kicker:"SPECIES / SITE",lead:"",emphasis:"Name or Place",tail:"Era or quick context"}});
+    b.list.push({kind:"quote",title:topic,detail:"Lower-left transparent V2 editorial name/place callout",seconds:4,quote:firstLine.trim(),tpl:{layout:"callout",kicker:"[SPECIES / SITE]",lead:"",emphasis:topic,tail:"[ERA OR LOCATION]"}});
   }else if(kind==="note"){
-    b.list.push({kind:"quote",title:"Viewer Note",detail:"Lower-third transparent V2 editorial focus note",seconds:5,quote:firstLine.trim(),tpl:{layout:"note",kicker:"KEY FOCUS",lead:firstLine.trim().slice(0,70),emphasis:"Important Takeaway",tail:""}});
+    b.list.push({kind:"quote",title:"Viewer Note",detail:"Lower-third transparent V2 editorial focus note",seconds:5,quote:firstLine.trim(),tpl:{layout:"note",kicker:"",lead:firstLine.trim().slice(0,70),emphasis:"[KEY TAKEAWAY]",tail:""}});
   }else{
-    b.list.push({kind:"quote",title:"Key Phrase",detail:"Transparent kinetic typography overlay",seconds:6,quote:firstLine.trim(),tpl:{layout:"center",kicker:"",lead:"",emphasis:"KEY PHRASE",tail:firstLine.trim().slice(0,80)}});
+    b.list.push({kind:"quote",title:"Key Phrase",detail:"Transparent kinetic typography overlay",seconds:6,quote:firstLine.trim(),tpl:{layout:"center",kicker:"",lead:"",emphasis:"[KEY PHRASE]",tail:firstLine.trim().slice(0,80)}});
   }
   saveWork();CK.open=idx;IG={msg:`${kind==="hscene"?"Documentary scene":kind==="callout"?"Name callout":kind==="note"?"Viewer note":"Kinetic text"} brief added. Edit the text and narration sentence below, then Preview or Make clip.`,err:false,show:idx};igRender(lastNarr);pkRender(lastNarr);
   $(`[data-ckform="${idx}"] [data-ck="emphasis"]`)?.focus()}
@@ -3859,15 +3861,15 @@ function renderAfter(){const el=$("#td-after");if(!el)return;const now=Date.now(
     return `<div class="af"><div class="af-h"><b>${esc(t)}</b><span class="tag ${c==null?"":low?"n2":"y"}">${c==null?(early?"Wait until 48 h":"CTR not known yet"):`CTR ${f1(c)}% · goal ${CTR_GOAL}%`}</span></div>
       ${c==null&&!early?`<label class="af-in">CTR from YouTube Studio (%)<input type="number" step="0.1" min="0" max="30" inputmode="decimal" data-ctr="${esc(k)}" placeholder="e.g. 2.4"></label><p class="note">No CTR from YouTube yet. To see it sooner: YouTube Studio, the video, Analytics, Reach, then type the impressions click-through rate here.</p>`:""}
       <p class="note">${v.rimp?`${nf(v.rimp)} impressions · `:""}${views?`${nf(views)} views · avg ${f1(avgMin)} min (${watchedPct}% watched)`:""}${ret30!=null?` · 30s hook: ${f1(ret30)}%`:""}${ret50!=null?` · 50%: ${f1(ret50)}%`:""}</p>
-      ${ret30!=null||ret50!=null?`<div style="display:flex;gap:12px;align-items:center;margin:4px 0 6px;font-size:12px">
-        ${ret30!=null?`<span style="flex:1">30s Hook (${f1(ret30)}%)<span style="display:block;height:5px;border-radius:99px;background:var(--line);margin-top:3px;overflow:hidden"><i style="display:block;height:100%;width:${Math.min(100,Math.max(0,ret30))}%;background:${ret30>=55?"var(--ok)":"var(--accent)"}"></i></span></span>`:""}
-        ${ret50!=null?`<span style="flex:1">50% Midpoint (${f1(ret50)}%)<span style="display:block;height:5px;border-radius:99px;background:var(--line);margin-top:3px;overflow:hidden"><i style="display:block;height:100%;width:${Math.min(100,Math.max(0,ret50))}%;background:var(--ink2)"></i></span></span>`:""}
+      ${ret30!=null||ret50!=null?`<div class="ret-bars">
+        ${ret30!=null?`<span class="ret-bar">30s Hook (${f1(ret30)}%)<span class="ret-track"><i class="ret-fill ${ret30>=55?"ok":"warn"}" style="width:${Math.min(100,Math.max(0,ret30))}%"></i></span></span>`:""}
+        ${ret50!=null?`<span class="ret-bar">50% Midpoint (${f1(ret50)}%)<span class="ret-track"><i class="ret-fill" style="width:${Math.min(100,Math.max(0,ret50))}%"></i></span></span>`:""}
       </div>`:""}
-      ${curve?`<p class="note">Retention curve (10%→100%): ${curve.map(x=>x+"%").join(" → ")}</p>`:""}
+      ${curve?`<p class="note">Retention curve (10% to 100%): ${curve.map(x=>x+"%").join(" · ")}</p>`:""}
       ${low?`<p class="note">Below your goal${age>=48?" after 48 hours":""}. Make 3 new thumbnails with different angles and test them in YouTube Studio's Test &amp; Compare.</p>`:""}
       <div class="chips">${low?`<button type="button" class="btn" data-af-thumbs="${esc(t)}" data-af-date="${esc(v.d)}">Make 3 thumbnails</button>`:""}${v.id?`<button type="button" class="btn ghost sm" data-af-ytshort="${esc(v.id)}" data-af-title="${esc(t)}" data-af-st="${stId}">Make 45s Short</button>`:""}${ys?.file?`<button type="button" class="btn ghost sm" data-open-shorts>Open Shorts folder</button>`:""}<button type="button" class="btn ghost sm" data-af-doc="${esc(t)}" data-af-st="${stId}" data-af-ctr="${c??""}" data-af-watch="${watchedPct}" data-af-avg="${f1(avgMin)}" data-af-ret30="${ret30??""}" data-af-ret50="${ret50??""}" data-af-curve="${curve?curve.join(","):""}">Diagnose Retention &amp; Test &amp; Compare</button></div>
       <div class="status" id="${stId}" role="status">${ys?.file?`Saved ${esc(ys.file)} in Downloads\\Terra Studio\\Shorts.`:""}</div>
-      ${doc?`<div class="box" style="margin-top:8px"><p><b>${esc(doc.diagnosis||"")}</b></p><p class="note">${esc(doc.reason||"")}</p>${Array.isArray(doc.angles)?`<ul class="ed-steps">${doc.angles.map(a=>`<li><b>${esc(a.thumb||"")}</b> — ${esc(a.title||"")} <small>(${esc(a.why||"")})</small></li>`).join("")}</ul>`:""}</div>`:""}</div>`}).join("")}
+      ${doc?`<div class="box" style="margin-top:8px"><p><b>${esc(doc.diagnosis||"")}</b></p><p class="note">${esc(doc.reason||"")}</p>${Array.isArray(doc.angles)?`<ul class="ed-steps">${doc.angles.map(a=>`<li><b>${esc(a.thumb||"")}</b>: ${esc(a.title||"")} <small>(${esc(a.why||"")})</small></li>`).join("")}</ul>`:""}</div>`:""}</div>`}).join("")}
 document.addEventListener("change",async e=>{const i=e.target.closest?.("input[data-ctr]");if(!i)return;const v=parseFloat(String(i.value).replace(",","."));if(!(v>=0&&v<=30))return;
   await remember("_ctr",{...ctrTyped(),[i.dataset.ctr]:{ctr:v,at:Date.now()}});renderAfter()});
 document.addEventListener("click",async e=>{

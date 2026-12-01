@@ -43,20 +43,19 @@ export const Short: React.FC<ShortProps> = ({ src, words = [], title, style = "k
 
   if (style === "classic") {
     return (
-      <AbsoluteFill style={{ backgroundColor: "black" }}>
-        <AbsoluteFill style={{ overflow: "hidden" }}>
-          <OffthreadVideo src={video} muted style={{ width: "100%", height: "100%", objectFit: "cover", filter: "blur(36px) brightness(0.45)", transform: "scale(1.15)" }} />
+      <AbsoluteFill style={{ backgroundColor: "#090807", overflow: "hidden" }}>
+        <AbsoluteFill>
+          <OffthreadVideo src={video} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
         </AbsoluteFill>
+        <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: 500, background: "linear-gradient(to bottom, rgba(0,0,0,0.72) 0%, rgba(0,0,0,0) 100%)", pointerEvents: "none" }} />
+        <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 1020, background: "linear-gradient(to top, rgba(0,0,0,0.88) 0%, rgba(0,0,0,0.48) 58%, rgba(0,0,0,0) 100%)", pointerEvents: "none" }} />
         {title ? (
-          <div style={{ position: "absolute", top: 230, left: 70, right: 70, textAlign: "center", fontFamily: FONT, fontWeight: 700, fontSize: 64, lineHeight: 1.05, color: TEXT, textTransform: "uppercase", textShadow: "0 3px 14px rgba(0,0,0,.8)", ...fadeUp(frame, 0) }}>
+          <div style={{ position: "absolute", top: 296, left: 120, width: 720, textAlign: "center", fontFamily: FONT, fontWeight: 700, fontSize: 44, lineHeight: 1.08, color: TEXT, textTransform: "uppercase", textShadow: "0 4px 18px rgba(0,0,0,.9)", ...fadeUp(frame, 0) }}>
             {title}
           </div>
         ) : null}
-        <div style={{ position: "absolute", top: 656, left: 0, width: 1080, height: 608, boxShadow: "0 20px 60px rgba(0,0,0,.6)" }}>
-          <OffthreadVideo src={video} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-        </div>
         {page ? (
-          <div style={{ position: "absolute", top: 1360, left: 60, right: 60, textAlign: "center", fontFamily: FONT, fontWeight: 700, fontSize: 96, lineHeight: 1.05, textTransform: "uppercase", textShadow: "0 4px 18px rgba(0,0,0,.9)" }}>
+          <div style={{ position: "absolute", top: 960, left: 120, width: 640, textAlign: "center", fontFamily: FONT, fontWeight: 700, fontSize: 64, lineHeight: 1.08, textTransform: "uppercase", textShadow: "0 4px 18px rgba(0,0,0,.9)" }}>
             {page.map((w, i) => (
               <span key={i} style={{ color: now >= w.start && now < w.end + 0.05 ? AMBER : TEXT }}>
                 {w.text}{" "}

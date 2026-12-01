@@ -1223,6 +1223,12 @@ section.tl-box h4{margin:0 0 8px;font:700 15px var(--f-body)}
 .cov-tag{font-size:11px;font-weight:700;padding:1px 8px;border-radius:999px;background:var(--pan2);color:var(--ink)}
 .cov-tag.ok{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
 .cov-tag.gap{background:color-mix(in srgb,var(--err) 14%,transparent);color:var(--err)}
+.ret-bars{display:flex;gap:12px;align-items:center;margin:6px 0 8px;font-size:12px}
+.ret-bar{flex:1}
+.ret-track{display:block;height:5px;border-radius:99px;background:var(--line);margin-top:4px;overflow:hidden}
+.ret-fill{display:block;height:100%;background:var(--ink2)}
+.ret-fill.ok{background:var(--ok)}
+.ret-fill.warn{background:var(--accent)}
 @media (max-width:760px){.vd-phases,.ed-ready{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:480px){.vd-phases,.ed-ready{grid-template-columns:minmax(0,1fr)}}
 </style>

@@ -1,6 +1,6 @@
 import React from "react";
 import { AbsoluteFill, Easing, interpolate, useCurrentFrame, useVideoConfig } from "remotion";
-import { AMBER, FONT, TEXT, clamp, out } from "./kit";
+import { FONT, TEXT, clamp, out } from "./kit";
 
 export type HyperSceneProps = {
   seconds?: number;
@@ -10,6 +10,10 @@ export type HyperSceneProps = {
   tail?: string;
   stamp?: string;
 };
+
+const SERIF = 'Georgia, "Times New Roman", serif';
+const CREAM = "#f5f0d0";
+const GOLD = "#f3a847";
 
 export const HyperScene: React.FC<HyperSceneProps> = ({
   kicker,
@@ -28,29 +32,26 @@ export const HyperScene: React.FC<HyperSceneProps> = ({
     [1, 0],
     clamp,
   );
-  const pushScale = interpolate(frame, [0, durationInFrames], [0.985, 1.03], clamp);
+  const pushScale = interpolate(frame, [0, durationInFrames], [0.99, 1.025], clamp);
 
-  const kickerOp = interpolate(frame, [2, 16], [0, 1], clamp);
-  const leadOp = interpolate(frame, [6, 24], [0, 1], clamp);
-  const leadY = interpolate(frame, [6, 26], [36, 0], { ...clamp, easing: easeOut });
+  const kickerOp = interpolate(frame, [2, 14], [0, 1], clamp);
+  const leadOp = interpolate(frame, [6, 22], [0, 1], clamp);
+  const leadY = interpolate(frame, [6, 24], [30, 0], { ...clamp, easing: easeOut });
 
-  const empOp = interpolate(frame, [16, 32], [0, 1], clamp);
-  const empY = interpolate(frame, [16, 38], [56, 0], { ...clamp, easing: easeOut });
+  const empOp = interpolate(frame, [14, 30], [0, 1], clamp);
+  const empY = interpolate(frame, [14, 34], [46, 0], { ...clamp, easing: easeOut });
 
-  const ruleScale = interpolate(frame, [24, 48], [0, 1], { ...clamp, easing: out });
-  const tailOp = interpolate(frame, [34, 52], [0, 1], clamp);
-  const tailY = interpolate(frame, [34, 54], [32, 0], { ...clamp, easing: easeOut });
+  const ruleScale = interpolate(frame, [22, 44], [0, 1], { ...clamp, easing: out });
+  const tailOp = interpolate(frame, [30, 48], [0, 1], clamp);
+  const tailY = interpolate(frame, [30, 50], [26, 0], { ...clamp, easing: easeOut });
 
-  const stampOp = interpolate(frame, [42, 52], [0, 1], clamp);
-  const stampScale = interpolate(frame, [42, 58], [1.35, 1], { ...clamp, easing: easeOut });
-
-  const empSize = Math.max(72, Math.min(124, 1550 / Math.max(8, (emphasis || "").length)));
+  const noteOp = interpolate(frame, [38, 52], [0, 1], clamp);
+  const empSize = Math.max(72, Math.min(126, 1550 / Math.max(8, (emphasis || "").length)));
 
   return (
     <AbsoluteFill
       style={{
-        background:
-          "radial-gradient(circle at 50% 45%, rgba(217, 83, 56, 0.14) 0%, transparent 55%), linear-gradient(160deg, #13100e 0%, #090807 100%)",
+        backgroundColor: "#0c0a09",
         color: TEXT,
         fontFamily: FONT,
         opacity: exitOp,
@@ -59,9 +60,9 @@ export const HyperScene: React.FC<HyperSceneProps> = ({
       <div
         style={{
           position: "absolute",
-          inset: "92px 140px",
-          borderTop: "1px solid rgba(201, 168, 106, 0.28)",
-          borderBottom: "1px solid rgba(201, 168, 106, 0.28)",
+          inset: "96px 150px",
+          borderTop: "1px solid rgba(243, 168, 71, 0.28)",
+          borderBottom: "1px solid rgba(243, 168, 71, 0.28)",
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
@@ -75,10 +76,10 @@ export const HyperScene: React.FC<HyperSceneProps> = ({
         {kicker ? (
           <div
             style={{
-              fontWeight: 500,
+              fontWeight: 600,
               fontSize: 24,
-              letterSpacing: 6,
-              color: "#c9a86a",
+              letterSpacing: 5,
+              color: GOLD,
               textTransform: "uppercase",
               opacity: kickerOp,
             }}
@@ -91,10 +92,10 @@ export const HyperScene: React.FC<HyperSceneProps> = ({
           <div style={{ overflow: "hidden", paddingBottom: 6 }}>
             <div
               style={{
-                fontFamily: 'Georgia, "Times New Roman", serif',
-                fontSize: 48,
+                fontSize: 44,
+                fontWeight: 500,
                 lineHeight: 1.24,
-                color: "#e6dac8",
+                color: CREAM,
                 maxWidth: 1260,
                 opacity: leadOp,
                 translate: `0px ${leadY}px`,
@@ -108,12 +109,13 @@ export const HyperScene: React.FC<HyperSceneProps> = ({
         <div style={{ overflow: "hidden", paddingBottom: 8 }}>
           <div
             style={{
-              fontWeight: 700,
+              fontFamily: SERIF,
+              fontStyle: "italic",
+              fontWeight: 800,
               fontSize: empSize,
               lineHeight: 1.04,
-              letterSpacing: 3,
-              color: TEXT,
-              textTransform: "uppercase",
+              color: GOLD,
+              maxWidth: 1460,
               opacity: empOp,
               translate: `0px ${empY}px`,
             }}
@@ -124,24 +126,24 @@ export const HyperScene: React.FC<HyperSceneProps> = ({
 
         <div
           style={{
-            width: 380,
-            height: 3,
-            background: `linear-gradient(90deg, ${AMBER} 0%, #d95338 100%)`,
+            width: 240,
+            height: 2,
+            backgroundColor: GOLD,
+            opacity: 0.75,
             transformOrigin: "center center",
             scale: `${ruleScale} 1`,
           }}
         />
 
         {tail ? (
-          <div style={{ overflow: "hidden", paddingBottom: 6 }}>
+          <div style={{ overflow: "hidden", paddingBottom: 4 }}>
             <div
               style={{
-                fontFamily: 'Georgia, "Times New Roman", serif',
-                fontStyle: "italic",
-                fontSize: 42,
+                fontSize: 36,
+                fontWeight: 400,
                 lineHeight: 1.3,
-                color: "#dfd2c0",
-                maxWidth: 1220,
+                color: TEXT,
+                maxWidth: 1180,
                 opacity: tailOp,
                 translate: `0px ${tailY}px`,
               }}
@@ -155,25 +157,15 @@ export const HyperScene: React.FC<HyperSceneProps> = ({
           <div
             style={{
               marginTop: 8,
-              padding: "12px 38px",
-              border: "4px solid #d95338",
-              background: "rgba(217, 83, 56, 0.14)",
-              opacity: stampOp,
-              scale: String(stampScale),
-              rotate: "-1.8deg",
+              fontWeight: 600,
+              fontSize: 22,
+              letterSpacing: 3,
+              color: CREAM,
+              opacity: noteOp * 0.72,
+              textTransform: "uppercase",
             }}
           >
-            <span
-              style={{
-                fontWeight: 700,
-                fontSize: 46,
-                letterSpacing: 5,
-                color: "#f7c5b8",
-                textTransform: "uppercase",
-              }}
-            >
-              {stamp}
-            </span>
+            {stamp}
           </div>
         ) : null}
       </div>
