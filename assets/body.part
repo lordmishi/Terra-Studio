@@ -1619,7 +1619,7 @@ function tlEdit(id,P,S){const w=work(id),p=plans().find(x=>x.id===id);if(!w.fold
           <label>Caption style<select data-tl-yt="style"><option value="kinetic"${(yo.style||"kinetic")==="kinetic"?" selected":""}>Kinetic Bold</option><option value="classic"${yo.style==="classic"?" selected":""}>Classic</option></select></label>
           <label class="tl-wide">Title on top<input type="text" data-tl-yt="title" value="${esc(yo.title||"")}" maxlength="90"></label>
         </div>
-        <div class="chips"><button type="button" class="btn sm" data-tl-ytshort${!ready||TL.run[yk]?" disabled":""}>Make Short from YouTube</button>${TL.res[yk]?.data?.file?`<button type="button" class="btn ghost sm" data-ed-folder="07 Upload">Open 07 Upload</button>`:""}</div>${tlSt(yk)}</div>
+        <div class="chips"><button type="button" class="btn sm" data-tl-ytshort${!ready||TL.run[yk]?" disabled":""}>Make Short from YouTube</button>${TL.res[yk]?.data?.file?(w.folder?`<button type="button" class="btn ghost sm" data-ed-folder="07 Upload">Open 07 Upload</button>`:`<button type="button" class="btn ghost sm" data-open-shorts>Open Shorts folder</button>`):""}</div>${tlSt(yk)}</div>
     </div></section>`}
 const tlAt=s=>{const m=String(s||"").trim().match(/^(\d+)(?::(\d{1,2}))?$/);return m?(m[2]!=null?+m[1]*60+ +m[2]:+m[1]):null};
 document.addEventListener("change",e=>{if(e.target.id==="tl-tighten"){TL.tighten=e.target.checked;return}
@@ -1740,7 +1740,7 @@ function ckWhy(m){if(!m.tpl)return "The boxes are empty. Press Fill the clip box
   if(m.kind==="size")return p.animals.length?"":"Add an animal with its size in feet in Edit.";
   if(m.kind==="map")return p.regions.length||p.pins.length?"":"Tick a region or add a place in Edit.";
   if(m.kind==="timeline")return p.rows.length?"":"Add a row in Edit.";
-  if(m.kind==="quote"||m.kind==="hscene")return p.emphasis?"":"Type the emphasis phrase in Edit.";
+  if(m.kind==="quote"||m.kind==="hscene")return p.emphasis&&!/^\[.+\]$/.test(p.emphasis)?"":"Replace the [placeholder] emphasis text in Edit.";
   return p.bars.length?"":"Add a bar in Edit."}
 async function ckStatus(force){if(CK.stP)return CK.stP;if(CK.st&&!force&&!CK.st.running)return CK.st;
   CK.stP=(async()=>{const j=await api("/api/clip/status");CK.st=j.error?{ready:false,error:j.error}:j;return CK.st})();
@@ -3782,8 +3782,10 @@ $("#p-edit").addEventListener("click",async e=>{const t=e.target;let b;
         const shots=P2.shots.map((s,i)=>{const c=placed.get(i);return {start:s.start,end:s.end,...(c?{sub:c.sub||"04 Video clips",file:c.file}:{})}});
         say("Rendering 08 Premiere\\rough-cut.mp4…");
         await tlGo(tlKey(id,"roughcut"),{_id:id,kind:"roughcut",folder:w.folder,acts:P2.A.map(a=>a.file),shots,pause:ED_GAP},r=>({msg:`Saved 08 Premiere\\${r.file} (${r.shots} shots).`}),edRender);
+        const rcErr=TL.res[tlKey(id,"roughcut")]?.error;if(rcErr){say(rcErr,true);return}
         say("Writing 08 Premiere\\edit-guide.xml…");
         await edSend(id,$("#s-ed"));
+        if(ED.err)return;
         say("Auto-Produce complete: V1 visuals, rough-cut.mp4, and edit-guide.xml are ready in 08 Premiere.");
       }else if(!ED.err){say(`Auto-filled ${missing.length} V1 visual${missing.length===1?"":"s"} into 03 Images.`)}
     }finally{ED.auto=false;edRender()}return}

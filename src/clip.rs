@@ -1207,6 +1207,10 @@ fn t_short(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
         let _ = fs::remove_file(&seg);
         return Err(e);
     }
+    if fs::metadata(&seg).map(|m| m.len()).unwrap_or(0) < 1024 || probe(b, &seg).is_none_or(|(s, _, _, _)| s < 0.5) {
+        let _ = fs::remove_file(&seg);
+        return Err("Start time is past the end of the video.".into());
+    }
     // Captions are a bonus: without Whisper the Short is still made, just without them.
     let (words, note) = match listen(b, id, &seg, "the part for captions") {
         Ok(w) => (snap_words_to_script(w, v["script"].as_str().unwrap_or(""), v["vocab"].as_str().unwrap_or("")), String::new()),
@@ -1278,7 +1282,8 @@ fn t_ytshort(b: &Path, id: u64, d: &Path, has_folder: bool, v: &Value) -> Result
     let work = b.join("work");
     fs::create_dir_all(&work).map_err(|e| video::why(&e))?;
     let cached = work.join(format!("yt-{vid}.mp4"));
-    if !cached.is_file() {
+    if fs::metadata(&cached).map(|m| m.len()).unwrap_or(0) < 10_000 {
+        let _ = fs::remove_file(&cached);
         let ytdlp = find_ytdlp().ok_or("yt-dlp is not installed yet. Run: winget install yt-dlp.yt-dlp")?;
         update(id, |j| {
             j.msg = format!("Downloading YouTube video {vid}");
@@ -1299,7 +1304,8 @@ fn t_ytshort(b: &Path, id: u64, d: &Path, has_folder: bool, v: &Value) -> Result
             .arg(&cached)
             .arg(&url);
         let out = dc.output().map_err(|e| format!("Could not run yt-dlp: {e}"))?;
-        if !out.status.success() || !cached.is_file() {
+        if !out.status.success() || fs::metadata(&cached).map(|m| m.len()).unwrap_or(0) < 10_000 {
+            let _ = fs::remove_file(&cached);
             let err = String::from_utf8_lossy(&out.stderr);
             let line = err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("Download failed.");
             return Err(format!("Could not download YouTube video {vid}: {line}"));
@@ -1323,6 +1329,10 @@ fn t_ytshort(b: &Path, id: u64, d: &Path, has_folder: bool, v: &Value) -> Result
     if let Err(e) = ff_run(c) {
         let _ = fs::remove_file(&seg);
         return Err(format!("Could not cut YouTube segment: {e}"));
+    }
+    if fs::metadata(&seg).map(|m| m.len()).unwrap_or(0) < 1024 || probe(b, &seg).is_none_or(|(s, _, _, _)| s < 0.5) {
+        let _ = fs::remove_file(&seg);
+        return Err("Start time is past the end of the YouTube video.".into());
     }
 
     let (words, note) = match listen(b, id, &seg, "the YouTube clip for captions") {
