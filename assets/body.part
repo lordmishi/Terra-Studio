@@ -3845,7 +3845,7 @@ function renderAfter(){const el=$("#td-after");if(!el)return;const now=Date.now(
     const low=c!=null&&c<CTR_GOAL;
     const views=+v.v||0,hours=+v.h||0,dur=+v.dur||0,avgMin=views>0?hours*60/views:0,watchedPct=dur>0?Math.min(100,Math.round(avgMin*60/dur*100)):0;
     const ret30=v.ret30!=null?+v.ret30:null,ret50=v.ret50!=null?+v.ret50:null,curve=Array.isArray(v.curve)?v.curve:null;
-    const doc=LAST._retDoc?.data?.[k],stId=`s-af-${i}`;
+    const doc=LAST._retDoc?.data?.[k],ys=v.id?LAST._ytShort?.data?.[v.id]:null,stId=`s-af-${i}`;
     return `<div class="af"><div class="af-h"><b>${esc(t)}</b><span class="tag ${c==null?"":low?"n2":"y"}">${c==null?(early?"Wait until 48 h":"CTR not known yet"):`CTR ${f1(c)}% · goal ${CTR_GOAL}%`}</span></div>
       ${c==null&&!early?`<label class="af-in">CTR from YouTube Studio (%)<input type="number" step="0.1" min="0" max="30" inputmode="decimal" data-ctr="${esc(k)}" placeholder="e.g. 2.4"></label><p class="note">No CTR from YouTube yet. To see it sooner: YouTube Studio, the video, Analytics, Reach, then type the impressions click-through rate here.</p>`:""}
       <p class="note">${v.rimp?`${nf(v.rimp)} impressions · `:""}${views?`${nf(views)} views · avg ${f1(avgMin)} min (${watchedPct}% watched)`:""}${ret30!=null?` · 30s hook: ${f1(ret30)}%`:""}${ret50!=null?` · 50%: ${f1(ret50)}%`:""}</p>
@@ -3855,19 +3855,22 @@ function renderAfter(){const el=$("#td-after");if(!el)return;const now=Date.now(
       </div>`:""}
       ${curve?`<p class="note">Retention curve (10%→100%): ${curve.map(x=>x+"%").join(" → ")}</p>`:""}
       ${low?`<p class="note">Below your goal${age>=48?" after 48 hours":""}. Make 3 new thumbnails with different angles and test them in YouTube Studio's Test &amp; Compare.</p>`:""}
-      <div class="chips">${low?`<button type="button" class="btn" data-af-thumbs="${esc(t)}" data-af-date="${esc(v.d)}">Make 3 thumbnails</button>`:""}${v.id?`<button type="button" class="btn ghost sm" data-af-ytshort="${esc(v.id)}" data-af-title="${esc(t)}" data-af-st="${stId}">Make 45s Short</button>`:""}<button type="button" class="btn ghost sm" data-af-doc="${esc(t)}" data-af-st="${stId}" data-af-ctr="${c??""}" data-af-watch="${watchedPct}" data-af-avg="${f1(avgMin)}" data-af-ret30="${ret30??""}" data-af-ret50="${ret50??""}" data-af-curve="${curve?curve.join(","):""}">Diagnose Retention &amp; Test &amp; Compare</button></div>
-      <div class="status" id="${stId}" role="status"></div>
+      <div class="chips">${low?`<button type="button" class="btn" data-af-thumbs="${esc(t)}" data-af-date="${esc(v.d)}">Make 3 thumbnails</button>`:""}${v.id?`<button type="button" class="btn ghost sm" data-af-ytshort="${esc(v.id)}" data-af-title="${esc(t)}" data-af-st="${stId}">Make 45s Short</button>`:""}${ys?.file?`<button type="button" class="btn ghost sm" data-open-shorts>Open Shorts folder</button>`:""}<button type="button" class="btn ghost sm" data-af-doc="${esc(t)}" data-af-st="${stId}" data-af-ctr="${c??""}" data-af-watch="${watchedPct}" data-af-avg="${f1(avgMin)}" data-af-ret30="${ret30??""}" data-af-ret50="${ret50??""}" data-af-curve="${curve?curve.join(","):""}">Diagnose Retention &amp; Test &amp; Compare</button></div>
+      <div class="status" id="${stId}" role="status">${ys?.file?`Saved ${esc(ys.file)} in Downloads\\Terra Studio\\Shorts.`:""}</div>
       ${doc?`<div class="box" style="margin-top:8px"><p><b>${esc(doc.diagnosis||"")}</b></p><p class="note">${esc(doc.reason||"")}</p>${Array.isArray(doc.angles)?`<ul class="ed-steps">${doc.angles.map(a=>`<li><b>${esc(a.thumb||"")}</b> — ${esc(a.title||"")} <small>(${esc(a.why||"")})</small></li>`).join("")}</ul>`:""}</div>`:""}</div>`}).join("")}
 document.addEventListener("change",async e=>{const i=e.target.closest?.("input[data-ctr]");if(!i)return;const v=parseFloat(String(i.value).replace(",","."));if(!(v>=0&&v<=30))return;
   await remember("_ctr",{...ctrTyped(),[i.dataset.ctr]:{ctr:v,at:Date.now()}});renderAfter()});
 document.addEventListener("click",async e=>{
+  if(e.target.closest("[data-open-shorts]")){await pkPost("/api/shorts/open",{});return}
   const ys=e.target.closest("[data-af-ytshort]");if(ys){const vid=ys.dataset.afYtshort,t=ys.dataset.afTitle||"",st=$(`#${ys.dataset.afSt}`);
     ys.disabled=true;if(st){st.className="status";st.textContent="Starting YouTube → Short (downloading + Whisper + 9:16 kinetic captions)…"}
     const j=await pkPost("/api/tools/run",{kind:"ytshort",video:vid,start:0,seconds:45,style:"kinetic",title:t.slice(0,90)});
     if(j.error){if(st){st.className="status err";st.textContent=j.error}ys.disabled=false;return}
     let s;for(;;){await new Promise(r=>setTimeout(r,1000));s=await api("/api/clip/job/"+j.job);if(s.error&&!s.state){s={state:"error",error:s.error};break}
       if(st){st.className="status";st.textContent=s.msg||"Working…"}if(s.state==="done"||s.state==="error")break}
-    ys.disabled=false;if(st){st.className="status"+(s.state==="error"?" err":"");st.textContent=s.state==="done"?`Saved ${s.result?.file||"short.mp4"} in ${s.result?.dir||"Shorts"}`:(s.error||"Failed.")}return}
+    ys.disabled=false;
+    if(s.state==="done"){const cur=LAST._ytShort?.data||{};await remember("_ytShort",{...cur,[vid]:{file:s.result?.file||"short.mp4",dir:s.result?.dir||"Shorts",at:Date.now()}});renderAfter()}
+    else if(st){st.className="status err";st.textContent=s.error||"Failed."}return}
   const db=e.target.closest("[data-af-doc]");if(db){const t=db.dataset.afDoc,k=t.trim().toLowerCase(),st=$(`#${db.dataset.afSt}`);
     const plan=plans().find(x=>(x.title||"").trim().toLowerCase()===k),w=plan?work(plan.id):{},n=plan?narrOf(plan.id):null,hook=n?narrText(n).slice(0,550):"";
     const r30=db.dataset.afRet30,r50=db.dataset.afRet50,cv=db.dataset.afCurve;

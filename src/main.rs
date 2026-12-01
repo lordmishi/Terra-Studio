@@ -1356,6 +1356,12 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
             open_folder(&eleven::out_dir(dir));
             respond_json(req, 200, json!({"ok": true}))
         }
+        (Method::Post, "/api/shorts/open") => {
+            let shorts_dir = pack::root(dir).join("Shorts");
+            let _ = fs::create_dir_all(&shorts_dir);
+            open_folder(&shorts_dir);
+            respond_json(req, 200, json!({"ok": true, "dir": shorts_dir.display().to_string()}))
+        }
         (Method::Post, "/api/video/folder") => {
             let v = match read_json(&mut req, 64 * 1024) {
                 Ok(v) => v,
