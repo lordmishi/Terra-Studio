@@ -3335,9 +3335,9 @@ function edPlan(id){const p=plans().find(x=>x.id===id),n=narrOf(id),w=work(id),p
       // 2) Fallback: motion word inside the act, then even spread.
       if(!s){for(let i=w0;i<w1&&!s;i++)if(ED_W.motion.test(W[i].w)){const x=shotAt(i);if(x&&!used.has(x)&&x.start-last>=20){s=x;k=i}}}
       if(!s){const want=a.start+a.secs*(j+1)/(fl.length+1);s=sh.filter(x=>!used.has(x)).sort((x,y)=>Math.abs(x.start-want)-Math.abs(y.start-want))[0]}
-      if(!s)return;used.add(s);last=s.start;const hit=edClipFile(id,f),file=hit?.file||"",sub=hit?.sub||"04 Video clips",realLen=sub==="04 Video clips"&&file&&cDur[file]>0.5?cDur[file]:Math.max(4,Math.min(8,s.end-s.start)),len=sub==="03 Images"?Math.max(2.5,s.end-s.start):Math.min(realLen,Math.max(4,s.end-s.start));
+      if(!s)return;used.add(s);last=s.start;const hit=edClipFile(id,f),file=hit?.file||"",sub=hit?.sub||"04 Video clips",isImg=/\.(jpe?g|png|webp)$/i.test(file),realLen=!isImg&&file&&cDur[file]>0.5?cDur[file]:Math.max(4,Math.min(8,s.end-s.start)),len=isImg?Math.max(2.5,s.end-s.start):Math.min(realLen,Math.max(4,s.end-s.start));
       clips.push(add({t:s.start,end:Math.min(s.start+len,a.end),secs:realLen,sub,lane:"clip",track:"V1",cat:"CLIP",n:f.n,file,found:!!file,mark:!file,label:f.n,
-        what:(file?`${sub==="03 Images"?"Image":file.startsWith("still-")?"Moving still":"Clip"} ${f.n} (${file}) on "${edSnip(k>=0?quoteOf(k):s.text,9)}", ${Math.round(len*10)/10} s.`:`Visual ${f.n} is not in 03 Images or 04 Video clips yet (${edSnip(f.text,8)}). Make it in the Edit pack step or in Google Flow.`)+(matched?" Matched to narration.":k<0?" No matching word in this act, so it is spread over the act.":""),
+        what:(file?`${isImg?"Image":file.startsWith("still-")?"Moving still":"Clip"} ${f.n} (${file}) on "${edSnip(k>=0?quoteOf(k):s.text,9)}", ${Math.round(len*10)/10} s.`:`Visual ${f.n} is not in 03 Images or 04 Video clips yet (${edSnip(f.text,8)}). Make it in the Edit pack step or in Google Flow.`)+(matched?" Matched to narration.":k<0?" No matching word in this act, so it is spread over the act.":""),
         why:"R5",quote:k>=0?quoteOf(k):s.text}))})});
   const hookClip=clips.find(c=>c.t<60&&c.found);
   add({t:0,end:Math.min(60,total),lane:"mark",track:"V1",cat:"HOOK",mark:true,label:"hook",what:`Hook: a new picture every 2.5 to 4 s, first change by 0:03.${hookClip?` Clip ${hookClip.n} is placed here.`:""}`,why:"R3"});
@@ -3587,7 +3587,7 @@ function edDetail(){const id=ED.id,p=plans().find(x=>x.id===id),w=work(id),s=edS
     </div>`;
     const tab=ED.tab||"tl";
     const rcKey=tlKey(id,"roughcut");
-    return `<div class="chips ed-acts"><button type="button" class="btn" id="ed-send"${sendOk&&!busy?"":' aria-disabled="true"'}>${busy?"Sending…":sent?"Send to Premiere again":"Send to Premiere"}</button><button type="button" class="btn ghost" id="ed-roughcut"${!sendOk||!CK.st?.ready||TL.run[rcKey]?" disabled":""}>${TL.run[rcKey]?"Rendering rough-cut.mp4…":"Export Rough Cut MP4"}</button><button type="button" class="btn ghost" data-ed-folder="">Open video folder</button>${sent?`<button type="button" class="btn ghost" data-ed-folder="08 Premiere">Open 08 Premiere</button>`:""}</div>
+    return `<div class="chips ed-acts"><button type="button" class="btn" id="ed-send"${sendOk&&!busy?"":' aria-disabled="true"'}>${busy?"Sending…":sent?"Send to Premiere again":"Send to Premiere"}</button><button type="button" class="btn ghost" id="ed-roughcut"${!sendOk||TL.run[rcKey]?" disabled":""}>${TL.run[rcKey]?"Rendering rough-cut.mp4…":"Export Rough Cut MP4"}</button><button type="button" class="btn ghost" data-ed-folder="">Open video folder</button>${sent?`<button type="button" class="btn ghost" data-ed-folder="08 Premiere">Open 08 Premiere</button>`:""}</div>
     ${tlSt(rcKey)}
     ${msg}${sent&&!(ED.msgId===id&&ED.msg)?`<p class="note ed-sent">Sent ${esc(vdWhen(sent.at))} as ${esc(sent.file)}. A new send makes a new file and a new sequence; your cuts in the old one stay.</p>`:""}${banner}
     ${readyStrip}
@@ -3677,8 +3677,8 @@ function edPaintPreview(P){const t=ED.playT||0,deck=$("#ed-pv-deck");if(!deck)re
   if(ED.lastSig===sig)return;ED.lastSig=sig;
   const stg=$("#ed-pv-stage");if(!stg)return;
   let inner="";
-  if(snap.clip&&snap.folder){const u=edMediaUrl(snap.folder,snap.clip.sub||"04 Video clips",snap.clip.file);
-    inner=snap.clip.sub==="03 Images"?`<img class="pv-media" src="${u}" alt="${esc(snap.clip.file)}">`:`<video class="pv-media" src="${u}" muted playsinline loop autoplay></video>`}
+  if(snap.clip&&snap.folder){const u=edMediaUrl(snap.folder,snap.clip.sub||"04 Video clips",snap.clip.file),isImg=/\.(jpe?g|png|webp)$/i.test(snap.clip.file);
+    inner=isImg?`<img class="pv-media" src="${u}" alt="${esc(snap.clip.file)}">`:`<video class="pv-media" src="${u}" muted playsinline loop autoplay></video>`}
   else{const desc=snap.shotIdx>=0&&P.pics?.[snap.shotIdx]?P.pics[snap.shotIdx]:(snap.shot?.text||"Pause between acts");
     inner=`<div class="pv-empty"><small>${snap.shot?`SHOT ${snap.shotIdx+1} OF ${P.shots.length} · VISUAL NEEDED`:"ACT PAUSE"}</small><b>${esc(desc)}</b><span>${snap.shot?"Add a Flow image, Moving Still, or video clip in 03 Images / 04 Video clips.":""}</span></div>`}
   const tags=[snap.clip?`<span class="pv-tag v1">V1 · ${esc(snap.clip.file)}</span>`:snap.shot?`<span class="pv-tag">V1 · Gap (Shot ${snap.shotIdx+1})</span>`:"",snap.ig?`<span class="pv-tag ig">V2 · ${esc(snap.ig.file)}</span>`:"",snap.label?`<span class="pv-tag txt">V3 · ${esc(snap.label.label)}</span>`:""].filter(Boolean).join("");
@@ -3792,21 +3792,21 @@ const CTR_GOAL=4;
 const ctrTyped=()=>LAST._ctr?.data||{};
 function renderAfter(){const el=$("#td-after");if(!el)return;const now=Date.now(),lf=longForm().filter(v=>v.d&&now-new Date(v.d+"T12:00:00")<21*864e5).sort((a,b)=>b.d.localeCompare(a.d)).slice(0,4);
   if(!lf.length){el.hidden=true;return}el.hidden=false;const typed=ctrTyped();
-  $("#af-list").innerHTML=reachNote()+lf.map(v=>{const t=(v.t||"").trim(),k=t.toLowerCase(),c=v.rctr!=null?+v.rctr:v.ctr!=null?+v.ctr:typed[k]?.ctr,age=Math.floor((now-new Date(v.d+"T12:00:00"))/36e5),early=age<48;
+  $("#af-list").innerHTML=reachNote()+lf.map((v,i)=>{const t=(v.t||"").trim(),k=t.toLowerCase(),c=v.rctr!=null?+v.rctr:v.ctr!=null?+v.ctr:typed[k]?.ctr,age=Math.floor((now-new Date(v.d+"T12:00:00"))/36e5),early=age<48;
     const low=c!=null&&c<CTR_GOAL;
-    const views=+v.v||0,hours=+v.h||0,dur=+v.dur||0,avgMin=views>0?hours*60/views:0,watchedPct=dur>0?(avgMin*60/dur*100):0;
-    const doc=LAST._retDoc?.data?.[k];
+    const views=+v.v||0,hours=+v.h||0,dur=+v.dur||0,avgMin=views>0?hours*60/views:0,watchedPct=dur>0?Math.min(100,Math.round(avgMin*60/dur*100)):0;
+    const doc=LAST._retDoc?.data?.[k],stId=`s-af-${i}`;
     return `<div class="af"><div class="af-h"><b>${esc(t)}</b><span class="tag ${c==null?"":low?"n2":"y"}">${c==null?(early?"Wait until 48 h":"CTR not known yet"):`CTR ${f1(c)}% · goal ${CTR_GOAL}%`}</span></div>
       ${c==null&&!early?`<label class="af-in">CTR from YouTube Studio (%)<input type="number" step="0.1" min="0" max="30" inputmode="decimal" data-ctr="${esc(k)}" placeholder="e.g. 2.4"></label><p class="note">No CTR from YouTube yet. To see it sooner: YouTube Studio, the video, Analytics, Reach, then type the impressions click-through rate here.</p>`:""}
-      <p class="note">${v.rimp?`${nf(v.rimp)} impressions · `:""}${views?`${nf(views)} views · avg ${f1(avgMin)} min (${Math.round(watchedPct)}% watched)`:""}</p>
+      <p class="note">${v.rimp?`${nf(v.rimp)} impressions · `:""}${views?`${nf(views)} views · avg ${f1(avgMin)} min (${watchedPct}% watched)`:""}</p>
       ${low?`<p class="note">Below your goal${age>=48?" after 48 hours":""}. Make 3 new thumbnails with different angles and test them in YouTube Studio's Test &amp; Compare.</p>`:""}
-      <div class="chips">${low?`<button type="button" class="btn" data-af-thumbs="${esc(t)}" data-af-date="${esc(v.d)}">Make 3 thumbnails</button>`:""}<button type="button" class="btn ghost sm" data-af-doc="${esc(t)}" data-af-ctr="${c??""}" data-af-watch="${Math.round(watchedPct)}" data-af-avg="${f1(avgMin)}">Diagnose Retention &amp; Test &amp; Compare</button></div>
-      <div class="status" id="s-af-${esc(k.replace(/[^a-z0-9]/g,""))}" role="status"></div>
+      <div class="chips">${low?`<button type="button" class="btn" data-af-thumbs="${esc(t)}" data-af-date="${esc(v.d)}">Make 3 thumbnails</button>`:""}<button type="button" class="btn ghost sm" data-af-doc="${esc(t)}" data-af-st="${stId}" data-af-ctr="${c??""}" data-af-watch="${watchedPct}" data-af-avg="${f1(avgMin)}">Diagnose Retention &amp; Test &amp; Compare</button></div>
+      <div class="status" id="${stId}" role="status"></div>
       ${doc?`<div class="box" style="margin-top:8px"><p><b>${esc(doc.diagnosis||"")}</b></p><p class="note">${esc(doc.reason||"")}</p>${Array.isArray(doc.angles)?`<ul class="ed-steps">${doc.angles.map(a=>`<li><b>${esc(a.thumb||"")}</b> — ${esc(a.title||"")} <small>(${esc(a.why||"")})</small></li>`).join("")}</ul>`:""}</div>`:""}</div>`}).join("")}
 document.addEventListener("change",async e=>{const i=e.target.closest?.("input[data-ctr]");if(!i)return;const v=parseFloat(String(i.value).replace(",","."));if(!(v>=0&&v<=30))return;
   await remember("_ctr",{...ctrTyped(),[i.dataset.ctr]:{ctr:v,at:Date.now()}});renderAfter()});
 document.addEventListener("click",async e=>{
-  const db=e.target.closest("[data-af-doc]");if(db){const t=db.dataset.afDoc,k=t.trim().toLowerCase(),st=$(`#s-af-${k.replace(/[^a-z0-9]/g,"")}`);
+  const db=e.target.closest("[data-af-doc]");if(db){const t=db.dataset.afDoc,k=t.trim().toLowerCase(),st=$(`#${db.dataset.afSt}`);
     const plan=plans().find(x=>(x.title||"").trim().toLowerCase()===k),w=plan?work(plan.id):{},n=plan?narrOf(plan.id):null,hook=n?narrText(n).slice(0,550):"";
     const d=await ask(st,db,`Diagnose YouTube performance for this documentary video.
 Title: ${JSON.stringify(t)}

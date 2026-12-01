@@ -1146,12 +1146,35 @@ fn t_roughcut(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
     ac.args(["-filter_complex", &graph, "-map", "[o]", "-c:a", "aac", "-b:a", "192k"]).arg(&audio_out);
     ff_run(ac).map_err(|e| format!("Could not join rough-cut audio. {e}"))?;
 
-    let mut segs = Vec::with_capacity(shots.len());
+    let mut segs = Vec::with_capacity(shots.len() + acts.len());
     let total_shots = shots.len();
+    let mut cursor = 0.0_f64;
+    let cleanup = |audio: &Path, list: &Path, items: &[PathBuf]| {
+        let _ = fs::remove_file(audio);
+        let _ = fs::remove_file(list);
+        for seg in items {
+            let _ = fs::remove_file(seg);
+        }
+    };
+    let list_file = work.join(format!("rc-list-{id}.txt"));
     for (i, s) in shots.iter().enumerate() {
-        let start = s["start"].as_f64().unwrap_or(0.0);
+        let start = s["start"].as_f64().unwrap_or(cursor);
         let end = s["end"].as_f64().unwrap_or(start + 4.0);
+        if start > cursor + 0.05 {
+            let gap = (start - cursor).clamp(0.05, 10.0);
+            let gap_seg = work.join(format!("rc-gap-{id}-{i}.mp4"));
+            let mut gc = ff(b, "ffmpeg");
+            gc.arg("-y")
+                .args(["-f", "lavfi", "-i", &format!("color=c=#0d0b0a:s=1920x1080:r=30:d={gap:.3}"), "-vf", "format=yuv420p", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26"])
+                .arg(&gap_seg);
+            if let Err(e) = ff_run(gc) {
+                cleanup(&audio_out, &list_file, &segs);
+                return Err(format!("Rough cut pause before shot {} failed. {e}", i + 1));
+            }
+            segs.push(gap_seg);
+        }
         let dur = (end - start).clamp(0.4, 60.0);
+        cursor = start + dur;
         update(id, |j| {
             j.msg = format!("Rendering shot {} of {}", i + 1, total_shots);
             j.pct = 10.0 + (i as f64 / total_shots as f64) * 75.0;
@@ -1184,7 +1207,10 @@ fn t_roughcut(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
                     .arg(&seg);
             }
         }
-        ff_run(vc).map_err(|e| format!("Rough cut shot {} failed. {e}", i + 1))?;
+        if let Err(e) = ff_run(vc) {
+            cleanup(&audio_out, &list_file, &segs);
+            return Err(format!("Rough cut shot {} failed. {e}", i + 1));
+        }
         segs.push(seg);
     }
 
@@ -1192,13 +1218,15 @@ fn t_roughcut(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
         j.msg = "Assembling rough-cut.mp4".into();
         j.pct = 90.0;
     });
-    let list_file = work.join(format!("rc-list-{id}.txt"));
     let list_body = segs
         .iter()
-        .map(|p| format!("file '{}'", p.display().to_string().replace('\'', "'\\''")))
+        .map(|p| format!("file '{}'", p.display().to_string().replace('\\', "/").replace('\'', "'\\''")))
         .collect::<Vec<_>>()
         .join("\n");
-    fs::write(&list_file, list_body).map_err(|e| video::why(&e))?;
+    if let Err(e) = fs::write(&list_file, list_body) {
+        cleanup(&audio_out, &list_file, &segs);
+        return Err(video::why(&e));
+    }
     let out = work.join(format!("rough-cut-{id}.mp4"));
     let mut mc = ff(b, "ffmpeg");
     mc.args(["-y", "-f", "concat", "-safe", "0", "-i"])
@@ -1208,11 +1236,7 @@ fn t_roughcut(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
         .args(["-c:v", "copy", "-c:a", "copy", "-shortest", "-movflags", "+faststart"])
         .arg(&out);
     let mux = ff_run(mc).map_err(|e| format!("Could not assemble rough-cut.mp4. {e}"));
-    let _ = fs::remove_file(&list_file);
-    let _ = fs::remove_file(&audio_out);
-    for seg in &segs {
-        let _ = fs::remove_file(seg);
-    }
+    cleanup(&audio_out, &list_file, &segs);
     mux?;
     let saved = place(&out, &d.join(video::SUBS[7]), "rough-cut.mp4")?;
     Ok(json!({"file": saved, "shots": total_shots}))
