@@ -953,6 +953,74 @@ fn listen(b: &Path, id: u64, src: &Path, what: &str) -> Result<Vec<(String, f64,
     Ok(v.as_array().map(|a| a.iter().map(|w| (w["text"].as_str().unwrap_or("").to_string(), w["start"].as_f64().unwrap_or(0.0), w["end"].as_f64().unwrap_or(0.0))).collect()).unwrap_or_default())
 }
 
+/// Snaps split or misheard Whisper tokens (e.g. "Pac" "ic" "roc" -> "Pachycrocuta") back to exact script/vocab words.
+pub fn snap_words_to_script(words: Vec<(String, f64, f64)>, script: &str, vocab: &str) -> Vec<(String, f64, f64)> {
+    let mut dict: Vec<(String, String)> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for src in [script, vocab] {
+        for raw in src.split_whitespace() {
+            let clean = raw.trim_matches(|c: char| !c.is_alphanumeric() && c != '-' && c != '\'');
+            let n = norm(clean);
+            if n.len() >= 5 && seen.insert(n.clone()) {
+                dict.push((clean.to_string(), n));
+            }
+        }
+    }
+    if dict.is_empty() || words.is_empty() {
+        return words;
+    }
+    let mut out = Vec::with_capacity(words.len());
+    let mut i = 0;
+    while i < words.len() {
+        let mut matched: Option<(usize, String)> = None;
+        let mut best_sim = 0.0_f64;
+        for n in (1..=4).rev() {
+            if i + n > words.len() {
+                continue;
+            }
+            let joined: String = words[i..i + n].iter().map(|w| norm(&w.0)).collect();
+            if joined.len() < 4 {
+                continue;
+            }
+            let min_sim = if n >= 2 { 0.54 } else { 0.78 };
+            for (orig, dn) in &dict {
+                if n == 1 && joined == *dn {
+                    matched = None;
+                    best_sim = 1.0;
+                    break;
+                }
+                if (dn.len() as isize - joined.len() as isize).abs() > 5 {
+                    continue;
+                }
+                let sim = similar(&joined, dn);
+                if sim >= min_sim && sim > best_sim {
+                    best_sim = sim;
+                    matched = Some((n, orig.clone()));
+                }
+            }
+            if best_sim >= 0.99 {
+                break;
+            }
+        }
+        if let Some((n, orig)) = matched {
+            let start = words[i].1;
+            let end = words[i + n - 1].2.max(start + 0.1);
+            let trail = words[i + n - 1].0.trim().chars().last().filter(|c| ['.', ',', '!', '?'].contains(c));
+            let text = if let Some(p) = trail {
+                if orig.ends_with(['.', ',', '!', '?']) { orig } else { format!("{orig}{p}") }
+            } else {
+                orig
+            };
+            out.push((text, start, end));
+            i += n;
+        } else {
+            out.push(words[i].clone());
+            i += 1;
+        }
+    }
+    out
+}
+
 fn norm(s: &str) -> String {
     s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
@@ -1098,7 +1166,7 @@ fn t_short(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
     }
     // Captions are a bonus: without Whisper the Short is still made, just without them.
     let (words, note) = match listen(b, id, &seg, "the part for captions") {
-        Ok(w) => (w, String::new()),
+        Ok(w) => (snap_words_to_script(w, v["script"].as_str().unwrap_or(""), v["vocab"].as_str().unwrap_or("")), String::new()),
         Err(e) => (Vec::new(), e),
     };
     let ws: Vec<Value> = words.iter().map(|(t, s, e)| json!({"text": t, "start": s, "end": e})).collect();
@@ -1214,7 +1282,7 @@ fn t_ytshort(b: &Path, id: u64, d: &Path, has_folder: bool, v: &Value) -> Result
     }
 
     let (words, note) = match listen(b, id, &seg, "the YouTube clip for captions") {
-        Ok(w) => (w, String::new()),
+        Ok(w) => (snap_words_to_script(w, v["script"].as_str().unwrap_or(""), v["vocab"].as_str().unwrap_or("")), String::new()),
         Err(e) => (Vec::new(), e),
     };
     let ws: Vec<Value> = words.iter().map(|(t, s, e)| json!({"text": t, "start": s, "end": e})).collect();
@@ -1456,5 +1524,22 @@ mod tests {
         assert_eq!(parse_yt_id("https://youtu.be/dQw4w9WgXcQ").as_deref(), Some("dQw4w9WgXcQ"));
         assert_eq!(parse_yt_id("https://www.youtube.com/shorts/dQw4w9WgXcQ").as_deref(), Some("dQw4w9WgXcQ"));
         assert!(parse_yt_id("not-valid").is_none());
+    }
+
+    #[test]
+    fn snap_words_fixes_split_latin_names() {
+        let words = vec![
+            ("Pac".into(), 0.2, 0.4),
+            ("ic".into(), 0.4, 0.6),
+            ("roc".into(), 0.6, 0.9),
+            ("hunted".into(), 1.0, 1.3),
+            ("early".into(), 1.3, 1.6),
+            ("humans.".into(), 1.6, 2.0),
+        ];
+        let fixed = snap_words_to_script(words, "Pachycrocuta hunted early humans across the cave.", "");
+        assert_eq!(fixed[0].0, "Pachycrocuta");
+        assert!((fixed[0].1 - 0.2).abs() < 1e-6);
+        assert!((fixed[0].2 - 0.9).abs() < 1e-6);
+        assert_eq!(fixed.len(), 4);
     }
 }

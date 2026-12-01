@@ -1643,12 +1643,16 @@ document.addEventListener("click",e=>{const t=e.target.closest?.("button");if(!t
   if(t.hasAttribute("data-tl-check")){const id=ED.id,w=work(id);tlGo(tlKey(id,"check"),{_id:id,kind:"check",folder:w.folder},r=>({msg:""}),tlRe);return}
   if(t.hasAttribute("data-tl-short")){const id=ED.id,w=work(id),o=TL.short[id];if(!o?.file)return;const k=tlKey(id,"short");
     const start=o.start==="custom"?tlAt(o.at):+o.start;if(start==null){TL.res[k]={error:"Type the start time as m:ss, for example 4:20."};tlPaint(k);return}
-    tlGo(k,{_id:id,kind:"short",folder:w.folder,file:o.file,start,seconds:+o.len,style:o.style||"kinetic",title:o.title},r=>({msg:`Saved as ${r.file} in 07 Upload.${r.captions?"":" It has no captions: "+(r.note||"Whisper did not run.")}`}),tlRe);return}
+    const scText=(()=>{const n=narrOf(id);return n?narrText(n):""})();
+    const vocab=plans().map(p=>`${work(p.id).topic||""} ${p.title||""}`).join(" ").slice(0,4000);
+    tlGo(k,{_id:id,kind:"short",folder:w.folder,file:o.file,start,seconds:+o.len,style:o.style||"kinetic",title:o.title,script:scText,vocab},r=>({msg:`Saved as ${r.file} in 07 Upload.${r.captions?"":" It has no captions: "+(r.note||"Whisper did not run.")}`}),tlRe);return}
   if(t.hasAttribute("data-tl-ytshort")){const id=ED.id,w=work(id),yo=TL.yt||{};const k=tlKey(id,"ytshort");
     const vid=(yo.video&&yo.video!=="__url")?yo.video:(yo.url||"");
     if(!vid.trim()){TL.res[k]={error:"Choose a YouTube video or paste a YouTube URL."};tlPaint(k);return}
     const start=tlAt(yo.at||"0:00");if(start==null){TL.res[k]={error:"Type the start time as m:ss, for example 0:30."};tlPaint(k);return}
-    tlGo(k,{_id:id,kind:"ytshort",folder:w.folder,video:vid.trim(),start,seconds:+yo.len||45,style:yo.style||"kinetic",title:yo.title||""},r=>({msg:`Saved as ${r.file} in ${w.folder?"07 Upload":"Shorts"}.${r.captions?"":" No captions: "+(r.note||"Whisper did not run.")}`}),tlRe);return}});
+    const scText=(()=>{const n=narrOf(id);return n?narrText(n):""})();
+    const vocab=plans().map(p=>`${work(p.id).topic||""} ${p.title||""}`).join(" ").slice(0,4000);
+    tlGo(k,{_id:id,kind:"ytshort",folder:w.folder,video:vid.trim(),start,seconds:+yo.len||45,style:yo.style||"kinetic",title:yo.title||"",script:scText,vocab},r=>({msg:`Saved as ${r.file} in ${w.folder?"07 Upload":"Shorts"}.${r.captions?"":" No captions: "+(r.note||"Whisper did not run.")}`}),tlRe);return}});
 async function makePack(revoice){const f=lastNarr;if(!f||PK.run||!ownScript(f))return null;const id=mkId(),s=pkState(f,revoice),{w,p,acts}=s,n=acts.length,thumb=mkPlan()?.thumb?id:"";
   const fail=msg=>{PK={run:false,at:-1,msg,err:true,id,stop:false};pkRender(lastNarr);return null};
   if(acts.some(a=>!a.text))return fail("The script is empty.");
@@ -3862,9 +3866,11 @@ document.addEventListener("change",async e=>{const i=e.target.closest?.("input[d
   await remember("_ctr",{...ctrTyped(),[i.dataset.ctr]:{ctr:v,at:Date.now()}});renderAfter()});
 document.addEventListener("click",async e=>{
   if(e.target.closest("[data-open-shorts]")){await pkPost("/api/shorts/open",{});return}
-  const ys=e.target.closest("[data-af-ytshort]");if(ys){const vid=ys.dataset.afYtshort,t=ys.dataset.afTitle||"",st=$(`#${ys.dataset.afSt}`);
-    ys.disabled=true;if(st){st.className="status";st.textContent="Starting YouTube → Short (downloading + Whisper + 9:16 kinetic captions)…"}
-    const j=await pkPost("/api/tools/run",{kind:"ytshort",video:vid,start:0,seconds:45,style:"kinetic",title:t.slice(0,90)});
+  const ys=e.target.closest("[data-af-ytshort]");if(ys){const vid=ys.dataset.afYtshort,t=ys.dataset.afTitle||"",st=$(`#${ys.dataset.afSt}`),tl=t.trim().toLowerCase();
+    const match=plans().find(p=>((p.title||"").trim().toLowerCase()===tl||(work(p.id).pick||"").trim().toLowerCase()===tl)&&narrOf(p.id))||plans().find(p=>narrOf(p.id)&&tl.split(/\s+/).filter(w=>w.length>=4).some(w=>(p.title||"").toLowerCase().includes(w)));
+    const scText=match?narrText(narrOf(match.id)):"",vocab=plans().map(p=>`${work(p.id).topic||""} ${p.title||""}`).join(" ").slice(0,4000);
+    ys.disabled=true;if(st){st.className="status";st.textContent="Starting YouTube → Short (downloading + Whisper + script-aligned captions)…"}
+    const j=await pkPost("/api/tools/run",{kind:"ytshort",video:vid,start:0,seconds:45,style:"kinetic",title:t.slice(0,90),script:scText,vocab});
     if(j.error){if(st){st.className="status err";st.textContent=j.error}ys.disabled=false;return}
     let s;for(;;){await new Promise(r=>setTimeout(r,1000));s=await api("/api/clip/job/"+j.job);if(s.error&&!s.state){s={state:"error",error:s.error};break}
       if(st){st.className="status";st.textContent=s.msg||"Working…"}if(s.state==="done"||s.state==="error")break}
