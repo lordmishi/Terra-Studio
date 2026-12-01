@@ -1456,6 +1456,53 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
             open_folder(&lib);
             respond_json(req, 200, json!({"ok": true, "dir": lib.display().to_string()}))
         }
+        (Method::Post, "/api/edit/autofill-shot") => {
+            let v = match read_json(&mut req, 32 * 1024) {
+                Ok(v) => v,
+                Err(e) => return respond_json(req, 400, json!({"error": e})),
+            };
+            let folder = v["folder"].as_str().unwrap_or("");
+            if !video::valid_name(folder) {
+                return respond_json(req, 400, json!({"error": "Invalid video folder name."}));
+            }
+            let slug: String = v["shot"].as_str().unwrap_or("").trim().replace('.', "-").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
+            if slug.is_empty() || slug.len() > 24 {
+                return respond_json(req, 400, json!({"error": "Invalid shot number."}));
+            }
+            let prompt = v["prompt"].as_str().unwrap_or("").trim().to_string();
+            if prompt.is_empty() || prompt.len() > 6000 {
+                return respond_json(req, 400, json!({"error": "Shot prompt is empty or too long."}));
+            }
+            let img_dir = pack::root(dir).join(folder).join(video::SUBS[2]);
+            if let Err(e) = fs::create_dir_all(&img_dir) {
+                return respond_json(req, 500, json!({"error": format!("Could not open 03 Images: {}", video::why(&e))}));
+            }
+            for ext in ["jpg", "jpeg", "png", "webp"] {
+                let candidate = format!("shot-{slug}.{ext}");
+                if img_dir.join(&candidate).is_file() {
+                    return respond_json(req, 200, json!({"file": candidate, "sub": video::SUBS[2], "cached": true}));
+                }
+            }
+            let c = cfg.lock().unwrap().clone();
+            let prov = flow::image_provider(&c);
+            let use_kie = (!c.kie_key.is_empty()) && (prov == "kie" || c.image_key.is_empty());
+            let use_gem = !use_kie && !c.image_key.is_empty();
+            if !use_kie && !use_gem {
+                return respond_json(req, 400, json!({"error": "Set a KIE.ai or Gemini image key in Settings to auto-fill missing shot visuals."}));
+            }
+            let model = if use_kie { kie::image_model(&c) } else { gemini::image_model(&c) };
+            let made = if use_kie { kie::image(&c.kie_key, &model, &prompt) } else { gemini::image(&c.image_key, &model, &prompt) };
+            match made {
+                Ok((bytes, ext)) => {
+                    let fname = format!("shot-{slug}.{ext}");
+                    match write_atomic(&img_dir.join(&fname), &bytes) {
+                        Ok(()) => respond_json(req, 200, json!({"file": fname, "sub": video::SUBS[2], "provider": if use_kie { "kie" } else { "gemini" }})),
+                        Err(e) => respond_json(req, 500, json!({"error": format!("Could not save {fname}: {e}")})),
+                    }
+                }
+                Err(e) => respond_json(req, 502, json!({"error": e, "model": model})),
+            }
+        }
         (Method::Get, "/api/clip/status") => respond_json(req, 200, clip::status()),
         (Method::Post, "/api/clip/setup") => {
             clip::start_setup();
@@ -6078,13 +6125,13 @@ mod youtube {
             .collect();
         let (iv, im, is, ir) = (col(&vids, "views"), col(&vids, "estimatedMinutesWatched"), col(&vids, "subscribersGained"), col(&vids, "estimatedRevenue"));
         let num_at = |r: &Value, i: Option<usize>| i.and_then(|i| r.get(i)).and_then(Value::as_f64).unwrap_or(0.0);
-        let videos: Vec<Value> = rows
+        let mut videos: Vec<Value> = rows
             .iter()
             .filter_map(|r| {
                 let vid = r[0].as_str()?;
                 let (title, date, dur) = meta.get(vid)?.clone();
                 let mut v = json!({
-                    "t": title, "d": date, "dur": dur,
+                    "id": vid, "t": title, "d": date, "dur": dur,
                     "v": num_at(r, iv) as i64,
                     "h": (num_at(r, im) / 60.0 * 10.0).round() / 10.0,
                     "s": num_at(r, is) as i64,
@@ -6099,7 +6146,7 @@ mod youtube {
                     v["rctr"] = json!((x.clicks / x.imp * 10_000.0).round() / 100.0);
                 }
                 if let Some(o) = old_by_title.get(&title) {
-                    for k in ["imp", "ctr"] {
+                    for k in ["imp", "ctr", "ret30", "ret50", "curve"] {
                         if !o[k].is_null() {
                             v[k] = o[k].clone();
                         }
@@ -6108,6 +6155,34 @@ mod youtube {
                 Some(v)
             })
             .collect();
+
+        // Fetch live audience retention curves for the 4 newest long-form videos (>= 120s).
+        let mut lf_idx: Vec<usize> = videos
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| v["dur"].as_u64().unwrap_or(0) >= 120 && !v["d"].as_str().unwrap_or("").is_empty())
+            .map(|(i, _)| i)
+            .collect();
+        lf_idx.sort_by(|&a, &b| videos[b]["d"].as_str().unwrap_or("").cmp(videos[a]["d"].as_str().unwrap_or("")));
+        for idx in lf_idx.into_iter().take(4) {
+            let vid = videos[idx]["id"].as_str().unwrap_or("").to_string();
+            let vdate = videos[idx]["d"].as_str().unwrap_or(&start).to_string();
+            let dur = videos[idx]["dur"].as_u64().unwrap_or(0) as f64;
+            if vid.is_empty() || dur < 120.0 {
+                continue;
+            }
+            let q = format!(
+                "{YTA}&startDate={vdate}&endDate={end}&dimensions=elapsedVideoTimeRatio&filters={}&metrics=audienceWatchRatio",
+                enc(&format!("video=={vid}"))
+            );
+            if let Ok(rep) = get(&token, &q) {
+                if let Some((r30, r50, curve)) = parse_retention_curve(&rep, dur) {
+                    videos[idx]["ret30"] = json!(r30);
+                    videos[idx]["ret50"] = json!(r50);
+                    videos[idx]["curve"] = json!(curve);
+                }
+            }
+        }
 
         let mut totals = json!({
             "views": f(0) as i64,
@@ -6136,6 +6211,35 @@ mod youtube {
         write_atomic(&dir.join("data.json"), &bytes).map_err(|e| format!("Could not save the data: {e}"))?;
         let summary = json!({"channel": channel, "videos": videos.len(), "days": daily.len(), "revenue": has_rev, "range": data["range"]});
         Ok((channel, summary))
+    }
+
+    /// Extracts (30s hook %, 50% midpoint %, 10-bucket curve %) from YouTube Analytics audienceWatchRatio rows.
+    pub fn parse_retention_curve(rep: &Value, dur_secs: f64) -> Option<(f64, f64, Vec<u8>)> {
+        let rows = rep["rows"].as_array()?;
+        let mut pts: Vec<(f64, f64)> = rows
+            .iter()
+            .filter_map(|r| {
+                let x = r.get(0).and_then(Value::as_f64)?;
+                let y = r.get(1).and_then(Value::as_f64)?;
+                Some((x, (y * 100.0).clamp(0.0, 150.0)))
+            })
+            .collect();
+        if pts.is_empty() || dur_secs <= 0.0 {
+            return None;
+        }
+        pts.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let nearest = |target: f64| -> f64 {
+            pts.iter()
+                .min_by(|a, b| (a.0 - target).abs().total_cmp(&(b.0 - target).abs()))
+                .map(|p| (p.1 * 10.0).round() / 10.0)
+                .unwrap_or(0.0)
+        };
+        let r30 = nearest((30.0 / dur_secs).clamp(0.01, 0.99));
+        let r50 = nearest(0.5);
+        let curve = (1..=10)
+            .map(|k| nearest(k as f64 / 10.0).round().clamp(0.0, 100.0) as u8)
+            .collect();
+        Some((r30, r50, curve))
     }
 
     #[cfg(test)]
@@ -6172,6 +6276,19 @@ mod youtube {
         #[test]
         fn url_encoding() {
             assert_eq!(enc("http://127.0.0.1:47815/oauth/callback"), "http%3A%2F%2F127.0.0.1%3A47815%2Foauth%2Fcallback");
+        }
+        #[test]
+        fn retention_curve_extracts_hook_and_deciles() {
+            let rep = json!({
+                "rows": [
+                    [0.05, 0.72], [0.10, 0.68], [0.20, 0.61], [0.30, 0.56], [0.40, 0.52],
+                    [0.50, 0.48], [0.60, 0.45], [0.70, 0.41], [0.80, 0.37], [0.90, 0.33], [1.00, 0.25]
+                ]
+            });
+            let (r30, r50, curve) = parse_retention_curve(&rep, 600.0).unwrap();
+            assert_eq!(r30, 72.0);
+            assert_eq!(r50, 48.0);
+            assert_eq!(curve, vec![68, 61, 56, 52, 48, 45, 41, 37, 33, 25]);
         }
     }
 }

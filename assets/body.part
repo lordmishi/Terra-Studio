@@ -23,7 +23,7 @@
     <div class="rail-sp"></div>
     <button type="button" class="rail-plus" id="rail-plus" aria-label="New content plan" data-tip="New plan"><i aria-hidden="true">+</i><span>New plan</span></button>
     <button type="button" class="skin" id="skin-tog" role="switch" aria-checked="false" aria-label="Dark look" data-tip="Switch light / dark"><u aria-hidden="true"><i class="sun"><svg viewBox="0 0 14 14"><circle cx="7" cy="7" r="2.5"/><path d="M7 .75v1.5M7 11.75v1.5M.75 7h1.5M11.75 7h1.5M2.6 2.6l1.05 1.05M10.35 10.35l1.05 1.05M2.6 11.4l1.05-1.05M10.35 3.65l1.05-1.05"/></svg></i><i class="moon"><svg viewBox="0 0 14 14"><path d="M12.25 8.4A5.6 5.6 0 0 1 5.6 1.75a5.6 5.6 0 1 0 6.65 6.65"/></svg></i></u><span id="skin-name">Light look</span></button>
-    <p class="ver">v5.0.0</p>
+    <p class="ver">v6.0.0</p>
   </aside>
   <aside class="side" aria-label="Calendar and schedule">
     <div class="box calw">
@@ -3586,8 +3586,8 @@ function edDetail(){const id=ED.id,p=plans().find(x=>x.id===id),w=work(id),s=edS
       <div class="ed-tile"><small>Sound library (A2-A4)</small><b>${sndFiles} files</b><span class="ed-st ${sndMatch?"done":"wait"}">${sndMatch?`${sndMatch} matched`:"Markers only"}</span></div>
     </div>`;
     const tab=ED.tab||"tl";
-    const rcKey=tlKey(id,"roughcut");
-    return `<div class="chips ed-acts"><button type="button" class="btn" id="ed-send"${sendOk&&!busy?"":' aria-disabled="true"'}>${busy?"Sending…":sent?"Send to Premiere again":"Send to Premiere"}</button><button type="button" class="btn ghost" id="ed-roughcut"${!sendOk||TL.run[rcKey]?" disabled":""}>${TL.run[rcKey]?"Rendering rough-cut.mp4…":"Export Rough Cut MP4"}</button><button type="button" class="btn ghost" data-ed-folder="">Open video folder</button>${sent?`<button type="button" class="btn ghost" data-ed-folder="08 Premiere">Open 08 Premiere</button>`:""}</div>
+    const rcKey=tlKey(id,"roughcut"),missClips=P.clips.filter(c=>!c.found).length;
+    return `<div class="chips ed-acts"><button type="button" class="btn" id="ed-send"${sendOk&&!busy?"":' aria-disabled="true"'}>${busy?"Sending…":sent?"Send to Premiere again":"Send to Premiere"}</button><button type="button" class="btn ghost" id="ed-roughcut"${!sendOk||TL.run[rcKey]?" disabled":""}>${TL.run[rcKey]?"Rendering rough-cut.mp4…":"Export Rough Cut MP4"}</button><button type="button" class="btn ghost" id="ed-autofill"${!sendOk||!missClips||ED.auto?" disabled":""}>${ED.auto==="fill"?"Auto-filling visuals…":missClips?`Auto-Fill ${missClips} Missing Visuals`:"All V1 Visuals Placed"}</button><button type="button" class="btn ghost" id="ed-autoprod"${!sendOk||ED.auto||TL.run[rcKey]?" disabled":""}>${ED.auto==="prod"?"Auto-Producing Episode…":"Auto-Produce Episode"}</button><button type="button" class="btn ghost" data-ed-folder="">Open video folder</button>${sent?`<button type="button" class="btn ghost" data-ed-folder="08 Premiere">Open 08 Premiere</button>`:""}</div>
     ${tlSt(rcKey)}
     ${msg}${sent&&!(ED.msgId===id&&ED.msg)?`<p class="note ed-sent">Sent ${esc(vdWhen(sent.at))} as ${esc(sent.file)}. A new send makes a new file and a new sequence; your cuts in the old one stay.</p>`:""}${banner}
     ${readyStrip}
@@ -3730,6 +3730,24 @@ $("#p-edit").addEventListener("click",async e=>{const t=e.target;let b;
     const placed=new Map();P.clips.forEach(c=>{if(!c.found)return;const idx=P.shots.findIndex(s=>c.t>=s.start-0.1&&c.t<s.end);if(idx>=0)placed.set(idx,c)});
     const shots=P.shots.map((s,i)=>{const c=placed.get(i);return {start:s.start,end:s.end,...(c?{sub:c.sub||"04 Video clips",file:c.file}:{})}});
     tlGo(tlKey(id,"roughcut"),{_id:id,kind:"roughcut",folder:w.folder,acts:P.A.map(a=>a.file),shots,pause:ED_GAP},r=>({msg:`Saved 08 Premiere\\${r.file} (${r.shots} shots).`}),edRender);return}
+  if((b=t.closest("#ed-autofill"))||(b=t.closest("#ed-autoprod"))){const prod=b.id==="ed-autoprod",id=ED.id,w=work(id),P=edPlan(id),st=$("#s-ed");if(!w.folder||ED.auto)return;
+    ED.auto=prod?"prod":"fill";ED.msg="";ED.err=false;edRender();
+    const say=(m,err)=>{ED.msg=m;ED.err=!!err;ED.msgId=id;const el=$("#s-ed");if(el){el.className="status"+(err?" err":"");el.textContent=m}};
+    try{const flows=edFlow(id),missing=P.clips.filter(c=>!c.found);
+      for(let i=0;i<missing.length;i++){const c=missing[i],fl=flows.find(x=>x.n===c.n),prompt=fl?.text||c.quote||c.what;
+        say(`Auto-filling V1 visual ${i+1} of ${missing.length} (Shot ${c.n})…`);
+        const r=await pkPost("/api/edit/autofill-shot",{folder:w.folder,shot:c.n,prompt});
+        if(r.error){say(r.error,true);if(!prod){ED.auto=false;edRender();return}break}}
+      await edScan(id,true);
+      if(prod){const P2=edPlan(id),placed=new Map();P2.clips.forEach(c=>{if(!c.found)return;const idx=P2.shots.findIndex(s=>c.t>=s.start-0.1&&c.t<s.end);if(idx>=0)placed.set(idx,c)});
+        const shots=P2.shots.map((s,i)=>{const c=placed.get(i);return {start:s.start,end:s.end,...(c?{sub:c.sub||"04 Video clips",file:c.file}:{})}});
+        say("Rendering 08 Premiere\\rough-cut.mp4…");
+        await tlGo(tlKey(id,"roughcut"),{_id:id,kind:"roughcut",folder:w.folder,acts:P2.A.map(a=>a.file),shots,pause:ED_GAP},r=>({msg:`Saved 08 Premiere\\${r.file} (${r.shots} shots).`}),edRender);
+        say("Writing 08 Premiere\\edit-guide.xml…");
+        await edSend(id,$("#s-ed"));
+        say("Auto-Produce complete: V1 visuals, rough-cut.mp4, and edit-guide.xml are ready in 08 Premiere.");
+      }else if(!ED.err){say(`Auto-filled ${missing.length} V1 visual${missing.length===1?"":"s"} into 03 Images.`)}
+    }finally{ED.auto=false;edRender()}return}
   if((b=t.closest("#ed-edited"))){b.disabled=true;await advance(ED.id,"siap");ED.msg="Marked as edited. The Dashboard and the Calendar show it as ready to upload.";ED.err=false;ED.msgId=ED.id;edRender();$("#ed-chk-h")?.focus();return}
   if((b=t.closest("#ed-pics")))return edPics(b);
   if(t.closest("#ed-lib")){const r=await pkPost("/api/edit/library",{});const st=$("#s-ed");st.className=r.error?"status err":"status";st.textContent=r.error||`Opened ${r.dir} in Explorer.`;edScan(ED.id,true).then(()=>edRender());return}
@@ -3795,12 +3813,14 @@ function renderAfter(){const el=$("#td-after");if(!el)return;const now=Date.now(
   $("#af-list").innerHTML=reachNote()+lf.map((v,i)=>{const t=(v.t||"").trim(),k=t.toLowerCase(),c=v.rctr!=null?+v.rctr:v.ctr!=null?+v.ctr:typed[k]?.ctr,age=Math.floor((now-new Date(v.d+"T12:00:00"))/36e5),early=age<48;
     const low=c!=null&&c<CTR_GOAL;
     const views=+v.v||0,hours=+v.h||0,dur=+v.dur||0,avgMin=views>0?hours*60/views:0,watchedPct=dur>0?Math.min(100,Math.round(avgMin*60/dur*100)):0;
+    const ret30=v.ret30!=null?+v.ret30:null,ret50=v.ret50!=null?+v.ret50:null,curve=Array.isArray(v.curve)?v.curve:null;
     const doc=LAST._retDoc?.data?.[k],stId=`s-af-${i}`;
     return `<div class="af"><div class="af-h"><b>${esc(t)}</b><span class="tag ${c==null?"":low?"n2":"y"}">${c==null?(early?"Wait until 48 h":"CTR not known yet"):`CTR ${f1(c)}% · goal ${CTR_GOAL}%`}</span></div>
       ${c==null&&!early?`<label class="af-in">CTR from YouTube Studio (%)<input type="number" step="0.1" min="0" max="30" inputmode="decimal" data-ctr="${esc(k)}" placeholder="e.g. 2.4"></label><p class="note">No CTR from YouTube yet. To see it sooner: YouTube Studio, the video, Analytics, Reach, then type the impressions click-through rate here.</p>`:""}
-      <p class="note">${v.rimp?`${nf(v.rimp)} impressions · `:""}${views?`${nf(views)} views · avg ${f1(avgMin)} min (${watchedPct}% watched)`:""}</p>
+      <p class="note">${v.rimp?`${nf(v.rimp)} impressions · `:""}${views?`${nf(views)} views · avg ${f1(avgMin)} min (${watchedPct}% watched)`:""}${ret30!=null?` · 30s hook: ${f1(ret30)}%`:""}${ret50!=null?` · 50%: ${f1(ret50)}%`:""}</p>
+      ${curve?`<p class="note">Retention curve (10%→100%): ${curve.map(x=>x+"%").join(" → ")}</p>`:""}
       ${low?`<p class="note">Below your goal${age>=48?" after 48 hours":""}. Make 3 new thumbnails with different angles and test them in YouTube Studio's Test &amp; Compare.</p>`:""}
-      <div class="chips">${low?`<button type="button" class="btn" data-af-thumbs="${esc(t)}" data-af-date="${esc(v.d)}">Make 3 thumbnails</button>`:""}<button type="button" class="btn ghost sm" data-af-doc="${esc(t)}" data-af-st="${stId}" data-af-ctr="${c??""}" data-af-watch="${watchedPct}" data-af-avg="${f1(avgMin)}">Diagnose Retention &amp; Test &amp; Compare</button></div>
+      <div class="chips">${low?`<button type="button" class="btn" data-af-thumbs="${esc(t)}" data-af-date="${esc(v.d)}">Make 3 thumbnails</button>`:""}<button type="button" class="btn ghost sm" data-af-doc="${esc(t)}" data-af-st="${stId}" data-af-ctr="${c??""}" data-af-watch="${watchedPct}" data-af-avg="${f1(avgMin)}" data-af-ret30="${ret30??""}" data-af-ret50="${ret50??""}" data-af-curve="${curve?curve.join(","):""}">Diagnose Retention &amp; Test &amp; Compare</button></div>
       <div class="status" id="${stId}" role="status"></div>
       ${doc?`<div class="box" style="margin-top:8px"><p><b>${esc(doc.diagnosis||"")}</b></p><p class="note">${esc(doc.reason||"")}</p>${Array.isArray(doc.angles)?`<ul class="ed-steps">${doc.angles.map(a=>`<li><b>${esc(a.thumb||"")}</b> — ${esc(a.title||"")} <small>(${esc(a.why||"")})</small></li>`).join("")}</ul>`:""}</div>`:""}</div>`}).join("")}
 document.addEventListener("change",async e=>{const i=e.target.closest?.("input[data-ctr]");if(!i)return;const v=parseFloat(String(i.value).replace(",","."));if(!(v>=0&&v<=30))return;
@@ -3808,10 +3828,11 @@ document.addEventListener("change",async e=>{const i=e.target.closest?.("input[d
 document.addEventListener("click",async e=>{
   const db=e.target.closest("[data-af-doc]");if(db){const t=db.dataset.afDoc,k=t.trim().toLowerCase(),st=$(`#${db.dataset.afSt}`);
     const plan=plans().find(x=>(x.title||"").trim().toLowerCase()===k),w=plan?work(plan.id):{},n=plan?narrOf(plan.id):null,hook=n?narrText(n).slice(0,550):"";
+    const r30=db.dataset.afRet30,r50=db.dataset.afRet50,cv=db.dataset.afCurve;
     const d=await ask(st,db,`Diagnose YouTube performance for this documentary video.
 Title: ${JSON.stringify(t)}
 Locked thumbnail text: ${JSON.stringify(w.thumb||"unknown")}
-CTR: ${db.dataset.afCtr||"unknown"}% (goal ${CTR_GOAL}%), Average view duration: ${db.dataset.afAvg} min, Retention watched: ${db.dataset.afWatch}%
+CTR: ${db.dataset.afCtr||"unknown"}% (goal ${CTR_GOAL}%), Average view duration: ${db.dataset.afAvg} min, Retention watched: ${db.dataset.afWatch}%${r30?`, Live 30s Hook Retention: ${r30}%`:""}${r50?`, 50% Midpoint Retention: ${r50}%`:""}${cv?`\nLive 10-bucket retention curve (%): ${cv}`:""}
 First 30s opening hook: ${JSON.stringify(hook||"not saved")}
 Explain briefly whether the bottleneck is Packaging (CTR), Hook-Packaging Mismatch (early drop-off because the opening does not pay off the thumbnail), or Mid-Video Retention, and propose 3 distinct YouTube Test & Compare thumbnail+title variations (max 4 words on thumbnail, title under 60 chars) optimized for Watch Time Share.
 JSON shape: {"diagnosis":"Packaging|Hook Mismatch|Retention|Healthy","reason":"2 crisp sentences","angles":[{"thumb":"<=4 WORDS","title":"<60 chars","why":"one sentence"}]}`,null,"Analyzing CTR & retention for Test & Compare…");

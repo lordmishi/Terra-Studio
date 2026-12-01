@@ -1,8 +1,8 @@
-TERRA STUDIO 5.0.0 (Windows 10/11, 64-bit)
+TERRA STUDIO 6.0.0 (Windows 10/11, 64-bit)
 ==========================================
 
 INSTALL
-Easiest: double-click TerraStudio-Setup-5.0.0.exe, then Next and Install.
+Easiest: double-click TerraStudio-Setup-6.0.0.exe, then Next and Install.
 No admin rights needed. A "Terra Studio" shortcut appears in the Start
 Menu and on the desktop. Uninstall through Settings > Apps.
 Zip version (no install): click "Extract all" first; do not run
