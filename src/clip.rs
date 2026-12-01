@@ -953,6 +953,19 @@ fn listen(b: &Path, id: u64, src: &Path, what: &str) -> Result<Vec<(String, f64,
     Ok(v.as_array().map(|a| a.iter().map(|w| (w["text"].as_str().unwrap_or("").to_string(), w["start"].as_f64().unwrap_or(0.0), w["end"].as_f64().unwrap_or(0.0))).collect()).unwrap_or_default())
 }
 
+fn phonetic_norm(s: &str) -> String {
+    norm(s)
+        .replace("zh", "j")
+        .replace("ph", "f")
+        .replace("ch", "c")
+        .replace("sh", "s")
+        .replace("ou", "o")
+        .replace("oo", "u")
+        .replace("ee", "i")
+        .replace(['q', 'c'], "k")
+        .replace('y', "i")
+}
+
 /// Snaps split or misheard Whisper tokens (e.g. "Pac" "ic" "roc" "uda" -> "Pachycrocuta") back to exact script/vocab words.
 pub fn snap_words_to_script(words: Vec<(String, f64, f64)>, script: &str, vocab: &str) -> Vec<(String, f64, f64)> {
     let mut dict: Vec<(String, String, bool)> = Vec::new();
@@ -981,6 +994,10 @@ pub fn snap_words_to_script(words: Vec<(String, f64, f64)>, script: &str, vocab:
                 continue;
             }
             if n >= 2 && !script_norm.is_empty() {
+                let last_tok = norm(&words[i + n - 1].0);
+                if last_tok.len() >= 4 && dict.iter().any(|(_, dn, _)| *dn == last_tok) {
+                    continue;
+                }
                 let phrase: String = words[i..i + n].iter().map(|w| norm(&w.0)).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
                 if !phrase.is_empty() && script_norm.contains(&phrase) {
                     continue;
@@ -1005,16 +1022,20 @@ pub fn snap_words_to_script(words: Vec<(String, f64, f64)>, script: &str, vocab:
                 if (dn.len() as isize - joined.len() as isize).abs() > 5 {
                     continue;
                 }
-                let min_sim = if n == 1 {
+                let min_sim = if n == 1 && !*proper {
                     0.82
-                } else if *proper && dn.len() >= 8 {
+                } else if *proper && dn.len() >= 7 {
                     0.56
                 } else if dn.len() >= 8 {
                     0.72
                 } else {
                     0.88
                 };
-                let sim = similar(&joined, dn);
+                let sim = if *proper && dn.len() >= 7 {
+                    similar(&joined, dn).max(similar(&phonetic_norm(&joined), &phonetic_norm(dn)))
+                } else {
+                    similar(&joined, dn)
+                };
                 if sim >= min_sim && sim > best_sim {
                     best_sim = sim;
                     matched = Some((n, orig.clone()));
@@ -1573,5 +1594,11 @@ mod tests {
         ];
         let kept = snap_words_to_script(phrase, "It had a bite and a strange habit of crushing bones.", "");
         assert_eq!(kept.iter().map(|w| w.0.as_str()).collect::<Vec<_>>(), vec!["had", "a", "bite"]);
+
+        let zhou1 = vec![("jokodian,".into(), 1.0, 1.8)];
+        assert_eq!(snap_words_to_script(zhou1, "The cave of Zhoukoudian near Beijing.", "")[0].0, "Zhoukoudian,");
+
+        let zhou2 = vec![("Joe".into(), 1.0, 1.2), ("C".into(), 1.2, 1.4), ("ud".into(), 1.4, 1.6), ("ian".into(), 1.6, 1.9)];
+        assert_eq!(snap_words_to_script(zhou2, "The cave of Zhoukoudian near Beijing.", "")[0].0, "Zhoukoudian");
     }
 }
