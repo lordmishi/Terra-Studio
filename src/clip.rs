@@ -953,22 +953,24 @@ fn listen(b: &Path, id: u64, src: &Path, what: &str) -> Result<Vec<(String, f64,
     Ok(v.as_array().map(|a| a.iter().map(|w| (w["text"].as_str().unwrap_or("").to_string(), w["start"].as_f64().unwrap_or(0.0), w["end"].as_f64().unwrap_or(0.0))).collect()).unwrap_or_default())
 }
 
-/// Snaps split or misheard Whisper tokens (e.g. "Pac" "ic" "roc" -> "Pachycrocuta") back to exact script/vocab words.
+/// Snaps split or misheard Whisper tokens (e.g. "Pac" "ic" "roc" "uda" -> "Pachycrocuta") back to exact script/vocab words.
 pub fn snap_words_to_script(words: Vec<(String, f64, f64)>, script: &str, vocab: &str) -> Vec<(String, f64, f64)> {
-    let mut dict: Vec<(String, String)> = Vec::new();
+    let mut dict: Vec<(String, String, bool)> = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for src in [script, vocab] {
         for raw in src.split_whitespace() {
             let clean = raw.trim_matches(|c: char| !c.is_alphanumeric() && c != '-' && c != '\'');
             let n = norm(clean);
+            let proper = clean.chars().next().is_some_and(|c| c.is_uppercase());
             if n.len() >= 5 && seen.insert(n.clone()) {
-                dict.push((clean.to_string(), n));
+                dict.push((clean.to_string(), n, proper));
             }
         }
     }
     if dict.is_empty() || words.is_empty() {
         return words;
     }
+    let script_norm: String = script.split_whitespace().map(norm).collect::<Vec<_>>().join(" ");
     let mut out = Vec::with_capacity(words.len());
     let mut i = 0;
     while i < words.len() {
@@ -978,20 +980,40 @@ pub fn snap_words_to_script(words: Vec<(String, f64, f64)>, script: &str, vocab:
             if i + n > words.len() {
                 continue;
             }
+            if n >= 2 && !script_norm.is_empty() {
+                let phrase: String = words[i..i + n].iter().map(|w| norm(&w.0)).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
+                if !phrase.is_empty() && script_norm.contains(&phrase) {
+                    continue;
+                }
+            }
             let joined: String = words[i..i + n].iter().map(|w| norm(&w.0)).collect();
-            if joined.len() < 4 {
+            if joined.len() < 5 {
                 continue;
             }
-            let min_sim = if n >= 2 { 0.54 } else { 0.78 };
-            for (orig, dn) in &dict {
+            for (orig, dn, proper) in &dict {
                 if n == 1 && joined == *dn {
                     matched = None;
                     best_sim = 1.0;
                     break;
                 }
+                if n >= 2 && dn.len() < 8 && !*proper {
+                    // Short lowercase words only merge when tokens are an exact split (e.g. "hy"+"ena" -> "hyena").
+                    if joined != *dn {
+                        continue;
+                    }
+                }
                 if (dn.len() as isize - joined.len() as isize).abs() > 5 {
                     continue;
                 }
+                let min_sim = if n == 1 {
+                    0.82
+                } else if *proper && dn.len() >= 8 {
+                    0.56
+                } else if dn.len() >= 8 {
+                    0.72
+                } else {
+                    0.88
+                };
                 let sim = similar(&joined, dn);
                 if sim >= min_sim && sim > best_sim {
                     best_sim = sim;
@@ -1543,5 +1565,13 @@ mod tests {
         assert!((fixed[0].1 - 0.2).abs() < 1e-6);
         assert!((fixed[0].2 - 0.9).abs() < 1e-6);
         assert_eq!(fixed.len(), 4);
+
+        let phrase = vec![
+            ("had".into(), 0.0, 0.2),
+            ("a".into(), 0.2, 0.3),
+            ("bite".into(), 0.3, 0.6),
+        ];
+        let kept = snap_words_to_script(phrase, "It had a bite and a strange habit of crushing bones.", "");
+        assert_eq!(kept.iter().map(|w| w.0.as_str()).collect::<Vec<_>>(), vec!["had", "a", "bite"]);
     }
 }
