@@ -1731,7 +1731,7 @@ function ckProps(m){const t=m.tpl||{},s=x=>String(x??"").replace(/\s+/g," ").tri
   if(m.kind==="size")return {...base,person:t.person!==false&&t.person!=="no",animals:L(t.animals).slice(0,3).map((a,i)=>({shape:CK_SHAPES.some(x=>x[0]===a.shape)?a.shape:"bigcat",name:s(a.name),lines:s(a.note)?[s(a.note)]:[],sizeFt:n(a.sizeFt),highlight:i===hl})).filter(a=>a.name&&a.sizeFt>0)};
   if(m.kind==="map")return {...base,caption:s(t.caption),regions:L(t.regions).filter(r=>CK_REGIONS.some(x=>x[0]===r)),pins:L(t.pins).slice(0,4).map(p=>({name:s(p.name),lat:n(p.lat),lon:n(p.lon)})).filter(p=>p.name&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180)};
   if(m.kind==="timeline")return {...base,unit:t.unit==="year"?"year":"years ago",rows:L(t.rows).slice(0,4).map((r,i)=>({label:s(r.label),from:n(r.from),to:n(r.to),highlight:i===hl})).filter(r=>r.label),marks:L(t.marks).slice(0,2).map(k=>({at:n(k.at),label:s(k.label)})).filter(k=>k.label)};
-  if(m.kind==="quote")return {...base,lead:s(t.lead),emphasis:s(t.emphasis||m.title),tail:s(t.tail)};
+  if(m.kind==="quote")return {...base,lead:s(t.lead),emphasis:s(t.emphasis||m.title),tail:s(t.tail),layout:["center","callout","note"].includes(t.layout)?t.layout:"center"};
   if(m.kind==="hscene")return {...base,lead:s(t.lead),emphasis:s(t.emphasis||m.title),tail:s(t.tail),stamp:s(t.stamp)};
   return {...base,unit:s(t.unit),bars:L(t.bars).slice(0,5).map(b=>({label:s(b.label),value:n(b.value)})).filter(b=>b.label),highlight:hl}}
 // Why Make clip cannot run yet, or "".
@@ -1787,7 +1787,7 @@ function ckForm(i,m){const t=m.tpl||(m.tpl={}),v=k=>esc(String((k==="quote"?m.qu
     rows("pins",4,"Places · latitude and longitude in degrees (south and west are minus)",k=>[inp(k+".name","Place"),inp(k+".lat","Latitude",1),inp(k+".lon","Longitude",1)])];
   else if(m.kind==="timeline")body=[inp("title","Title"),sel("unit","Years",[["years ago","Years ago"],["year","Calendar year"]],"years ago"),pick("rows",4,"Row"),
     rows("rows",4,"Rows · from is the older year",k=>[inp(k+".label","Label"),inp(k+".from","From",1),inp(k+".to","To",1)]),rows("marks",2,"Markers",k=>[inp(k+".at","At",1),inp(k+".label","Label")])];
-  else if(m.kind==="quote")body=[inp("lead","Lead-in line"),inp("emphasis","Key phrase (highlighted)"),inp("tail","Closing line"),inp("quote","Narration sentence where it appears (for Premiere V2 sync)")];
+  else if(m.kind==="quote")body=[sel("layout","Overlay style",[["center","Center Editorial"],["callout","Name Callout (Lower-Left)"],["note","Viewer Note (Lower-Third)"]],"center"),inp("lead","Lead-in line"),inp("emphasis","Key phrase / Name (highlighted)"),inp("tail","Closing line / Detail"),inp("quote","Narration sentence where it appears (for Premiere V2 sync)")];
   else if(m.kind==="hscene")body=[inp("lead","Lead-in line"),inp("emphasis","Hero headline"),inp("tail","Italic closing line"),inp("stamp","Crimson archival stamp (optional)"),inp("quote","Narration sentence where it appears (for Premiere V2 sync)")];
   else body=[inp("title","Title"),inp("unit","Unit, for example psi or kg"),pick("bars",5,"Bar"),rows("bars",5,"Bars",k=>[inp(k+".label","Label"),inp(k+".value","Value",1)])];
   const pv=CK.prev?.i===i?`<img class="ck-still" src="${esc(CK.prev.url)}" alt="Preview of clip ${i+1}, last frame">`:"";
@@ -1866,7 +1866,7 @@ function igRender(f){const box=$("#ig-box");if(!box||!f)return;const id=mkId(),b
       <div class="ck-s" id="ck-s-${i}">${ckBar(CK.run[i])}</div>${aiBox}${CK.open===i&&ready?ckForm(i,m):""}</li>`};
   box.innerHTML=`<span class="layer">Infographics</span><h3 id="ig-h" tabindex="-1">${list.length?`${list.length} infographic moment${list.length>1?"s":""} found`:"Infographic moments"}</h3>
   <p class="note">The app finds the moments in your script that deserve a graphic: a size comparison, a timeline, a map, one big number, a chart. <strong>Make clip</strong> fills a template with the brief's numbers and renders a see-through clip on this PC, with no AI and no cost. When no template fits, <strong>Make with AI</strong> writes a custom clip and shows it before saving. Copy brief still works with Claude and the Remotion skill.</p>
-  ${runW("ig")}<div class="chips"><button type="button" class="btn${list.length?" ghost":""}" id="ig-find" data-run="ig" data-base="${esc((list.length?"Find them again":"Find infographic moments")+igCost(f))}">${runTxt("ig",list.length?"Find them again":"Find infographic moments")}${igCost(f)}</button><button type="button" class="btn ghost" id="ig-add-quote">+ Add Kinetic Text</button><button type="button" class="btn ghost" id="ig-add-hscene">+ Add Documentary Scene</button></div><div class="status${IG.err?" err":""}" id="s-ig" role="status">${esc(IG.msg)}</div>
+  ${runW("ig")}<div class="chips"><button type="button" class="btn${list.length?" ghost":""}" id="ig-find" data-run="ig" data-base="${esc((list.length?"Find them again":"Find infographic moments")+igCost(f))}">${runTxt("ig",list.length?"Find them again":"Find infographic moments")}${igCost(f)}</button><button type="button" class="btn ghost" id="ig-add-callout">+ Add Name Callout</button><button type="button" class="btn ghost" id="ig-add-note">+ Add Viewer Note</button><button type="button" class="btn ghost" id="ig-add-quote">+ Add Kinetic Text</button><button type="button" class="btn ghost" id="ig-add-hscene">+ Add Documentary Scene</button></div><div class="status${IG.err?" err":""}" id="s-ig" role="status">${esc(IG.msg)}</div>
   ${list.length?`<div id="ck-banner">${ckBanner()}</div>
   ${ready&&noTpl?`<div class="ck-fill"><p>These briefs were found before the clip maker existed, so their boxes are empty. One short AI run fills them from the briefs.</p><button type="button" class="btn ghost" id="ck-fill" data-run="ig">Fill the clip boxes${costTag({input_tokens:2500+narrText(f).length/4,output_tokens:1200},"ig")}</button></div>`:""}
   ${ready&&left?`<div class="ck-btns ck-allrow"><button type="button" class="btn" id="ck-all"${CK.all?" disabled":""}>Make all clips (${left} left)</button><span class="note">Free · about 30 to 60 seconds each on this PC</span></div>`:""}<div class="status" id="s-ck" role="status"></div>
@@ -1899,13 +1899,19 @@ function ckAddPreset(kind){const f=lastNarr,w=mkW();if(!f||!ownScript(f))return;
   const idx=b.list.length;
   if(kind==="hscene"){
     b.list.push({kind:"hscene",title:"Documentary Scene",detail:"Full-screen 1080p editorial documentary scene",seconds:6,quote:firstLine.trim(),tpl:{kicker:"01 / ARCHIVAL RECORD",lead:firstLine.trim().slice(0,70),emphasis:"KEY MOMENT",tail:"",stamp:""}});
+  }else if(kind==="callout"){
+    b.list.push({kind:"quote",title:"Name Callout",detail:"Lower-left transparent V2 editorial name/place callout",seconds:4,quote:firstLine.trim(),tpl:{layout:"callout",kicker:"SPECIES / SITE",lead:"",emphasis:"Name or Place",tail:"Era or quick context"}});
+  }else if(kind==="note"){
+    b.list.push({kind:"quote",title:"Viewer Note",detail:"Lower-third transparent V2 editorial focus note",seconds:5,quote:firstLine.trim(),tpl:{layout:"note",kicker:"KEY FOCUS",lead:firstLine.trim().slice(0,70),emphasis:"Important Takeaway",tail:""}});
   }else{
-    b.list.push({kind:"quote",title:"Key Phrase",detail:"Transparent kinetic typography overlay",seconds:6,quote:firstLine.trim(),tpl:{kicker:"",lead:"",emphasis:"KEY PHRASE",tail:firstLine.trim().slice(0,80)}});
+    b.list.push({kind:"quote",title:"Key Phrase",detail:"Transparent kinetic typography overlay",seconds:6,quote:firstLine.trim(),tpl:{layout:"center",kicker:"",lead:"",emphasis:"KEY PHRASE",tail:firstLine.trim().slice(0,80)}});
   }
-  saveWork();CK.open=idx;IG={msg:`${kind==="hscene"?"Documentary scene":"Kinetic text"} brief added. Edit the text and narration sentence below, then Preview or Make clip.`,err:false,show:idx};igRender(lastNarr);pkRender(lastNarr);
+  saveWork();CK.open=idx;IG={msg:`${kind==="hscene"?"Documentary scene":kind==="callout"?"Name callout":kind==="note"?"Viewer note":"Kinetic text"} brief added. Edit the text and narration sentence below, then Preview or Make clip.`,err:false,show:idx};igRender(lastNarr);pkRender(lastNarr);
   $(`[data-ckform="${idx}"] [data-ck="emphasis"]`)?.focus()}
 document.addEventListener("click",e=>{
   const fb=e.target.closest("#ig-find");if(fb&&lastNarr){findMoments(fb);return}
+  const ac=e.target.closest("#ig-add-callout");if(ac&&lastNarr){ckAddPreset("callout");return}
+  const an=e.target.closest("#ig-add-note");if(an&&lastNarr){ckAddPreset("note");return}
   const aq=e.target.closest("#ig-add-quote");if(aq&&lastNarr){ckAddPreset("quote");return}
   const ah=e.target.closest("#ig-add-hscene");if(ah&&lastNarr){ckAddPreset("hscene");return}
   if(!lastNarr||!e.target.closest?.("#ig-box"))return;
