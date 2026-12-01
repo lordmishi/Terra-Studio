@@ -6279,10 +6279,12 @@ mod youtube {
         }
         #[test]
         fn retention_curve_extracts_hook_and_deciles() {
+            assert!(parse_retention_curve(&json!({"rows": []}), 600.0).is_none());
+            assert!(parse_retention_curve(&json!({"rows": [[0.1, 0.5]]}), 0.0).is_none());
             let rep = json!({
                 "rows": [
-                    [0.05, 0.72], [0.10, 0.68], [0.20, 0.61], [0.30, 0.56], [0.40, 0.52],
-                    [0.50, 0.48], [0.60, 0.45], [0.70, 0.41], [0.80, 0.37], [0.90, 0.33], [1.00, 0.25]
+                    [0.50, 0.48], [0.05, 0.72], [0.10, 0.68], [0.20, 0.61], [0.30, 0.56], [0.40, 0.52],
+                    [0.60, 0.45], [0.70, 0.41], [0.80, 0.37], [0.90, 0.33], [1.00, 0.25]
                 ]
             });
             let (r30, r50, curve) = parse_retention_curve(&rep, 600.0).unwrap();

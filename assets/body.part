@@ -3480,8 +3480,8 @@ function edList(){$("#el").hidden=false;$("#ed").hidden=true;const today=isoDay(
   setH($("#el-hero"),HP?`<div class="ed-hero"><div><small>${S[pick.id]==="editing"?"Continue editing":"Edit this next"}</small><b>${esc(pick.title)}</b><p>${esc([...edFacts(HP,1),"upload "+fmtShort(pick.date)].join(" · "))}</p></div><button type="button" class="btn" data-ed-hero="${esc(pick.id)}">Open edit plan</button></div>`:"");
   setH($("#el-rows"),rows.length?rows.map(p=>{const s=S[p.id],[lab,cls,next]=ED_ST[s],P=s!=="script"&&edCanPlan(p.id)?plan(p):null,w=work(p.id),b=w.briefs?.list?.length||0,fl=edFlow(p.id).length;
     const igN=b?`${P?P.igs.filter(g=>g.found).length:(w.briefs.list.filter((m,i)=>edIgFile(p.id,i,m)).length)} of ${b}`:"–",clN=fl?`${P?P.clips.filter(c=>c.found).length:edFlow(p.id).filter(c=>edClipFile(p.id,c)).length} of ${fl}`:"–";
-    const ini=((w.topic||p.title||"?").trim()[0]||"?").toUpperCase(),late=s!=="pub"&&p.date<today;
-    return `<tr data-ed-row="${esc(p.id)}"><td><div class="vd-name"><span class="vd-av" aria-hidden="true">${esc(ini)}</span><button type="button" class="vd-open" data-ed-open="${esc(p.id)}">${esc(p.title)}</button></div></td><td class="vd-mono">${esc(fmtShort(p.date))}${late?` <span class="vd-late">past due</span>`:""}</td><td><span class="ed-st ${cls}">${lab}</span></td><td class="vd-mono">${P?edClock(P.total):"–"}</td><td>${igN}</td><td>${clN}</td><td>${next?`<button type="button" class="btn sm${s==="ready"?"":" ghost"}" data-ed-next="${s}" data-ed-id="${esc(p.id)}"${ED.send===p.id?' aria-disabled="true"':""}>${ED.send===p.id?"Sending…":next}</button>`:"–"}</td></tr>`}).join("")
+    const ini=((w.topic||p.title||"?").trim()[0]||"?").toUpperCase(),late=s!=="pub"&&p.date<today,hasRc=ED.scan[p.id]?.premiere?.some(f=>/^rough-cut.*\.mp4$/i.test(f));
+    return `<tr data-ed-row="${esc(p.id)}"><td><div class="vd-name"><span class="vd-av" aria-hidden="true">${esc(ini)}</span><button type="button" class="vd-open" data-ed-open="${esc(p.id)}">${esc(p.title)}</button></div></td><td class="vd-mono">${esc(fmtShort(p.date))}${late?` <span class="vd-late">past due</span>`:""}</td><td><span class="ed-st ${cls}">${lab}</span>${hasRc?` <span class="ed-st done">MP4</span>`:""}</td><td class="vd-mono">${P?edClock(P.total):"–"}</td><td>${igN}</td><td>${clN}</td><td>${next?`<button type="button" class="btn sm${s==="ready"?"":" ghost"}" data-ed-next="${s}" data-ed-id="${esc(p.id)}"${ED.send===p.id?' aria-disabled="true"':""}>${ED.send===p.id?"Sending…":next}</button>`:"–"}</td></tr>`}).join("")
     :`<tr><td colspan="7" class="vd-none">${all.length?"Every long video is published. Switch on Show published to see them.":"No long videos yet. Start one in Make video, or add a plan in the Calendar."}</td></tr>`);
   const st=$("#s-el");if(ED.msgId&&ED.msg){st.className="status"+(ED.err?" err":"");st.textContent=(plans().find(p=>p.id===ED.msgId)?.title||"")+": "+ED.msg}else st.textContent=""}
 
@@ -3498,8 +3498,8 @@ function edSnapshotAt(P,t){const folder=work(P.id).folder||"";
 function edPreviewHTML(P){const t=Math.max(0,Math.min(P.total||0,ED.playT||0)),snap=edSnapshotAt(P,t);
   let stage="";
   if(snap.clip&&snap.folder){
-    const u=edMediaUrl(snap.folder,snap.clip.sub||"04 Video clips",snap.clip.file);
-    if(snap.clip.sub==="03 Images"){stage=`<img class="pv-media" src="${u}" alt="${esc(snap.clip.file)}">`}
+    const u=edMediaUrl(snap.folder,snap.clip.sub||"04 Video clips",snap.clip.file),isImg=/\.(jpe?g|png|webp)$/i.test(snap.clip.file);
+    if(isImg){stage=`<img class="pv-media" src="${u}" alt="${esc(snap.clip.file)}">`}
     else{stage=`<video class="pv-media" id="ed-pv-vid" src="${u}" muted playsinline loop autoplay></video>`}
   }else{
     const desc=snap.shotIdx>=0&&P.pics?.[snap.shotIdx]?P.pics[snap.shotIdx]:(snap.shot?.text||"Pause between acts");
@@ -3525,12 +3525,12 @@ function edPreviewHTML(P){const t=Math.max(0,Math.min(P.total||0,ED.playT||0)),s
 function edCoverageHTML(P){const placed=new Map();
   P.clips.forEach(c=>{const idx=P.shots.findIndex(s=>c.t>=s.start-0.1&&c.t<s.end);if(idx>=0)placed.set(idx,c)});
   const f=ED.cov||"all",covered=P.shots.filter((_,i)=>placed.get(i)?.found).length;
-  const rows=P.shots.map((s,i)=>{const c=placed.get(i),ok=!!c?.found,kind=!c?"Gap":!ok?`Missing ${c.n}`:c.sub==="03 Images"?"Image":c.file.startsWith("still-")?"Moving Still":"Video Clip";
+  const rows=P.shots.map((s,i)=>{const c=placed.get(i),ok=!!c?.found,isImg=ok&&/\.(jpe?g|png|webp)$/i.test(c.file),kind=!c?"Gap":!ok?`Missing ${c.n}`:isImg?"Image":c.file.startsWith("still-")?"Moving Still":"Video Clip";
     if(f==="gaps"&&ok)return "";if(f==="placed"&&!ok)return "";
-    const prompt=P.pics?.[i]||s.text;
+    const prompt=P.pics?.[i]||s.text,busyShot=c&&ED.genShot===c.n;
     return `<div class="cov-row${ED.playT>=s.start&&ED.playT<s.end?" on":""}">
       <div class="cov-main"><b><span class="vd-mono">${edClock(s.start)}–${edClock(s.end)}</span><span class="cov-tag ${ok?"ok":"gap"}">${esc(kind)}</span><span>Shot ${i+1}${ok?` · ${esc(c.file)}`:""}</span></b><span title="${esc(prompt)}">${esc(prompt)}</span></div>
-      <div class="chips"><button type="button" class="btn ghost sm" data-ed-seek="${s.start.toFixed(2)}">Preview</button>${ok?"":`<button type="button" class="btn ghost sm" data-ed-copy="${esc(prompt)}">Copy prompt</button>`}</div>
+      <div class="chips"><button type="button" class="btn ghost sm" data-ed-seek="${s.start.toFixed(2)}">Preview</button>${ok?"":`<button type="button" class="btn ghost sm" data-ed-copy="${esc(prompt)}">Copy prompt</button>`}${!ok&&c?`<button type="button" class="btn sm" data-ed-gen="${esc(c.n)}" data-ed-prompt="${esc(prompt)}"${ED.auto||busyShot?" disabled":""}>${busyShot?"Generating…":"Generate"}</button>`:""}</div>
     </div>`}).filter(Boolean);
   return `<div class="vd-tbar"><h3 id="ed-cov-h">V1 Shot Coverage (${covered} / ${P.shots.length} covered)</h3>
     <div class="seg" role="group" aria-label="Shot coverage filter">
@@ -3586,8 +3586,8 @@ function edDetail(){const id=ED.id,p=plans().find(x=>x.id===id),w=work(id),s=edS
       <div class="ed-tile"><small>Sound library (A2-A4)</small><b>${sndFiles} files</b><span class="ed-st ${sndMatch?"done":"wait"}">${sndMatch?`${sndMatch} matched`:"Markers only"}</span></div>
     </div>`;
     const tab=ED.tab||"tl";
-    const rcKey=tlKey(id,"roughcut"),missClips=P.clips.filter(c=>!c.found).length;
-    return `<div class="chips ed-acts"><button type="button" class="btn" id="ed-send"${sendOk&&!busy?"":' aria-disabled="true"'}>${busy?"Sending…":sent?"Send to Premiere again":"Send to Premiere"}</button><button type="button" class="btn ghost" id="ed-roughcut"${!sendOk||TL.run[rcKey]?" disabled":""}>${TL.run[rcKey]?"Rendering rough-cut.mp4…":"Export Rough Cut MP4"}</button><button type="button" class="btn ghost" id="ed-autofill"${!sendOk||!missClips||ED.auto?" disabled":""}>${ED.auto==="fill"?"Auto-filling visuals…":missClips?`Auto-Fill ${missClips} Missing Visuals`:"All V1 Visuals Placed"}</button><button type="button" class="btn ghost" id="ed-autoprod"${!sendOk||ED.auto||TL.run[rcKey]?" disabled":""}>${ED.auto==="prod"?"Auto-Producing Episode…":"Auto-Produce Episode"}</button><button type="button" class="btn ghost" data-ed-folder="">Open video folder</button>${sent?`<button type="button" class="btn ghost" data-ed-folder="08 Premiere">Open 08 Premiere</button>`:""}</div>
+    const rcKey=tlKey(id,"roughcut"),missClips=P.clips.filter(c=>!c.found).length,hasRc=S?.premiere?.some(f=>/^rough-cut.*\.mp4$/i.test(f));
+    return `<div class="chips ed-acts"><button type="button" class="btn" id="ed-autoprod"${!sendOk||ED.auto||TL.run[rcKey]?" disabled":""}>${ED.auto==="prod"?"Auto-Producing Episode…":"Auto-Produce Episode"}</button><button type="button" class="btn ghost" id="ed-send"${sendOk&&!busy?"":' aria-disabled="true"'}>${busy?"Sending…":sent?"Send to Premiere again":"Send to Premiere"}</button><button type="button" class="btn ghost" id="ed-roughcut"${!sendOk||TL.run[rcKey]?" disabled":""}>${TL.run[rcKey]?"Rendering rough-cut.mp4…":hasRc?"Re-export Rough Cut MP4":"Export Rough Cut MP4"}</button><button type="button" class="btn ghost" id="ed-autofill"${!sendOk||!missClips||ED.auto?" disabled":""}>${ED.auto==="fill"?"Auto-filling visuals…":missClips?`Auto-Fill ${missClips} Missing Visuals`:"All V1 Visuals Placed"}</button><button type="button" class="btn ghost" data-ed-folder="">Open video folder</button>${sent?`<button type="button" class="btn ghost" data-ed-folder="08 Premiere">Open 08 Premiere</button>`:""}</div>
     ${tlSt(rcKey)}
     ${msg}${sent&&!(ED.msgId===id&&ED.msg)?`<p class="note ed-sent">Sent ${esc(vdWhen(sent.at))} as ${esc(sent.file)}. A new send makes a new file and a new sequence; your cuts in the old one stay.</p>`:""}${banner}
     ${readyStrip}
@@ -3711,7 +3711,12 @@ $("#p-edit").addEventListener("input",e=>{if(e.target.id==="ed-pv-scrub")edSeek(
 $("#p-edit").addEventListener("click",async e=>{const t=e.target;let b;
   if(t.closest("#ed-pv-play")){edTogglePlay();return}
   if((b=t.closest("[data-ed-step]"))){if(ED.id&&edCanPlan(ED.id)){const P=edPlan(ED.id),d=+b.dataset.edStep;const cur=P.shots.findIndex(s=>ED.playT>=s.start&&ED.playT<s.end);const nx=Math.max(0,Math.min(P.shots.length-1,(cur<0?0:cur)+d));if(P.shots[nx])edSeek(P.shots[nx].start)}return}
-  if((b=t.closest("[data-ed-seek]"))){edSeek(+b.dataset.edSeek);return}
+  if((b=t.closest("[data-ed-seek]"))){edSeek(+b.dataset.edSeek);$("#ed-pv-deck")?.scrollIntoView({block:"nearest",behavior:"smooth"});return}
+  if((b=t.closest("[data-ed-gen]"))){const id=ED.id,w=work(id),shot=b.dataset.edGen,prompt=b.dataset.edPrompt||"";if(!w.folder||!shot||ED.auto||ED.genShot)return;
+    ED.genShot=shot;ED.msg=`Generating image for Shot ${shot}…`;ED.err=false;ED.msgId=id;edRender();
+    try{const r=await pkPost("/api/edit/autofill-shot",{folder:w.folder,shot,prompt});
+      if(r.error){ED.msg=r.error;ED.err=true}else{await edScan(id,true);ED.msg=`Saved 03 Images\\${r.file} for Shot ${shot}.`;ED.err=false}
+    }finally{ED.genShot="";edRender()}return}
   if((b=t.closest("[data-ed-cov]"))){ED.cov=b.dataset.edCov;edRender();return}
   if((b=t.closest("[data-ed-copy]"))){try{await navigator.clipboard.writeText(b.dataset.edCopy);b.textContent="Copied";setTimeout(()=>b.textContent="Copy prompt",1200)}catch{}return}
   if((b=t.closest("[data-ed-hero]")))return edOpen(b.dataset.edHero);
@@ -3755,6 +3760,10 @@ $("#p-edit").addEventListener("click",async e=>{const t=e.target;let b;
     const r=await pkPost("/api/video/open",{name,...(sub?{sub}:{})});st.className=r.error?"status err":"status";st.textContent=r.error||`Opened ${sub||"the video folder"} in Explorer.`}});
 $("#p-edit").addEventListener("toggle",e=>{if(e.target.classList?.contains("ed-rules"))ED.rules=e.target.open},true);
 $("#p-edit").addEventListener("change",e=>{const c=e.target.closest("[data-ed-tick]");if(!c)return;const w=work(ED.id);w.edit={...(w.edit||{}),done:{...(w.edit?.done||{}),[c.dataset.edTick]:c.checked}};saveWork()});
+document.addEventListener("keydown",e=>{if(e.code!=="Space"||e.ctrlKey||e.metaKey||e.altKey)return;
+  if($("#p-edit").hidden||ED.view!=="detail"||(ED.tab||"tl")!=="tl")return;
+  if(/^(INPUT|TEXTAREA|SELECT|BUTTON|A)$/.test(document.activeElement?.tagName||""))return;
+  e.preventDefault();edTogglePlay()});
 document.addEventListener("click",e=>{const b=e.target.closest("#vd [data-ed-open]");if(b)edOpen(b.dataset.edOpen)});
 
 // Ideas saved by 1.x have no animal facts, so they can't be scored; leave the empty state instead.
@@ -3818,6 +3827,10 @@ function renderAfter(){const el=$("#td-after");if(!el)return;const now=Date.now(
     return `<div class="af"><div class="af-h"><b>${esc(t)}</b><span class="tag ${c==null?"":low?"n2":"y"}">${c==null?(early?"Wait until 48 h":"CTR not known yet"):`CTR ${f1(c)}% · goal ${CTR_GOAL}%`}</span></div>
       ${c==null&&!early?`<label class="af-in">CTR from YouTube Studio (%)<input type="number" step="0.1" min="0" max="30" inputmode="decimal" data-ctr="${esc(k)}" placeholder="e.g. 2.4"></label><p class="note">No CTR from YouTube yet. To see it sooner: YouTube Studio, the video, Analytics, Reach, then type the impressions click-through rate here.</p>`:""}
       <p class="note">${v.rimp?`${nf(v.rimp)} impressions · `:""}${views?`${nf(views)} views · avg ${f1(avgMin)} min (${watchedPct}% watched)`:""}${ret30!=null?` · 30s hook: ${f1(ret30)}%`:""}${ret50!=null?` · 50%: ${f1(ret50)}%`:""}</p>
+      ${ret30!=null||ret50!=null?`<div style="display:flex;gap:12px;align-items:center;margin:4px 0 6px;font-size:12px">
+        ${ret30!=null?`<span style="flex:1">30s Hook (${f1(ret30)}%)<span style="display:block;height:5px;border-radius:99px;background:var(--line);margin-top:3px;overflow:hidden"><i style="display:block;height:100%;width:${Math.min(100,Math.max(0,ret30))}%;background:${ret30>=55?"var(--ok)":"var(--accent)"}"></i></span></span>`:""}
+        ${ret50!=null?`<span style="flex:1">50% Midpoint (${f1(ret50)}%)<span style="display:block;height:5px;border-radius:99px;background:var(--line);margin-top:3px;overflow:hidden"><i style="display:block;height:100%;width:${Math.min(100,Math.max(0,ret50))}%;background:var(--ink2)"></i></span></span>`:""}
+      </div>`:""}
       ${curve?`<p class="note">Retention curve (10%→100%): ${curve.map(x=>x+"%").join(" → ")}</p>`:""}
       ${low?`<p class="note">Below your goal${age>=48?" after 48 hours":""}. Make 3 new thumbnails with different angles and test them in YouTube Studio's Test &amp; Compare.</p>`:""}
       <div class="chips">${low?`<button type="button" class="btn" data-af-thumbs="${esc(t)}" data-af-date="${esc(v.d)}">Make 3 thumbnails</button>`:""}<button type="button" class="btn ghost sm" data-af-doc="${esc(t)}" data-af-st="${stId}" data-af-ctr="${c??""}" data-af-watch="${watchedPct}" data-af-avg="${f1(avgMin)}" data-af-ret30="${ret30??""}" data-af-ret50="${ret50??""}" data-af-curve="${curve?curve.join(","):""}">Diagnose Retention &amp; Test &amp; Compare</button></div>

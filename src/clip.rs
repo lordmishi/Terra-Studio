@@ -1133,7 +1133,7 @@ fn t_roughcut(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
     let n = act_paths.len();
     let mut graph = String::new();
     for i in 0..n {
-        if i + 1 < n {
+        if i + 1 < n && pause > 0.01 {
             graph.push_str(&format!("[{i}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad=pad_dur={pause}[a{i}];"));
         } else {
             graph.push_str(&format!("[{i}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a{i}];"));
