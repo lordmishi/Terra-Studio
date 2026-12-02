@@ -3406,6 +3406,13 @@ function edPlan(id){const p=plans().find(x=>x.id===id),n=narrOf(id),w=work(id),p
       clips.push(add({t:s.start,end:Math.min(s.start+len,a.end),secs:realLen,sub,lane:"clip",track:"V1",cat:"CLIP",n:f.n,file,found:!!file,mark:!file,label:f.n,
         what:(file?`${isImg?"Image":file.startsWith("still-")?"Moving still":"Clip"} ${f.n} (${file}) on "${edSnip(k>=0?quoteOf(k):s.text,9)}", ${Math.round(len*10)/10} s.`:`Visual ${f.n} is not in 03 Images or 04 Video clips yet (${edSnip(f.text,8)}). Make it in the Edit pack step or in Google Flow.`)+(matched?" Matched to narration.":k<0?" No matching word in this act, so it is spread over the act.":""),
         why:"R5",quote:k>=0?quoteOf(k):s.text}))})});
+  const gapImgs=ED.scan[id]?.images||[],gapClips=ED.scan[id]?.clips||[];
+  shots.forEach((s,i)=>{if(clips.some(c=>c.t>=s.start-0.1&&c.t<s.end))return;
+    const pre=`shot-s${i+1}.`,fImg=gapImgs.find(f=>f.toLowerCase().startsWith(pre)),fClip=fImg?"":gapClips.find(f=>f.toLowerCase().startsWith(pre));
+    const file=fImg||fClip;if(!file)return;
+    const sub=fImg?"03 Images":"04 Video clips",isImg=/\.(jpe?g|png|webp)$/i.test(file),len=Math.max(2,s.end-s.start);
+    clips.push(add({t:s.start,end:Math.min(s.end,total),secs:len,sub,lane:"clip",track:"V1",cat:"CLIP",n:`s${i+1}`,file,found:true,mark:false,label:`S${i+1}`,
+      what:`Image S${i+1} (${file}) on "${edSnip(s.text,9)}", ${Math.round(len*10)/10} s.`,why:"R5",quote:s.text}))});
   const hookClip=clips.find(c=>c.t<60&&c.found);
   add({t:0,end:Math.min(60,total),lane:"mark",track:"V1",cat:"HOOK",mark:true,label:"hook",what:`Hook: a new picture every 2.5 to 4 s, first change by 0:03.${hookClip?` Clip ${hookClip.n} is placed here.`:""}`,why:"R3"});
 
@@ -3627,17 +3634,18 @@ function edCoverageHTML(P){const placed=new Map();
   const f=ED.cov||"all",covered=P.shots.filter((_,i)=>placed.get(i)?.found).length;
   const rows=P.shots.map((s,i)=>{const c=placed.get(i),ok=!!c?.found,isImg=ok&&/\.(jpe?g|png|webp)$/i.test(c.file),kind=!c?"Gap":!ok?`Missing ${c.n}`:isImg?"Image":c.file.startsWith("still-")?"Moving Still":"Video Clip";
     if(f==="gaps"&&ok)return "";if(f==="placed"&&!ok)return "";
-    const prompt=P.pics?.[i]||s.text,busyShot=c&&ED.genShot===c.n;
+    const prompt=P.pics?.[i]||s.text,shotKey=c?c.n:`s${i+1}`,busyShot=ED.genShot===shotKey;
     return `<div class="cov-row${ED.playT>=s.start&&ED.playT<s.end?" on":""}">
       <div class="cov-main"><b><span class="vd-mono">${edClock(s.start)}–${edClock(s.end)}</span><span class="cov-tag ${ok?"ok":"gap"}">${esc(kind)}</span><span>Shot ${i+1}${ok?` · ${esc(c.file)}`:""}</span></b><span title="${esc(prompt)}">${esc(prompt)}</span></div>
-      <div class="chips"><button type="button" class="btn ghost sm" data-ed-seek="${s.start.toFixed(2)}">Preview</button>${ok?"":`<button type="button" class="btn ghost sm" data-ed-copy="${esc(prompt)}">Copy prompt</button>`}${!ok&&c?`<button type="button" class="btn sm" data-ed-gen="${esc(c.n)}" data-ed-prompt="${esc(prompt)}"${ED.auto||busyShot?" disabled":""}>${busyShot?"Generating…":"Generate"}</button>`:""}</div>
+      <div class="chips"><button type="button" class="btn ghost sm" data-ed-seek="${s.start.toFixed(2)}">Preview</button>${ok?"":`<button type="button" class="btn ghost sm" data-ed-copy="${esc(prompt)}">Copy prompt</button><button type="button" class="btn sm" data-ed-gen="${esc(shotKey)}" data-ed-prompt="${esc(prompt)}"${ED.auto||ED.genShot?" disabled":""}>${busyShot?"Generating…":"Generate"}</button>`}</div>
     </div>`}).filter(Boolean);
+  const covSt=ED.covMsgId===P.id&&ED.covMsg?`<div class="status${ED.covErr?" err":""}" id="s-ed-cov" role="status">${esc(ED.covMsg)}</div>`:"";
   return `<div class="vd-tbar"><h3 id="ed-cov-h">V1 Shot Coverage (${covered} / ${P.shots.length} covered)</h3>
     <div class="seg" role="group" aria-label="Shot coverage filter">
       <button type="button" data-ed-cov="all" aria-pressed="${f==="all"}">All (${P.shots.length})</button>
       <button type="button" data-ed-cov="gaps" aria-pressed="${f==="gaps"}">Gaps (${P.shots.length-covered})</button>
       <button type="button" data-ed-cov="placed" aria-pressed="${f==="placed"}">Placed (${covered})</button>
-    </div></div>
+    </div></div>${covSt}
     <div class="cov-list">${rows.length?rows.join(""):'<p class="note">No shots match this filter.</p>'}</div>`}
 function edTimeline(P){const E=ED.zoom==="hook"?Math.min(180,P.total):P.total,L=Math.max(1,E),pc=x=>(Math.min(Math.max(x,0),E)/L*100).toFixed(3)+"%",wd=(a,b)=>((Math.min(b,E)-Math.max(a,0))/L*100).toFixed(3)+"%";
   const vis=x=>x.t<E&&(x.end??x.t)>=0,idx=new Map(P.items.map((x,i)=>[x,i])),zoom=ED.zoom==="hook";
@@ -3818,9 +3826,10 @@ $("#p-edit").addEventListener("click",async e=>{const t=e.target;let b;
   if((b=t.closest("[data-ed-step]"))){if(ED.id&&edCanPlan(ED.id)){const P=edPlan(ED.id),d=+b.dataset.edStep;const cur=P.shots.findIndex(s=>ED.playT>=s.start&&ED.playT<s.end);const nx=Math.max(0,Math.min(P.shots.length-1,(cur<0?0:cur)+d));if(P.shots[nx])edSeek(P.shots[nx].start)}return}
   if((b=t.closest("[data-ed-seek]"))){edSeek(+b.dataset.edSeek);$("#ed-pv-deck")?.scrollIntoView({block:"nearest",behavior:"smooth"});return}
   if((b=t.closest("[data-ed-gen]"))){const id=ED.id,w=work(id),shot=b.dataset.edGen,prompt=b.dataset.edPrompt||"";if(!w.folder||!shot||ED.auto||ED.genShot)return;
-    ED.genShot=shot;ED.msg=`Generating image for Shot ${shot}…`;ED.err=false;ED.msgId=id;edRender();
+    ED.genShot=shot;ED.covMsg=`Generating image for Shot ${shot}…`;ED.covErr=false;ED.covMsgId=id;ED.msg=ED.covMsg;ED.err=false;ED.msgId=id;edRender();
     try{const r=await pkPost("/api/edit/autofill-shot",{folder:w.folder,shot,prompt});
-      if(r.error){ED.msg=r.error;ED.err=true}else{await edScan(id,true);ED.msg=`Saved 03 Images\\${r.file} for Shot ${shot}.`;ED.err=false}
+      if(r.error){ED.covMsg=r.error;ED.covErr=true;ED.msg=r.error;ED.err=true}
+      else{await edScan(id,true);ED.covMsg=`Saved 03 Images\\${r.file} for Shot ${shot}.`;ED.covErr=false;ED.msg=ED.covMsg;ED.err=false}
     }finally{ED.genShot="";edRender()}return}
   if((b=t.closest("[data-ed-cov]"))){ED.cov=b.dataset.edCov;edRender();return}
   if((b=t.closest("[data-ed-copy]"))){try{await navigator.clipboard.writeText(b.dataset.edCopy);b.textContent="Copied";setTimeout(()=>b.textContent="Copy prompt",1200)}catch{}return}
