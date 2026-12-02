@@ -1491,8 +1491,9 @@ function pkClips(f,p){const fl=pkFlow(f);if(!fl.length)return "";const id=mkId()
     const chip=run?`<span class="kc-chip run">Making… keep the app open</span>`:queued?`<span class="kc-chip q">Waiting</span>`:er?`<span class="kc-chip bad">Not made</span>`:clipF?`<span class="kc-chip ok">✓ ${esc(clipF)}</span>`:saved?`<span class="kc-chip q">Older prompt: ${esc(saved.file)}</span>`:"";
     const flBtns=`<button type="button" class="btn ghost sm" data-fl-img="${c.n}">Flow image</button><button type="button" class="btn ghost sm" data-fl-vid="${c.n}">Flow video</button>`;
     const kieBtn=!on||run||queued?"":`<button type="button" class="btn ghost sm" data-clip="${c.n}"${KC.run||A?" disabled":""}${asking?' aria-expanded="true"':""}>${er?"Try again":saved?"KIE again":"KIE clip"} (${price})</button>`;
+    const fetchBtn=!on||clipF||run||queued?"":`<button type="button" class="btn ghost sm" data-clip-fetch="${c.n}"${KC.run||A?" disabled":""}>Fetch Task ID ($0)</button>`;
     return `<li><b>${c.n}</b><span>${esc(c.text)}</span>
-    <div class="chips">${imgChip}${chip}${flBtns}${kieBtn}</div>
+    <div class="chips">${imgChip}${chip}${flBtns}${kieBtn}${fetchBtn}</div>
     ${asking?`<div class="confirm"><span>Spend about ${KIE_CLIP} KIE.ai credits (${price}) on this one clip?${er&&/not paid twice/.test(er)?" If KIE.ai already made it, the app picks that one up instead of paying again.":saved?" The saved clip is kept; the new one gets its own name.":""}</span><button type="button" class="btn" data-clipyes="${c.n}">Yes, make this clip</button><button type="button" class="btn ghost" data-clipno="${c.n}">Cancel</button></div>`:""}
     ${er?`<div class="status err" role="status">${esc(er)}</div>`:mine&&KC.at===c.n&&KC.msg&&!A?`<div class="status${KC.err?" err":""}" role="status">${esc(KC.msg)}</div>`:""}</li>`}).join("")}</ol></details>`}
 async function sendFlowPack(kind,onlyN){const f=lastNarr;if(!f||!ownScript(f))return;const id=mkId(),all=pkFlow(f);if(!all.length)return;
@@ -1511,6 +1512,17 @@ async function makeClip(n){const f=lastNarr;if(!f||KC.run||!CFG.has_kie||!ownScr
     const cr=typeof j.credits==="number"&&j.credits>0?j.credits:KIE_CLIP;addKie(cr,"clip").catch(()=>{});ok=true;
     KC={...KC,run:"",err:false,msg:`Clip ${n} is saved as ${j.file}. It cost about ${kieTxt(cr)}.`}}
   if(lastNarr)pkRender(lastNarr);if(mkId()===id&&!KC.all)$(`[data-clip="${n}"]`)?.focus();return ok}
+async function fetchClipById(n){const f=lastNarr;if(!f||KC.run||!CFG.has_kie||!ownScript(f))return;
+  const taskId=prompt(`Paste KIE.ai Task ID for Clip ${n} (downloads the finished MP4 for $0):`);
+  if(!taskId||!taskId.trim())return;
+  const id=mkId(),{p}=pkState(f),c=pkFlow(f).find(x=>x.n===n);if(!c)return;
+  const errs={...KC.errs};delete errs[n];
+  KC={...KC,ask:"",run:n,id,at:n,err:false,errs,msg:`Fetching Clip ${n} from KIE.ai task ${taskId.trim()} ($0)…`};pkRender(lastNarr);
+  const folder=await ensureFolder(id),j=await pkPost("/api/kie/fetch-clip",{slug:p.slug||p.want,title:p.want,name:n,folder,taskId:taskId.trim()});
+  if(j.error||!j.file)KC={...KC,run:"",err:true,msg:"",errs:{...KC.errs,[n]:`Could not fetch Clip ${n}. ${j.error||""}`}};
+  else{p.slug=j.slug;p.dir=j.dir;p.clips={...(p.clips||{}),[n]:{file:j.file,sig:pkHash(c.prompt)}};if(p.files&&!p.files.includes(j.file))p.files=[...p.files,j.file].sort();await flushWork();
+    KC={...KC,run:"",err:false,msg:`Clip ${n} saved as ${j.file} ($0 — fetched from existing KIE task).`}}
+  if(lastNarr)pkRender(lastNarr)}
 async function makeAllClips(){const f=lastNarr;if(!f||KC.run||KC.all||!CFG.has_kie)return;const id=mkId(),{p}=pkState(f);
   const list=pkFlow(f).filter(c=>{const x=p.clips?.[c.n];return !(x&&x.sig===pkHash(c.prompt))}).map(c=>c.n);if(!list.length)return;
   KC={...KC,askAll:false,id,all:{list,seen:[],done:0,fail:0,stop:false},allMsg:""};
@@ -1525,6 +1537,7 @@ document.addEventListener("click",async e=>{
   if(e.target.closest("#fl-clear")){const st=await api("/api/flow/clear",{method:"POST"});FLOW.msg="";flowApplyStatus(st);if(lastNarr)pkRender(lastNarr);return}
   const fi=e.target.closest("[data-fl-img]");if(fi){sendFlowPack("image",fi.dataset.flImg);return}
   const fv=e.target.closest("[data-fl-vid]");if(fv){sendFlowPack("clip",fv.dataset.flVid);return}
+  const fc=e.target.closest("[data-clip-fetch]");if(fc){fetchClipById(fc.dataset.clipFetch);return}
   const a=e.target.closest("[data-clip]"),y=e.target.closest("[data-clipyes]"),no=e.target.closest("[data-clipno]");
   const t=e.target.closest("#kc-all,#kc-allyes,#kc-allno,#kc-stop");
   if(t){if(t.id==="kc-all"){KC={...KC,askAll:!KC.askAll,id:mkId(),ask:""};pkRender(lastNarr);$(KC.askAll?"#kc-allyes":"#kc-all")?.focus()}

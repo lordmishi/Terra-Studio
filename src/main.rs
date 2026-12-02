@@ -1614,6 +1614,17 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                 Err((code, e)) => respond_json(req, code, json!({"error": e})),
             }
         }
+        (Method::Post, "/api/kie/fetch-clip") => {
+            let v = match read_json(&mut req, 64 * 1024) {
+                Ok(v) => v,
+                Err(e) => return respond_json(req, 400, json!({"error": e})),
+            };
+            let c = cfg.lock().unwrap().clone();
+            match pack::fetch_clip(&c, dir, &v) {
+                Ok(out) => respond_json(req, 200, out),
+                Err((code, e)) => respond_json(req, code, json!({"error": e})),
+            }
+        }
         (Method::Post, "/api/pack/voice") => {
             let v = match read_json(&mut req, 512 * 1024) {
                 Ok(v) => v,
@@ -3227,7 +3238,8 @@ mod kie {
         };
         let r = poll_task(key, &id, max_secs, what);
         match &r {
-            Ok(_) => open_task(tk, None),
+            Ok(_) if what != "clip" => open_task(tk, None),
+            Ok(_) => open_task(tk, Some(&id)),
             Err((true, _)) => open_task(tk, Some(&id)),
             Err((false, _)) => open_task(tk, None),
         }
@@ -3331,19 +3343,41 @@ mod kie {
         Ok((bytes, ext))
     }
 
-    /// One 8 second 1080p clip with Veo 3.1 Lite, about 35 credits.
-    pub fn clip(key: &str, prompt: &str) -> Result<(Vec<u8>, Value), String> {
-        let input = json!({"prompt": prompt, "model": "veo3_lite", "duration": 8, "aspect_ratio": "16:9",
-            "resolution": "1080p", "generation_type": "TEXT_2_VIDEO"});
-        let (url, credits) = run_task(key, "veo-3-1", input, 600, "clip")?;
-        let bytes = download(&url, 300 * 1024 * 1024)?;
+    fn download_video(url: &str) -> Result<Vec<u8>, String> {
+        let bytes = download(url, 300 * 1024 * 1024)?;
         let is_mp4 = bytes.get(4..8).is_some_and(|b| matches!(b, b"ftyp" | b"moov" | b"mdat" | b"wide" | b"free"));
         let is_webm = bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]);
         if !is_mp4 && !is_webm {
             let head: String = bytes.iter().take(4).map(|b| format!("{b:02X}")).collect();
             return Err(format!("KIE.ai sent a file that is not an MP4 video (header {head}, {} bytes). Try again.", bytes.len()));
         }
+        Ok(bytes)
+    }
+
+    /// Fetch an already-created KIE.ai video task by taskId without paying credits again.
+    pub fn fetch_clip(key: &str, task_id: &str) -> Result<(Vec<u8>, Value), String> {
+        let id = task_id.trim();
+        if id.is_empty() || id.len() > 200 || !id.chars().all(|c| c.is_ascii_alphanumeric() || "-_".contains(c)) {
+            return Err("Invalid KIE.ai Task ID.".into());
+        }
+        let (url, credits) = poll_task(key, id, 60, "clip").map_err(|(_, e)| e)?;
+        let bytes = download_video(&url)?;
         Ok((bytes, credits))
+    }
+
+    /// One 8 second 1080p clip with Veo 3.1 Lite, about 35 credits.
+    pub fn clip(key: &str, prompt: &str) -> Result<(Vec<u8>, Value), String> {
+        let input = json!({"prompt": prompt, "model": "veo3_lite", "duration": 8, "aspect_ratio": "16:9",
+            "resolution": "1080p", "generation_type": "TEXT_2_VIDEO"});
+        let tk = task_key("veo-3-1", &input);
+        let (url, credits) = run_task(key, "veo-3-1", input, 600, "clip")?;
+        match download_video(&url) {
+            Ok(bytes) => {
+                open_task(tk, None);
+                Ok((bytes, credits))
+            }
+            Err(e) => Err(e),
+        }
     }
 
     #[cfg(test)]
@@ -3768,6 +3802,35 @@ mod pack {
     }
 
     /// One Veo clip saved into the pack folder. Spends KIE credits.
+    pub fn fetch_clip(c: &Config, app: &Path, v: &Value) -> Result<Value, Fail> {
+        if c.kie_key.is_empty() {
+            return Err((400, "The KIE.ai key is not set. Open Settings, section KIE.ai.".into()));
+        }
+        let task_id = v["taskId"].as_str().unwrap_or("").trim();
+        let dest = folder(app, v)?;
+        let label: String = file_slug(v["name"].as_str().unwrap_or(""), "clip").chars().take(40).collect();
+        let file = format!("clip-{}.mp4", label.trim_matches('-'));
+        let (bytes, credits) = kie::fetch_clip(&c.kie_key, task_id).map_err(|e| (502, e))?;
+        save_clip_bytes(&dest, &file, &bytes, credits)
+    }
+
+    fn save_clip_bytes(dest: &pack::Dest, file: &str, bytes: &[u8], credits: Value) -> Result<Value, Fail> {
+        let cd = dest.sub(video::SUBS[3]);
+        let path = if dest.video.is_some() {
+            video::save_new(&cd, file, bytes).map_err(|e| (500, format!("Could not save the clip: {}", video::why(&e))))?
+        } else {
+            let p = cd.join(file);
+            write_atomic(&p, bytes).map_err(|e| (500, format!("Could not save the clip: {e}")))?;
+            p
+        };
+        let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| file.to_string());
+        let mut out = dest.json();
+        for (k, x) in [("file", json!(file)), ("path", json!(path.display().to_string())), ("bytes", json!(bytes.len())), ("credits", credits)] {
+            out[k] = x;
+        }
+        Ok(out)
+    }
+
     pub fn clip(c: &Config, app: &Path, v: &Value) -> Result<Value, Fail> {
         if c.kie_key.is_empty() {
             return Err((400, "The KIE.ai key is not set. Open Settings, section KIE.ai.".into()));
@@ -3780,20 +3843,7 @@ mod pack {
         let label: String = file_slug(v["name"].as_str().unwrap_or(""), "clip").chars().take(40).collect();
         let file = format!("clip-{}.mp4", label.trim_matches('-'));
         let (bytes, credits) = kie::clip(&c.kie_key, prompt).map_err(|e| (502, e))?;
-        let cd = dest.sub(video::SUBS[3]);
-        let path = if dest.video.is_some() {
-            video::save_new(&cd, &file, &bytes).map_err(|e| (500, format!("Could not save the clip: {}", video::why(&e))))?
-        } else {
-            let p = cd.join(&file);
-            write_atomic(&p, &bytes).map_err(|e| (500, format!("Could not save the clip: {e}")))?;
-            p
-        };
-        let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(file);
-        let mut out = dest.json();
-        for (k, x) in [("file", json!(file)), ("path", json!(path.display().to_string())), ("bytes", json!(bytes.len())), ("credits", credits)] {
-            out[k] = x;
-        }
-        Ok(out)
+        save_clip_bytes(&dest, &file, &bytes, credits)
     }
 
     #[cfg(test)]
