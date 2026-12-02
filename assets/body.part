@@ -1814,7 +1814,7 @@ Rules for the file:
 - export const Custom: React.FC<{ seconds: number; background?: boolean }> = ({ background }) => ...
 - Wrap everything in <Stage background={background}> from "../kit". Stage is see-through unless background is set, so the clip overlays footage.
 - 1920x1080 at 30 fps. Read the length with useVideoConfig().durationInFrames. Everything animates in during the first 2 seconds, then holds; nothing fades out, and the last frame shows everything.
-- Imports allowed: "react", "remotion", "../kit", "../shapes", "d3-geo", "topojson-client", "world-atlas/land-110m.json". Nothing else: no images, no staticFile, no fetch, no web addresses, no extra fonts.
+- Imports allowed: "react", "remotion", "../kit", "../shapes", "d3-geo", "topojson-client", "three", "world-atlas/land-110m.json". Nothing else: no images, no staticFile, no fetch, no web addresses, no extra fonts.
 - "../kit" exports: AMBER "#F2A230" (the one accent), TEXT "#EDE6DA", MUTED "#9A9187", STONE, LAND "#2B2722", FONT (Oswald, weights 500 and 700, use uppercase), W, H, clamp (interpolate options), out and inOut (easings), shadow (CSS filter), textShadow, Stage, fadeUp(frame, startFrame, dist) (style object), Headline({kicker, title, align: "left"|"right"|"center"}) at the top, Label({x, y, title, lines, color, start, align, width, size}), fmtNum(n).
 - "../shapes" exports SHAPES: Record<"hyena"|"hyena-heavy"|"bigcat"|"bear"|"elephant"|"whale"|"bird", {near: string (SVG path d, a side view facing left), size, top, width}>. Draw a path with fill={TEXT} or {AMBER}.
 - Style: big uppercase Oswald labels, flat shapes, amber only on the subject of the film, text with textShadow so it reads over footage. Keep the main content inside 120 px from each edge.

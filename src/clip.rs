@@ -435,7 +435,7 @@ pub fn code_ok(code: &str) -> Result<(), String> {
         at = start + 3;
     }
     for m in modules(code) {
-        let ok = ["react", "remotion", "../kit", "../shapes", "d3-geo", "topojson-client"].contains(&m.as_str())
+        let ok = ["react", "remotion", "../kit", "../shapes", "d3-geo", "topojson-client", "three"].contains(&m.as_str())
             || m == "world-atlas/land-110m.json"
             || m == "world-atlas/countries-110m.json";
         if !ok {
