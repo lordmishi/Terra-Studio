@@ -5508,7 +5508,7 @@ mod filmcraft {
         Err(last_err)
     }
 
-    fn clip_cmds(seq: &edit::Seq, item_ids: &[i64], srt_path: Option<&Path>) -> Vec<Value> {
+    fn clip_cmds(seq: &edit::Seq, item_ids: &[i64], _srt_path: Option<&Path>) -> Vec<Value> {
         let mut cmds = Vec::new();
         let secs = |f: i64| (f as f64 / edit::FPS as f64 * 1000.0).round() / 1000.0;
         for (ti, clips) in seq.video.iter().enumerate() {
@@ -5542,9 +5542,6 @@ mod filmcraft {
                     }));
                 }
             }
-        }
-        if let Some(srt) = srt_path.filter(|p| p.is_file()) {
-            cmds.push(json!({"id": "captions.import", "params": {"path": srt.display().to_string(), "name": "Subtitles"}}));
         }
         for m in &seq.marks {
             cmds.push(json!({
@@ -5722,10 +5719,9 @@ mod filmcraft {
                 let _ = bridge_jsonl(&cli, port, &token, &script)?;
             }
         }
-        if let Some(srt_p) = srt.filter(|p| p.is_file()) {
-            let cap_cmd = json!({"id": "captions.import", "params": {"path": srt_p.display().to_string(), "name": "Subtitles"}}).to_string();
-            let _ = bridge_jsonl(&cli, port, &token, &cap_cmd);
-        }
+        let _ = srt;
+        let hide_cmd = json!({"id": "captions.hideAll", "params": {}}).to_string();
+        let _ = bridge_jsonl(&cli, port, &token, &hide_cmd);
         let save_cmd = json!({"id": "file.save", "params": {"path": proj.display().to_string()}}).to_string();
         let _ = bridge_jsonl(&cli, port, &token, &save_cmd)?;
         Ok(json!({"ok": true, "replaced": replaced, "added": added, "project": proj.display().to_string()}))
