@@ -1510,18 +1510,30 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
             }
             let c = cfg.lock().unwrap().clone();
             let prov = flow::image_provider(&c);
-            let use_kie = (!c.kie_key.is_empty()) && (prov == "kie" || c.image_key.is_empty());
-            let use_gem = !use_kie && !c.image_key.is_empty();
-            if !use_kie && !use_gem {
+            let has_kie = !c.kie_key.is_empty();
+            let has_gem = !c.image_key.is_empty();
+            if !has_kie && !has_gem {
                 return respond_json(req, 400, json!({"error": "Set a KIE.ai or Gemini image key in Settings to auto-fill missing shot visuals."}));
             }
-            let model = if use_kie { kie::image_model(&c) } else { gemini::image_model(&c) };
-            let made = if use_kie { kie::image(&c.kie_key, &model, &prompt) } else { gemini::image(&c.image_key, &model, &prompt) };
+            let prefer_kie = has_kie && (prov != "gemini" || !has_gem);
+            let (mut model, mut used_prov, mut made) = if prefer_kie {
+                let m = kie::image_model(&c);
+                (m.clone(), "kie", kie::image(&c.kie_key, &m, &prompt))
+            } else {
+                let m = gemini::image_model(&c);
+                (m.clone(), "gemini", gemini::image(&c.image_key, &m, &prompt))
+            };
+            if made.is_err() && !prefer_kie && has_kie {
+                let m = kie::image_model(&c);
+                model = m.clone();
+                used_prov = "kie";
+                made = kie::image(&c.kie_key, &m, &prompt);
+            }
             match made {
                 Ok((bytes, ext)) => {
                     let fname = format!("shot-{slug}.{ext}");
                     match write_atomic(&img_dir.join(&fname), &bytes) {
-                        Ok(()) => respond_json(req, 200, json!({"file": fname, "sub": video::SUBS[2], "provider": if use_kie { "kie" } else { "gemini" }})),
+                        Ok(()) => respond_json(req, 200, json!({"file": fname, "sub": video::SUBS[2], "provider": used_prov})),
                         Err(e) => respond_json(req, 500, json!({"error": format!("Could not save {fname}: {e}")})),
                     }
                 }
