@@ -1364,8 +1364,8 @@ fn t_roughcut(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
         return Err("No act audio files were sent for the rough cut.".into());
     }
     let shots = v["shots"].as_array().cloned().unwrap_or_default();
-    if shots.is_empty() || shots.len() > 240 {
-        return Err("Rough cut needs between 1 and 240 shots.".into());
+    if shots.is_empty() || shots.len() > 800 {
+        return Err("Rough cut needs between 1 and 800 shots.".into());
     }
     let pause = v["pause"].as_f64().filter(|p| (0.0..=5.0).contains(p)).unwrap_or(1.0);
     let work = b.join("work");
