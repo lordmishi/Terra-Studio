@@ -1481,6 +1481,74 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
             open_folder(&lib);
             respond_json(req, 200, json!({"ok": true, "dir": lib.display().to_string()}))
         }
+        (Method::Post, "/api/edit/attach-shot") => {
+            let folder = query_param(req.url(), "folder").unwrap_or_default();
+            let shot = query_param(req.url(), "shot").unwrap_or_default();
+            let ext = query_param(req.url(), "ext").unwrap_or_default().to_ascii_lowercase();
+            if !video::valid_name(&folder) {
+                return respond_json(req, 400, json!({"error": "Invalid video folder name."}));
+            }
+            let slug: String = shot.trim().replace('.', "-").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
+            if slug.is_empty() || slug.len() > 24 {
+                return respond_json(req, 400, json!({"error": "Invalid shot number."}));
+            }
+            let is_img = matches!(ext.as_str(), "jpg" | "jpeg" | "png" | "webp");
+            let is_vid = matches!(ext.as_str(), "mp4" | "mov" | "m4v");
+            if !is_img && !is_vid {
+                return respond_json(req, 400, json!({"error": "Unsupported file type. Use JPG, PNG, WebP, MP4, or MOV."}));
+            }
+            let mut bytes = Vec::new();
+            const MAX_ATTACH: u64 = 150 * 1024 * 1024;
+            if let Err(e) = req.as_reader().take(MAX_ATTACH + 1).read_to_end(&mut bytes) {
+                return respond_json(req, 400, json!({"error": format!("Could not read uploaded file: {e}")}));
+            }
+            if bytes.is_empty() || bytes.len() as u64 > MAX_ATTACH {
+                return respond_json(req, 400, json!({"error": "File is empty or larger than 150 MB."}));
+            }
+            let sub = if is_img { video::SUBS[2] } else { video::SUBS[3] };
+            let vdir = pack::root(dir).join(&folder);
+            let dest_dir = vdir.join(sub);
+            if let Err(e) = fs::create_dir_all(&dest_dir) {
+                return respond_json(req, 500, json!({"error": format!("Could not open {sub}: {}", video::why(&e))}));
+            }
+            // Clear any older shot-{slug}.* across 03 Images / 04 Video clips so the newly attached file takes effect immediately.
+            for old_sub in [video::SUBS[2], video::SUBS[3]] {
+                let d0 = vdir.join(old_sub);
+                for old_ext in ["jpg", "jpeg", "png", "webp", "mp4", "mov", "m4v"] {
+                    let p0 = d0.join(format!("shot-{slug}.{old_ext}"));
+                    if p0.is_file() {
+                        let _ = fs::remove_file(&p0);
+                    }
+                }
+            }
+            // If replacing a Flow clip-{slug}.*, archive the old clip into _replaced so it is not lost.
+            let cdir = vdir.join(video::SUBS[3]);
+            for old_ext in ["mp4", "mov", "m4v"] {
+                let cp = cdir.join(format!("clip-{slug}.{old_ext}"));
+                if cp.is_file() {
+                    let rep = cdir.join("_replaced");
+                    if fs::create_dir_all(&rep).is_ok() {
+                        let dst = video::free_path(&rep, &format!("clip-{slug}.{old_ext}"), |p| p.exists());
+                        let _ = fs::rename(&cp, &dst);
+                    }
+                }
+            }
+            let fname = format!("shot-{slug}.{ext}");
+            match write_atomic(&dest_dir.join(&fname), &bytes) {
+                Ok(()) => respond_json(req, 200, json!({"ok": true, "file": fname, "sub": sub, "bytes": bytes.len()})),
+                Err(e) => respond_json(req, 500, json!({"error": format!("Could not save {fname}: {}", video::why(&e))})),
+            }
+        }
+        (Method::Post, "/api/edit/dedup-clips") => {
+            let v = match read_json(&mut req, 32 * 1024) {
+                Ok(v) => v,
+                Err(e) => return respond_json(req, 400, json!({"error": e})),
+            };
+            match edit::dedup_clips(&pack::root(dir), &v) {
+                Ok(out) => respond_json(req, 200, out),
+                Err((code, e)) => respond_json(req, code, json!({"error": e})),
+            }
+        }
         (Method::Post, "/api/edit/autofill-shot") => {
             let v = match read_json(&mut req, 32 * 1024) {
                 Ok(v) => v,
@@ -4780,7 +4848,12 @@ mod edit {
     }
 
     /// An FCP7 xmeml (version 4) sequence, laid out the way Premiere Pro exports one.
+    #[cfg(test)]
     pub fn xml(s: &Seq) -> String {
+        xml_with_broll(s, &[])
+    }
+
+    pub fn xml_with_broll(s: &Seq, extras: &[PathBuf]) -> String {
         let mut len: Vec<i64> = s.media.iter().map(|m| m.frames.max(1)).collect();
         for c in s.video.iter().chain(s.audio.iter()).flatten() {
             len[c.media] = len[c.media].max(c.inp + c.end - c.start);
@@ -4863,8 +4936,116 @@ mod edit {
                 m.end.filter(|e| *e > m.start).unwrap_or(-1)
             );
         }
-        o += "\t</sequence>\n</xmeml>\n";
+        o += "\t</sequence>\n";
+        if !extras.is_empty() {
+            o += "\t<bin>\n\t\t<name>Extra B-Roll &amp; Images</name>\n\t\t<children>\n";
+            for (i, p) in extras.iter().enumerate() {
+                let fname = p.file_name().and_then(|n| n.to_str()).unwrap_or("media");
+                let id_n = i + 1;
+                let url = path_url(&p.display().to_string());
+                let dur = if VIDEO_EXT.contains(&ext(fname).as_str()) {
+                    frames(video_seconds(p).unwrap_or(5.0)).max(1)
+                } else {
+                    150
+                };
+                o += &format!(
+                    "\t\t\t<clip id=\"broll-clip-{id_n}\"><name>{}</name><duration>{dur}</duration>{}<media><video><track><clipitem id=\"broll-ci-{id_n}\"><name>{}</name><duration>{dur}</duration>{}<start>0</start><end>{dur}</end><in>0</in><out>{dur}</out><file id=\"broll-file-{id_n}\"><name>{}</name><pathurl>{}</pathurl>{}<duration>{dur}</duration><media><video>{}</video></media></file></clipitem></track></video></media></clip>\n",
+                    esc(fname), rate(), esc(fname), rate(), esc(fname), esc(&url), rate(), video_chars()
+                );
+            }
+            o += "\t\t</children>\n\t</bin>\n";
+        }
+        o += "</xmeml>\n";
         o
+    }
+
+    /// Scans 03 Images and 04 Video clips for all extra image/video files not already placed on timeline tracks.
+    pub fn extra_broll(d: &Path, already: &[PathBuf]) -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        for sub in [video::SUBS[2], video::SUBS[3]] {
+            let dir = d.join(sub);
+            for f in video::files(&dir) {
+                let e = ext(&f);
+                if !(IMAGE_EXT.contains(&e.as_str()) || VIDEO_EXT.contains(&e.as_str())) {
+                    continue;
+                }
+                let p = dir.join(&f);
+                if is_file(&p) && !already.iter().any(|x| x == &p) {
+                    out.push(p);
+                    if out.len() >= 200 {
+                        return out;
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Finds byte-identical duplicate `clip-*.mp4` files in `04 Video clips` (only hashing files that share a byte size).
+    pub fn find_dup_clips(d: &Path) -> Vec<Vec<String>> {
+        use sha2::{Digest as _, Sha256};
+        let cd = d.join(video::SUBS[3]);
+        let mut by_size: std::collections::HashMap<u64, Vec<String>> = std::collections::HashMap::new();
+        for f in video::files(&cd) {
+            if f.to_ascii_lowercase().starts_with("clip-") && VIDEO_EXT.contains(&ext(&f).as_str()) {
+                if let Ok(m) = fs::metadata(cd.join(&f)) {
+                    if m.len() > 0 {
+                        by_size.entry(m.len()).or_default().push(f);
+                    }
+                }
+            }
+        }
+        let mut groups = Vec::new();
+        for (_, files) in by_size {
+            if files.len() < 2 {
+                continue;
+            }
+            let mut by_hash: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+            for f in files {
+                if let Ok(mut fh) = fs::File::open(cd.join(&f)) {
+                    let mut h = Sha256::new();
+                    let mut buf = [0u8; 65536];
+                    loop {
+                        match fh.read(&mut buf) {
+                            Ok(0) => break,
+                            Ok(n) => h.update(&buf[..n]),
+                            Err(_) => break,
+                        }
+                    }
+                    by_hash.entry(format!("{:x}", h.finalize())).or_default().push(f);
+                }
+            }
+            for (_, mut g) in by_hash {
+                if g.len() >= 2 {
+                    g.sort();
+                    groups.push(g);
+                }
+            }
+        }
+        groups.sort();
+        groups
+    }
+
+    /// Safely moves duplicate `clip-*.mp4` copies into `04 Video clips\_duplicates`, keeping the first file in each group.
+    pub fn dedup_clips(root: &Path, v: &Value) -> Result<Value, Fail> {
+        let (_, d) = video_dir(root, v)?;
+        let cd = d.join(video::SUBS[3]);
+        let groups = find_dup_clips(&d);
+        if groups.is_empty() {
+            return Ok(json!({"ok": true, "moved": []}));
+        }
+        let dup_dir = cd.join("_duplicates");
+        fs::create_dir_all(&dup_dir).map_err(|e| (500, format!("Could not create _duplicates folder: {}", video::why(&e))))?;
+        let mut moved = Vec::new();
+        for g in groups {
+            for dup in g.into_iter().skip(1) {
+                let src = cd.join(&dup);
+                let dst = video::free_path(&dup_dir, &dup, |p| p.exists());
+                fs::rename(&src, &dst).map_err(|e| (500, format!("Could not move {dup}: {}", video::why(&e))))?;
+                moved.push(dup);
+            }
+        }
+        Ok(json!({"ok": true, "moved": moved, "dir": dup_dir.display().to_string()}))
     }
 
     /// Sample rate and channels from a WAV header, with its length in seconds.
@@ -5012,9 +5193,10 @@ mod edit {
             .take(400)
             .filter_map(|f| sound_info(&lib.join(&f)).map(|(s, _, _)| json!({"file": f, "seconds": (s * 1000.0).round() / 1000.0})))
             .collect();
+        let dups = find_dup_clips(&d);
         Ok(json!({"folder": name, "dir": d.display().to_string(), "narration": narr_files, "narration_info": narr_info, "clips": clip_files,
             "infographics": ig_files, "clip_durations": clip_durs, "premiere": list(video::SUBS[7]), "images": list(video::SUBS[2]), "upload": list(video::SUBS[6]), "sounds": sounds,
-            "library": lib.display().to_string(), "library_exists": lib.is_dir()}))
+            "dup_clips": dups, "library": lib.display().to_string(), "library_exists": lib.is_dir()}))
     }
 
     fn num(v: &Value, k: &str) -> Result<f64, Fail> {
@@ -5026,6 +5208,7 @@ mod edit {
     }
 
     /// Builds the sequence from the page's timeline, refusing any file outside the allowed folders.
+    #[cfg(test)]
     pub fn sequence(root: &Path, d: &Path, v: &Value) -> Result<Seq, Fail> {
         sequence_paths(root, d, v).map(|(s, _)| s)
     }
@@ -5126,12 +5309,13 @@ mod edit {
                 texts.push((t, s.replace("\r\n", "\n").replace('\n', "\r\n")));
             }
         }
-        let seq = sequence(root, &d, v)?;
+        let (seq, paths) = sequence_paths(root, &d, v)?;
+        let extras = extra_broll(&d, &paths);
         let out_dir = d.join(video::SUBS[7]);
         fs::create_dir_all(&out_dir).map_err(|e| (500, format!("Could not open 08 Premiere: {}", video::why(&e))))?;
         let lib = library(root);
         let made_lib = !lib.is_dir() && fs::create_dir_all(&lib).is_ok();
-        let jobs: Vec<(&str, String, PathBuf)> = std::iter::once((GUIDE, xml(&seq))).chain(texts)
+        let jobs: Vec<(&str, String, PathBuf)> = std::iter::once((GUIDE, xml_with_broll(&seq, &extras))).chain(texts)
             .map(|(f, b)| { let p = video::free_path(&out_dir, f, |p| p.exists()); (f, b, p) }).collect();
         let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         // The text files name "{edit-guide.xml}" etc.; they get the free name each file really gets.
@@ -5461,6 +5645,21 @@ mod edit {
                     "V2": [], "V3": [], "A1": [], "A2": [], "A3": [], "A4": [] }, "markers": []
             });
             assert_eq!(sequence(&root, &vd, &v2).unwrap().video[0].len(), 1);
+            // Extra B-Roll XML bin is well-formed and duplicate clips are detected & moved safely.
+            let x = xml_with_broll(&sample(), &[PathBuf::from(r"C:\T S\extra_river.mp4")]);
+            assert!(well_formed(&x).is_ok());
+            assert!(x.contains("<name>Extra B-Roll &amp; Images</name>"));
+            assert!(x.contains("extra_river.mp4"));
+            let cd = vd.join(video::SUBS[3]);
+            fs::write(cd.join("clip-1-1.mp4"), b"same-bytes-video").unwrap();
+            fs::write(cd.join("clip-1-2.mp4"), b"same-bytes-video").unwrap();
+            let dups = find_dup_clips(&vd);
+            assert_eq!(dups, vec![vec!["clip-1-1.mp4".to_string(), "clip-1-2.mp4".to_string()]]);
+            let moved = dedup_clips(&root, &json!({"folder": "2026-11-30 Test"})).unwrap();
+            assert_eq!(moved["moved"], json!(["clip-1-2.mp4"]));
+            assert!(cd.join("clip-1-1.mp4").is_file());
+            assert!(!cd.join("clip-1-2.mp4").is_file());
+            assert!(cd.join("_duplicates").join("clip-1-2.mp4").is_file());
             let _ = fs::remove_dir_all(&root);
         }
     }
@@ -5610,8 +5809,13 @@ mod filmcraft {
     fn clip_cmds(seq: &edit::Seq, item_ids: &[i64], _srt_path: Option<&Path>) -> Vec<Value> {
         let mut cmds = Vec::new();
         let secs = |f: i64| (f as f64 / edit::FPS as f64 * 1000.0).round() / 1000.0;
+        let v_names = ["Footage", "Infographics", "Callouts"];
+        let a_names = ["Narration", "SFX", "Ambience", "Music"];
         for (ti, clips) in seq.video.iter().enumerate() {
             let track = format!("V{}", ti + 1);
+            if let Some(&tname) = v_names.get(ti) {
+                cmds.push(json!({"id": "timeline.setTrack", "params": {"track": track, "name": tname}}));
+            }
             for c in clips {
                 if let Some(&item) = item_ids.get(c.media) {
                     cmds.push(json!({
@@ -5634,8 +5838,11 @@ mod filmcraft {
                 2 => -16.0,
                 _ => -18.0,
             };
-            if !clips.is_empty() && ti > 0 {
-                cmds.push(json!({"id": "timeline.setTrack", "params": {"track": track, "volumeDb": vol_db}}));
+            let tname = a_names.get(ti).copied().unwrap_or("Audio");
+            if ti > 0 && !clips.is_empty() {
+                cmds.push(json!({"id": "timeline.setTrack", "params": {"track": track, "name": tname, "volumeDb": vol_db}}));
+            } else {
+                cmds.push(json!({"id": "timeline.setTrack", "params": {"track": track, "name": tname}}));
             }
             for c in clips {
                 if let Some(&item) = item_ids.get(c.media) {
@@ -5671,20 +5878,20 @@ mod filmcraft {
         Some(p)
     }
 
-    fn build_project(cli: &Path, seq: &edit::Seq, paths: &[PathBuf], srt: Option<&Path>, proj: &Path) -> Result<usize, (u16, String)> {
+    fn build_project(cli: &Path, seq: &edit::Seq, paths: &[PathBuf], extras: &[PathBuf], srt: Option<&Path>, proj: &Path) -> Result<(usize, usize), (u16, String)> {
         if proj.is_file() {
             let _ = fs::copy(proj, proj.with_extension("prev.fcproj"));
             let _ = fs::remove_file(proj);
         }
         let path_strs: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
-        let step1 = [
+        let mut step1_cmds = vec![
             json!({"id": "file.newSequence", "params": {"name": seq.name, "width": 1920, "height": 1080, "fps": 30, "sampleRate": 48000, "video": 3, "audio": 4}}),
             json!({"id": "file.import", "params": {"paths": path_strs}}),
-        ]
-        .iter()
-        .map(|v| v.to_string())
-        .collect::<Vec<_>>()
-        .join("\n");
+        ];
+        if !extras.is_empty() {
+            step1_cmds.push(json!({"id": "file.newBin", "params": {"name": "Extra B-Roll & Images"}}));
+        }
+        let step1 = step1_cmds.iter().map(|v| v.to_string()).collect::<Vec<_>>().join("\n");
         let args1 = vec!["--compact".into(), "--save-as".into(), proj.display().to_string(), "run".into(), "-".into()];
         let res1 = run_cli(cli, &args1, None, Some(&step1))?;
         let item_ids: Vec<i64> = res1
@@ -5692,13 +5899,23 @@ mod filmcraft {
             .and_then(|v| v["result"]["items"].as_array())
             .map(|a| a.iter().filter_map(|x| x.as_i64()).collect())
             .unwrap_or_default();
+        let extra_bin = res1.get(2).and_then(|v| v["result"]["bin"].as_i64());
         let mut cmds = clip_cmds(seq, &item_ids, srt);
         let placed = cmds.len();
+        let extra_count = extras.len();
+        if !extras.is_empty() {
+            let extra_strs: Vec<String> = extras.iter().map(|p| p.display().to_string()).collect();
+            let mut imp = json!({"paths": extra_strs});
+            if let Some(bid) = extra_bin {
+                imp["bin"] = json!(bid);
+            }
+            cmds.push(json!({"id": "file.import", "params": imp}));
+        }
         cmds.push(json!({"id": "file.save", "params": {"path": proj.display().to_string()}}));
         let step2 = cmds.iter().map(|v| v.to_string()).collect::<Vec<_>>().join("\n");
         let args2 = vec!["--project".into(), proj.display().to_string(), "--save".into(), "--compact".into(), "run".into(), "-".into()];
         let _ = run_cli(cli, &args2, None, Some(&step2))?;
-        Ok(placed)
+        Ok((placed, extra_count))
     }
 
     pub fn status() -> Value {
@@ -5717,11 +5934,12 @@ mod filmcraft {
         let (gui, cli) = find_bins().ok_or((404, "FilmCraft is not installed. Put FilmCraft in LocalAppData\\Programs\\FilmCraft.".into()))?;
         let (_, d) = edit::video_dir(root, v)?;
         let (seq, paths) = edit::sequence_paths(root, &d, v)?;
+        let extras = edit::extra_broll(&d, &paths);
         let out_dir = d.join(video::SUBS[7]);
         fs::create_dir_all(&out_dir).map_err(|e| (500, format!("Could not open 08 Premiere: {}", video::why(&e))))?;
         let srt = write_srt(&out_dir, v);
         let proj = out_dir.join("project.fcproj");
-        let placed = build_project(&cli, &seq, &paths, srt.as_deref(), &proj)?;
+        let (placed, extra_imported) = build_project(&cli, &seq, &paths, &extras, srt.as_deref(), &proj)?;
         let proj_str = proj.display().to_string();
         if let Some((port, token, _)) = live_bridge() {
             let script = json!({"id": "file.open", "params": {"path": proj_str}}).to_string();
@@ -5731,7 +5949,7 @@ mod filmcraft {
                     st.project = proj.clone();
                 }
             }
-            return Ok(json!({"ok": true, "running": true, "port": port, "project": proj_str, "placed": placed, "reused": true}));
+            return Ok(json!({"ok": true, "running": true, "port": port, "project": proj_str, "placed": placed, "extra_imported": extra_imported, "reused": true}));
         }
         let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| (500, format!("Could not allocate bridge port: {}", video::why(&e))))?;
         let port = listener.local_addr().map_err(|e| (500, video::why(&e)))?.port();
@@ -5749,7 +5967,7 @@ mod filmcraft {
         if let Ok(mut guard) = BRIDGE.lock() {
             *guard = Some(BridgeState { child, port, token, project: proj.clone() });
         }
-        Ok(json!({"ok": true, "running": true, "port": port, "project": proj_str, "placed": placed, "reused": false}))
+        Ok(json!({"ok": true, "running": true, "port": port, "project": proj_str, "placed": placed, "extra_imported": extra_imported, "reused": false}))
     }
 
     fn collect_items(node: &Value, map: &mut std::collections::HashMap<String, i64>) {
@@ -5827,12 +6045,22 @@ mod filmcraft {
                 let _ = bridge_jsonl(&cli, port, &token, &script)?;
             }
         }
+        let extras: Vec<String> = edit::extra_broll(&d, &paths)
+            .into_iter()
+            .filter(|p| !existing.contains_key(p.file_name().and_then(|n| n.to_str()).unwrap_or("")))
+            .map(|p| p.display().to_string())
+            .collect();
+        let extra_added = extras.len();
+        if !extras.is_empty() {
+            let imp = json!({"id": "file.import", "params": {"paths": extras}}).to_string();
+            let _ = bridge_jsonl(&cli, port, &token, &imp);
+        }
         let _ = srt;
         let hide_cmd = json!({"id": "captions.hideAll", "params": {}}).to_string();
         let _ = bridge_jsonl(&cli, port, &token, &hide_cmd);
         let save_cmd = json!({"id": "file.save", "params": {"path": proj.display().to_string()}}).to_string();
         let _ = bridge_jsonl(&cli, port, &token, &save_cmd)?;
-        Ok(json!({"ok": true, "replaced": replaced, "added": added, "project": proj.display().to_string()}))
+        Ok(json!({"ok": true, "replaced": replaced, "added": added, "extra_added": extra_added, "project": proj.display().to_string()}))
     }
 
     pub fn export(root: &Path, v: &Value) -> Result<Value, (u16, String)> {
@@ -5882,12 +6110,16 @@ mod filmcraft {
                 marks: vec![edit::Mark { name: "ACT 1".into(), comment: "Intro".into(), start: 30, end: None }],
             };
             let cmds = clip_cmds(&seq, &[10, 11], None);
-            assert_eq!(cmds.len(), 3);
-            assert_eq!(cmds[0]["id"], "timeline.place");
-            assert_eq!(cmds[0]["params"]["track"], "V1");
-            assert_eq!(cmds[1]["params"]["track"], "A1");
-            assert_eq!(cmds[2]["id"], "markers.add");
-            assert_eq!(cmds[2]["params"]["time"], 30 * TICKS_PER_FRAME);
+            let places: Vec<&Value> = cmds.iter().filter(|c| c["id"] == "timeline.place").collect();
+            let tracks: Vec<&Value> = cmds.iter().filter(|c| c["id"] == "timeline.setTrack").collect();
+            let marks: Vec<&Value> = cmds.iter().filter(|c| c["id"] == "markers.add").collect();
+            assert_eq!(tracks.len(), 4);
+            assert_eq!(tracks[0]["params"]["name"], "Footage");
+            assert_eq!(places.len(), 2);
+            assert_eq!(places[0]["params"]["track"], "V1");
+            assert_eq!(places[1]["params"]["track"], "A1");
+            assert_eq!(marks.len(), 1);
+            assert_eq!(marks[0]["params"]["time"], 30 * TICKS_PER_FRAME);
         }
     }
 }

@@ -3358,7 +3358,7 @@ function edState(id){const p=plans().find(x=>x.id===id);
 const edCanPlan=id=>{const p=work(id).pack,n=narrOf(id);return !!p?.done&&pkActs(n).every((a,i)=>p.acts?.[i]?.cues?.length&&p.acts[i].seconds>0)};
 function edClipFile(id,c){const clips=ED.scan[id]?.clips||[],imgs=ED.scan[id]?.images||[],saved=work(id).pack?.clips?.[c.n]?.file,slug=c.n.replace(".","-"),pre="clip-"+slug,stPre="still-shot-"+slug,stAlt="still-"+slug,shPre="shot-"+slug;
   if(saved&&clips.includes(saved))return {sub:"04 Video clips",file:saved};
-  const vid=clips.find(f=>{const l=f.toLowerCase();return (l.startsWith(pre+".")||l.startsWith(pre+" ("))&&/\.(mp4|mov|m4v)$/.test(l)});
+  const vid=clips.find(f=>{const l=f.toLowerCase();return (l.startsWith(pre+".")||l.startsWith(pre+" (")||l.startsWith(shPre+"."))&&/\.(mp4|mov|m4v)$/.test(l)});
   if(vid)return {sub:"04 Video clips",file:vid};
   const still=clips.find(f=>{const l=f.toLowerCase();return (l.startsWith(stPre+".")||l.startsWith(stPre+"-")||l.startsWith(stPre+" ")||l.startsWith(stAlt+".")||l.startsWith(stAlt+" "))&&/\.(mp4|mov|m4v)$/.test(l)});
   if(still)return {sub:"04 Video clips",file:still};
@@ -3439,11 +3439,11 @@ function edPlan(id){const p=plans().find(x=>x.id===id),n=narrOf(id),w=work(id),p
         why:"R5",quote:k>=0?quoteOf(k):s.text}))})});
   const gapImgs=ED.scan[id]?.images||[],gapClips=ED.scan[id]?.clips||[];
   shots.forEach((s,i)=>{if(clips.some(c=>c.t>=s.start-0.1&&c.t<s.end))return;
-    const pre=`shot-s${i+1}.`,fImg=gapImgs.find(f=>f.toLowerCase().startsWith(pre)),fClip=fImg?"":gapClips.find(f=>f.toLowerCase().startsWith(pre));
-    const file=fImg||fClip;if(!file)return;
-    const sub=fImg?"03 Images":"04 Video clips",isImg=/\.(jpe?g|png|webp)$/i.test(file),len=Math.max(2,s.end-s.start);
+    const pre=`shot-s${i+1}.`,fClip=gapClips.find(f=>f.toLowerCase().startsWith(pre)),fImg=fClip?"":gapImgs.find(f=>f.toLowerCase().startsWith(pre));
+    const file=fClip||fImg;if(!file)return;
+    const sub=fClip?"04 Video clips":"03 Images",isImg=/\.(jpe?g|png|webp)$/i.test(file),len=Math.max(2,s.end-s.start);
     clips.push(add({t:s.start,end:Math.min(s.end,total),secs:len,sub,lane:"clip",track:"V1",cat:"CLIP",n:`s${i+1}`,file,found:true,mark:false,label:`S${i+1}`,
-      what:`Image S${i+1} (${file}) on "${edSnip(s.text,9)}", ${Math.round(len*10)/10} s.`,why:"R5",quote:s.text}))});
+      what:`${isImg?"Image":"Clip"} S${i+1} (${file}) on "${edSnip(s.text,9)}", ${Math.round(len*10)/10} s.`,why:"R5",quote:s.text}))});
   const hookClip=clips.find(c=>c.t<60&&c.found);
   add({t:0,end:Math.min(60,total),lane:"mark",track:"V1",cat:"HOOK",mark:true,label:"hook",what:`Hook: a new picture every 2.5 to 4 s, first change by 0:03.${hookClip?` Clip ${hookClip.n} is placed here.`:""}`,why:"R3"});
 
@@ -3563,10 +3563,12 @@ async function fcAction(mode,id,st){const w=work(id);if(ED.send||FC_ST.busy)retu
       FC_ST.checked=true;FC_ST.installed=true;FC_ST.running=true;
       if(mode==="open"){
         w.edit={...(w.edit||{}),sent:{at:Date.now(),file:"project.fcproj",files:["project.fcproj","subtitles-youtube.srt"]}};await flushWork();
-        say(`Opened in FilmCraft (${j.placed} timeline items, live bridge on port ${j.port}). Edits you make in Terra Studio can now be synced live.`);
+        const ex=j.extra_imported?`, ${j.extra_imported} extra B-Roll file${j.extra_imported===1?"":"s"} in Bin`:"";
+        say(`Opened in FilmCraft (${j.placed} timeline items${ex}, live bridge on port ${j.port}).`);
         advance(id,"edit");
       }else{
-        say(`Synced to live FilmCraft: ${j.replaced} media replaced, ${j.added} new clip${j.added===1?"":"s"} placed.`);
+        const ex=j.extra_added?`, ${j.extra_added} new B-Roll file${j.extra_added===1?"":"s"} imported`:"";
+        say(`Synced to live FilmCraft: ${j.replaced} media replaced, ${j.added} new clip${j.added===1?"":"s"} placed${ex}.`);
       }
     }else{
       const name=w.folder||await ensureFolder(id);if(!name)return say(VF[id]?.error||"The video folder could not be made.",true);
@@ -3668,11 +3670,11 @@ function edCoverageHTML(P){const placed=new Map();
     const prompt=P.pics?.[i]||s.text,shotKey=c?c.n:`s${i+1}`,busyShot=ED.genShot===shotKey;
     return `<div class="cov-row${ED.playT>=s.start&&ED.playT<s.end?" on":""}">
       <div class="cov-main"><b><span class="vd-mono">${edClock(s.start)}–${edClock(s.end)}</span><span class="cov-tag ${ok?"ok":"gap"}">${esc(kind)}</span><span>Shot ${i+1}${ok?` · ${esc(c.file)}`:""}</span></b><span title="${esc(prompt)}">${esc(prompt)}</span></div>
-      <div class="chips"><button type="button" class="btn ghost sm" data-ed-seek="${s.start.toFixed(2)}">Preview</button>${ok?"":`<button type="button" class="btn ghost sm" data-ed-copy="${esc(prompt)}">Copy prompt</button><button type="button" class="btn sm" data-ed-gen="${esc(shotKey)}" data-ed-prompt="${esc(prompt)}"${ED.auto||ED.genShot?" disabled":""}>${busyShot?"Generating…":"Generate"}</button>`}</div>
+      <div class="chips"><button type="button" class="btn ghost sm" data-ed-seek="${s.start.toFixed(2)}">Preview</button><button type="button" class="btn ghost sm" data-ed-attach="${esc(shotKey)}"${ED.auto||ED.genShot?" disabled":""}>${ok?"Replace file":"Attach file"}</button>${ok?"":`<button type="button" class="btn ghost sm" data-ed-copy="${esc(prompt)}">Copy prompt</button><button type="button" class="btn sm" data-ed-gen="${esc(shotKey)}" data-ed-prompt="${esc(prompt)}"${ED.auto||ED.genShot?" disabled":""}>${busyShot?"Generating…":"Generate"}</button>`}</div>
     </div>`}).filter(Boolean);
   const covSt=ED.covMsgId===P.id&&ED.covMsg?`<div class="status${ED.covErr?" err":""}" id="s-ed-cov" role="status">${esc(ED.covMsg)}</div>`:"";
   const hookLeft=P.shots.filter((s,i)=>s.start<60&&!placed.get(i)?.found).length;
-  return `<div class="vd-tbar"><h3 id="ed-cov-h">V1 Shot Coverage (${covered} / ${P.shots.length} covered)</h3>
+  return `<input type="file" id="ed-attach-in" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,.mp4,.mov,.m4v,.jpg,.jpeg,.png,.webp" hidden><div class="vd-tbar"><h3 id="ed-cov-h">V1 Shot Coverage (${covered} / ${P.shots.length} covered)</h3>
     <div class="chips"><button type="button" class="btn ghost sm" id="ed-fill-hook"${!hookLeft||ED.auto||ED.genShot?" disabled":""}>${ED.genShot==="hook"?"Filling Hook (60s)…":hookLeft?`Fill Hook Gaps (${hookLeft})`:"Hook (60s) Full"}</button>
     <div class="seg" role="group" aria-label="Shot coverage filter">
       <button type="button" data-ed-cov="all" aria-pressed="${f==="all"}">All (${P.shots.length})</button>
@@ -3713,9 +3715,11 @@ function edDetail(){const id=ED.id,p=plans().find(x=>x.id===id),w=work(id),s=edS
   const P=edPlan(id),S=ED.scan[id],lost=S&&!S.error?P.A.filter(a=>!S.narration.includes(a.file)):[],sendOk=R.ok&&!lost.length;
   if(!FC_ST.checked)fcRefresh().then(()=>edRender());
   $("#ed-sub").textContent=edFacts(P).join(" · ");
-  const banner=!R.ok?`<div class="vd-warn" role="note"><p><b>${R.stale?"Voice or script changed since the edit pack.":"The edit pack does not match the script."}</b> Times may be wrong. Make the edit pack again.</p><div class="chips"><button type="button" class="btn ghost" data-ed-make="pack">Make edit pack</button></div></div>`
+  const dups=S?.dup_clips||[],dupCount=dups.reduce((a,g)=>a+Math.max(0,g.length-1),0);
+  const dupBanner=dupCount?`<div class="vd-warn" role="note"><p><b>${dupCount} duplicate video clip${dupCount===1?"":"s"} in 04 Video clips</b> (${esc(dups.slice(0,3).map(g=>g.join(" = ")).join("; "))}${dups.length>3?"…":""}). Likely saved twice by Google Flow.</p><div class="chips"><button type="button" class="btn ghost" id="ed-dedup">Move duplicates out</button></div></div>`:"";
+  const banner=(!R.ok?`<div class="vd-warn" role="note"><p><b>${R.stale?"Voice or script changed since the edit pack.":"The edit pack does not match the script."}</b> Times may be wrong. Make the edit pack again.</p><div class="chips"><button type="button" class="btn ghost" data-ed-make="pack">Make edit pack</button></div></div>`
     :lost.length?`<div class="vd-warn" role="note"><p><b>${esc(lost[0].file)} is not in 02 Narration.</b> Open the video in Make video once so older files move into its folder, or make the edit pack again.</p></div>`
-    :S?.error?`<div class="vd-warn" role="note"><p><b>The video folder could not be read.</b> ${esc(S.error)}</p></div>`:"";
+    :S?.error?`<div class="vd-warn" role="note"><p><b>The video folder could not be read.</b> ${esc(S.error)}</p></div>`:"")+dupBanner;
   const sent=w.edit?.sent,done=w.edit?.done||{},steps=edSteps(P),rows=P.items.filter(x=>x.row!==false),idx=new Map(P.items.map((x,i)=>[x,i]));
   const busy=ED.send===id,track=x=>x.track==="marker"?"marker":x.track;
   const whatHtml=x=>x.lane==="ig"?esc(x.what).replace(esc(x.ok||x.miss),x.ok?`<span class="ed-ok">${esc(x.ok)}</span>`:`<span class="ed-miss">${esc(x.miss)}</span>`):esc(x.what);
@@ -3858,6 +3862,11 @@ $("#p-edit").addEventListener("click",async e=>{const t=e.target;let b;
   if(t.closest("#ed-pv-play")){edTogglePlay();return}
   if((b=t.closest("[data-ed-step]"))){if(ED.id&&edCanPlan(ED.id)){const P=edPlan(ED.id),d=+b.dataset.edStep;const cur=P.shots.findIndex(s=>ED.playT>=s.start&&ED.playT<s.end);const nx=Math.max(0,Math.min(P.shots.length-1,(cur<0?0:cur)+d));if(P.shots[nx])edSeek(P.shots[nx].start)}return}
   if((b=t.closest("[data-ed-seek]"))){edSeek(+b.dataset.edSeek);$("#ed-pv-deck")?.scrollIntoView({block:"nearest",behavior:"smooth"});return}
+  if(t.closest("#ed-dedup")){const id=ED.id,w=work(id);if(!w.folder)return;
+    const r=await pkPost("/api/edit/dedup-clips",{folder:w.folder});
+    ED.msg=r.error||`Moved ${r.moved?.length||0} duplicate clip(s) into 04 Video clips\\_duplicates.`;ED.err=!!r.error;ED.msgId=id;
+    await edScan(id,true);edRender();return}
+  if((b=t.closest("[data-ed-attach]"))){ED.attachShot=b.dataset.edAttach;const inp=$("#ed-attach-in");if(inp){inp.value="";inp.click()}return}
   if(t.closest("#ed-fill-hook")){const id=ED.id,w=work(id),P=edPlan(id);if(!w.folder||ED.auto||ED.genShot)return;
     const placed=new Map();P.clips.forEach(c=>{const idx=P.shots.findIndex(s=>c.t>=s.start-0.1&&c.t<s.end);if(idx>=0)placed.set(idx,c)});
     const todo=P.shots.map((s,i)=>({s,i,c:placed.get(i)})).filter(x=>x.s.start<60&&!x.c?.found);
@@ -3926,7 +3935,17 @@ $("#p-edit").addEventListener("click",async e=>{const t=e.target;let b;
   if((b=t.closest("[data-ed-folder]"))){const id=ED.id,name=await ensureFolder(id),st=$("#s-ed"),sub=b.dataset.edFolder;if(!name){st.className="status err";st.textContent=VF[id]?.error||"The video folder could not be made.";return}
     const r=await pkPost("/api/video/open",{name,...(sub?{sub}:{})});st.className=r.error?"status err":"status";st.textContent=r.error||`Opened ${sub||"the video folder"} in Explorer.`}});
 $("#p-edit").addEventListener("toggle",e=>{if(e.target.classList?.contains("ed-rules"))ED.rules=e.target.open},true);
-$("#p-edit").addEventListener("change",e=>{const c=e.target.closest("[data-ed-tick]");if(!c)return;const w=work(ED.id);w.edit={...(w.edit||{}),done:{...(w.edit?.done||{}),[c.dataset.edTick]:c.checked}};saveWork()});
+$("#p-edit").addEventListener("change",async e=>{
+  if(e.target.id==="ed-attach-in"){const f=e.target.files?.[0],id=ED.id,w=work(id),shot=ED.attachShot;if(!f||!w.folder||!shot)return;
+    const ext=(f.name.split(".").pop()||"").toLowerCase();
+    ED.covMsg=`Attaching ${f.name} to Shot ${shot}…`;ED.covErr=false;ED.covMsgId=id;edRender();
+    try{const res=await fetch(`/api/edit/attach-shot?folder=${encodeURIComponent(w.folder)}&shot=${encodeURIComponent(shot)}&ext=${encodeURIComponent(ext)}`,{method:"POST",headers:{"X-Terra":"1"},body:f});
+      const j=await res.json().catch(()=>({error:"Upload failed."}));
+      if(!res.ok||j.error){ED.covMsg=j.error||"Could not attach file.";ED.covErr=true}
+      else{await edScan(id,true);ED.covMsg=`Attached ${j.sub}\\${j.file} to Shot ${shot}.`;ED.covErr=false}
+    }catch(err){ED.covMsg=String(err);ED.covErr=true}
+    ED.msg=ED.covMsg;ED.err=ED.covErr;ED.msgId=id;edRender();return}
+  const c=e.target.closest("[data-ed-tick]");if(!c)return;const w=work(ED.id);w.edit={...(w.edit||{}),done:{...(w.edit?.done||{}),[c.dataset.edTick]:c.checked}};saveWork()});
 document.addEventListener("keydown",e=>{if(e.code!=="Space"||e.ctrlKey||e.metaKey||e.altKey)return;
   if($("#p-edit").hidden||ED.view!=="detail"||(ED.tab||"tl")!=="tl")return;
   if(/^(INPUT|TEXTAREA|SELECT|BUTTON|A)$/.test(document.activeElement?.tagName||""))return;
