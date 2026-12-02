@@ -3119,12 +3119,42 @@ mod kie {
     }
 
     /// The first result URL of a finished task record.
+    #[cfg(test)]
     pub fn result_url(data: &Value) -> Option<String> {
+        result_url_kind(data, false)
+    }
+
+    fn is_video_url(s: &str) -> bool {
+        let p = s.split('?').next().unwrap_or("").to_ascii_lowercase();
+        [".mp4", ".mov", ".webm", ".m4v"].iter().any(|e| p.ends_with(e))
+    }
+
+    pub fn result_url_kind(data: &Value, prefer_video: bool) -> Option<String> {
         // resultJson is JSON inside a string; an object is accepted too in case KIE changes it.
         let parsed = match &data["resultJson"] {
             Value::String(s) => serde_json::from_str::<Value>(s).unwrap_or(Value::Null),
             other => other.clone(),
         };
+        if prefer_video {
+            for k in ["videoUrls", "resultUrls", "originUrls"] {
+                if let Some(arr) = parsed[k].as_array() {
+                    if let Some(u) = arr.iter().filter_map(|x| x.as_str()).find(|u| u.starts_with("http") && is_video_url(u)) {
+                        return Some(u.to_string());
+                    }
+                }
+            }
+            let mut found = None;
+            find_url_matching(&parsed, is_video_url, &mut found);
+            if found.is_none() {
+                find_url_matching(&data["response"], is_video_url, &mut found);
+            }
+            if found.is_none() {
+                find_url_matching(data, is_video_url, &mut found);
+            }
+            if found.is_some() {
+                return found;
+            }
+        }
         for k in ["resultUrls", "originUrls", "videoUrls", "imageUrls"] {
             if let Some(u) = parsed[k][0].as_str().filter(|u| u.starts_with("http")) {
                 return Some(u.to_string());
@@ -3140,20 +3170,24 @@ mod kie {
     }
 
     fn find_url(v: &Value, out: &mut Option<String>) {
+        find_url_matching(v, |s| [".mp4", ".mov", ".webm", ".jpg", ".jpeg", ".png", ".webp"].iter().any(|e| s.split('?').next().unwrap_or("").to_lowercase().ends_with(e)), out);
+    }
+
+    fn find_url_matching(v: &Value, pred: fn(&str) -> bool, out: &mut Option<String>) {
         if out.is_some() {
             return;
         }
         match v {
-            Value::String(s) if s.starts_with("https://") && [".mp4", ".mov", ".webm", ".jpg", ".jpeg", ".png", ".webp"].iter().any(|e| s.split('?').next().unwrap_or("").to_lowercase().ends_with(e)) => {
+            Value::String(s) if s.starts_with("https://") && pred(s) => {
                 *out = Some(s.clone())
             }
             Value::String(s) if s.trim_start().starts_with('{') || s.trim_start().starts_with('[') => {
                 if let Ok(inner) = serde_json::from_str::<Value>(s) {
-                    find_url(&inner, out)
+                    find_url_matching(&inner, pred, out)
                 }
             }
-            Value::Array(a) => a.iter().for_each(|x| find_url(x, out)),
-            Value::Object(o) => o.values().for_each(|x| find_url(x, out)),
+            Value::Array(a) => a.iter().for_each(|x| find_url_matching(x, pred, out)),
+            Value::Object(o) => o.values().for_each(|x| find_url_matching(x, pred, out)),
             _ => {}
         }
     }
@@ -3215,7 +3249,7 @@ mod kie {
                     let d = &v["data"];
                     match d["state"].as_str().unwrap_or("") {
                         "success" => {
-                            if let Some(u) = result_url(d) {
+                            if let Some(u) = result_url_kind(d, what == "clip") {
                                 return Ok((u, d["creditsConsumed"].clone()));
                             }
                             // The finished record can arrive a moment before its file link, so look a few more times.
@@ -3303,8 +3337,11 @@ mod kie {
             "resolution": "1080p", "generation_type": "TEXT_2_VIDEO"});
         let (url, credits) = run_task(key, "veo-3-1", input, 600, "clip")?;
         let bytes = download(&url, 300 * 1024 * 1024)?;
-        if bytes.get(4..8) != Some(b"ftyp") {
-            return Err("KIE.ai sent a file that is not an MP4 video. Try again.".into());
+        let is_mp4 = bytes.get(4..8).is_some_and(|b| matches!(b, b"ftyp" | b"moov" | b"mdat" | b"wide" | b"free"));
+        let is_webm = bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]);
+        if !is_mp4 && !is_webm {
+            let head: String = bytes.iter().take(4).map(|b| format!("{b:02X}")).collect();
+            return Err(format!("KIE.ai sent a file that is not an MP4 video (header {head}, {} bytes). Try again.", bytes.len()));
         }
         Ok((bytes, credits))
     }
