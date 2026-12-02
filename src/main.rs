@@ -1454,6 +1454,25 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                 Err((code, e)) => respond_json(req, code, json!({"error": e})),
             }
         }
+        (Method::Get, "/api/edit/filmcraft/status") => respond_json(req, 200, filmcraft::status()),
+        (Method::Post, "/api/edit/filmcraft/open")
+        | (Method::Post, "/api/edit/filmcraft/sync")
+        | (Method::Post, "/api/edit/filmcraft/export") => {
+            let v = match read_json(&mut req, 8 * 1024 * 1024) {
+                Ok(v) => v,
+                Err(e) => return respond_json(req, 400, json!({"error": e})),
+            };
+            let root = pack::root(dir);
+            let out = match path.as_str() {
+                "/api/edit/filmcraft/open" => filmcraft::open(&root, &v),
+                "/api/edit/filmcraft/sync" => filmcraft::sync(&root, &v),
+                _ => filmcraft::export(&root, &v),
+            };
+            match out {
+                Ok(out) => respond_json(req, 200, out),
+                Err((code, e)) => respond_json(req, code, json!({"error": e})),
+            }
+        }
         (Method::Post, "/api/edit/library") => {
             let lib = edit::library(&pack::root(dir));
             if let Err(e) = fs::create_dir_all(&lib) {
@@ -4802,7 +4821,7 @@ mod edit {
         root.join(LIB)
     }
 
-    fn video_dir(root: &Path, v: &Value) -> Result<(String, PathBuf), Fail> {
+    pub fn video_dir(root: &Path, v: &Value) -> Result<(String, PathBuf), Fail> {
         let name = v["folder"].as_str().unwrap_or("");
         if !video::valid_name(name) {
             return Err((400, "The video folder name is not valid.".into()));
@@ -4909,6 +4928,10 @@ mod edit {
 
     /// Builds the sequence from the page's timeline, refusing any file outside the allowed folders.
     pub fn sequence(root: &Path, d: &Path, v: &Value) -> Result<Seq, Fail> {
+        sequence_paths(root, d, v).map(|(s, _)| s)
+    }
+
+    pub fn sequence_paths(root: &Path, d: &Path, v: &Value) -> Result<(Seq, Vec<PathBuf>), Fail> {
         let mut media: Vec<Media> = Vec::new();
         let mut seen: Vec<PathBuf> = Vec::new();
         let mut count = 0;
@@ -4992,7 +5015,7 @@ mod edit {
         }
         marks.sort_by_key(|m| m.start);
         let last = video.iter().chain(audio.iter()).flatten().map(|c| c.end).chain(marks.iter().map(|m| m.end.unwrap_or(m.start))).max().unwrap_or(0);
-        Ok(Seq { name: text(v, "title", 200), frames: frames(num(v, "seconds")?).max(last), media, video, audio, marks })
+        Ok((Seq { name: text(v, "title", 200), frames: frames(num(v, "seconds")?).max(last), media, video, audio, marks }, seen))
     }
 
     /// Writes edit-guide.xml and the text files into 08 Premiere, each under a free name.
@@ -5340,6 +5363,427 @@ mod edit {
             });
             assert_eq!(sequence(&root, &vd, &v2).unwrap().video[0].len(), 1);
             let _ = fs::remove_dir_all(&root);
+        }
+    }
+}
+
+/// Native FilmCraft editor bridge: builds `.fcproj` timelines, launches `filmcraft.exe --control`,
+/// syncs media/caption updates two-way over `--bridge`, and exports final renders back into the video folder.
+mod filmcraft {
+    use super::*;
+    use sha2::{Digest as _, Sha256};
+    #[cfg(windows)]
+    use std::os::windows::process::CommandExt;
+    use std::io::Write as _;
+    use std::process::{Child, Command, Stdio};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    #[cfg(windows)]
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const TICKS_PER_FRAME: i64 = 254_016_000_000 / edit::FPS;
+
+    struct BridgeState {
+        child: Child,
+        port: u16,
+        token: String,
+        project: PathBuf,
+    }
+
+    static BRIDGE: Mutex<Option<BridgeState>> = Mutex::new(None);
+    static TOKEN_SEQ: AtomicU64 = AtomicU64::new(1);
+
+    pub fn find_bins() -> Option<(PathBuf, PathBuf)> {
+        let mut dirs: Vec<PathBuf> = Vec::new();
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(p) = exe.parent() {
+                dirs.push(p.to_path_buf());
+                dirs.push(p.join("filmcraft"));
+            }
+        }
+        if let Ok(la) = std::env::var("LOCALAPPDATA") {
+            let base = PathBuf::from(la).join("Programs").join("FilmCraft");
+            dirs.push(base.clone());
+            if let Ok(rd) = fs::read_dir(&base) {
+                for ent in rd.flatten() {
+                    let p = ent.path();
+                    if p.is_dir() {
+                        dirs.push(p);
+                    }
+                }
+            }
+        }
+        if let Ok(pf) = std::env::var("ProgramFiles") {
+            dirs.push(PathBuf::from(pf).join("FilmCraft"));
+        }
+        let gui_name = if cfg!(windows) { "filmcraft.exe" } else { "filmcraft" };
+        let cli_name = if cfg!(windows) { "filmcraft-cli.exe" } else { "filmcraft-cli" };
+        for d in dirs {
+            let g = d.join(gui_name);
+            let c = d.join(cli_name);
+            if g.is_file() && c.is_file() {
+                return Some((g, c));
+            }
+        }
+        if let Ok(path_env) = std::env::var("PATH") {
+            for d in std::env::split_paths(&path_env) {
+                let g = d.join(gui_name);
+                let c = d.join(cli_name);
+                if g.is_file() && c.is_file() {
+                    return Some((g, c));
+                }
+            }
+        }
+        None
+    }
+
+    fn live_bridge() -> Option<(u16, String, PathBuf)> {
+        let mut guard = BRIDGE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(st) = guard.as_mut() {
+            match st.child.try_wait() {
+                Ok(None) => return Some((st.port, st.token.clone(), st.project.clone())),
+                _ => {
+                    *guard = None;
+                }
+            }
+        }
+        None
+    }
+
+    fn gen_token() -> String {
+        let mut h = Sha256::new();
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        let seq = TOKEN_SEQ.fetch_add(1, Ordering::Relaxed);
+        h.update(format!("{nanos}:{}:{seq}", std::process::id()).as_bytes());
+        format!("{:x}", h.finalize())
+    }
+
+    fn run_cli(cli: &Path, args: &[String], token: Option<&str>, stdin_jsonl: Option<&str>) -> Result<Vec<Value>, (u16, String)> {
+        let mut cmd = Command::new(cli);
+        cmd.args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
+        if stdin_jsonl.is_some() {
+            cmd.stdin(Stdio::piped());
+        } else {
+            cmd.stdin(Stdio::null());
+        }
+        if let Some(tok) = token {
+            cmd.env("FILMCRAFT_CONTROL_TOKEN", tok);
+        }
+        #[cfg(windows)]
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        let mut child = cmd.spawn().map_err(|e| (500, format!("Could not run filmcraft-cli: {}", video::why(&e))))?;
+        if let Some(input) = stdin_jsonl {
+            if let Some(mut sin) = child.stdin.take() {
+                let _ = sin.write_all(input.as_bytes());
+            }
+        }
+        let out = child.wait_with_output().map_err(|e| (500, format!("FilmCraft CLI failed: {}", video::why(&e))))?;
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        if !out.status.success() {
+            let msg = stderr.trim();
+            let fallback = stdout.trim();
+            return Err((502, format!("FilmCraft error: {}", if !msg.is_empty() { msg } else { fallback })));
+        }
+        let mut lines = Vec::new();
+        for l in stdout.lines().map(str::trim).filter(|l| !l.is_empty()) {
+            if let Ok(v) = serde_json::from_str::<Value>(l) {
+                lines.push(v);
+            }
+        }
+        Ok(lines)
+    }
+
+    fn bridge_jsonl(cli: &Path, port: u16, token: &str, script: &str) -> Result<Vec<Value>, (u16, String)> {
+        let args = vec!["--bridge".into(), format!("127.0.0.1:{port}"), "--compact".into(), "run".into(), "-".into()];
+        let mut last_err = (502, "Could not connect to FilmCraft bridge.".to_string());
+        for _ in 0..8 {
+            match run_cli(cli, &args, Some(token), Some(script)) {
+                Ok(v) => return Ok(v),
+                Err(e) => {
+                    last_err = e;
+                    std::thread::sleep(Duration::from_millis(250));
+                }
+            }
+        }
+        Err(last_err)
+    }
+
+    fn clip_cmds(seq: &edit::Seq, item_ids: &[i64], srt_path: Option<&Path>) -> Vec<Value> {
+        let mut cmds = Vec::new();
+        let secs = |f: i64| (f as f64 / edit::FPS as f64 * 1000.0).round() / 1000.0;
+        for (ti, clips) in seq.video.iter().enumerate() {
+            let track = format!("V{}", ti + 1);
+            for c in clips {
+                if let Some(&item) = item_ids.get(c.media) {
+                    cmds.push(json!({
+                        "id": "timeline.place",
+                        "params": {
+                            "item": item, "track": track, "seconds": secs(c.start), "insert": false,
+                            "sourceIn": {"seconds": secs(c.inp)},
+                            "duration": {"seconds": secs((c.end - c.start).max(1))},
+                            "video": true, "audio": false
+                        }
+                    }));
+                }
+            }
+        }
+        for (ti, clips) in seq.audio.iter().enumerate() {
+            let track = format!("A{}", ti + 1);
+            for c in clips {
+                if let Some(&item) = item_ids.get(c.media) {
+                    cmds.push(json!({
+                        "id": "timeline.place",
+                        "params": {
+                            "item": item, "track": track, "seconds": secs(c.start), "insert": false,
+                            "sourceIn": {"seconds": secs(c.inp)},
+                            "duration": {"seconds": secs((c.end - c.start).max(1))},
+                            "video": false, "audio": true
+                        }
+                    }));
+                }
+            }
+        }
+        if let Some(srt) = srt_path.filter(|p| p.is_file()) {
+            cmds.push(json!({"id": "captions.import", "params": {"path": srt.display().to_string(), "name": "Subtitles"}}));
+        }
+        for m in &seq.marks {
+            cmds.push(json!({
+                "id": "markers.add",
+                "params": {"target": "program", "time": m.start * TICKS_PER_FRAME, "name": m.name, "comment": m.comment}
+            }));
+        }
+        cmds
+    }
+
+    fn write_srt(out_dir: &Path, v: &Value) -> Option<PathBuf> {
+        let s = v["files"]["subtitles-youtube.srt"].as_str()?;
+        if s.trim().is_empty() {
+            return None;
+        }
+        let p = out_dir.join("subtitles-youtube.srt");
+        let norm = s.replace("\r\n", "\n").replace('\n', "\r\n");
+        write_atomic(&p, norm.as_bytes()).ok()?;
+        Some(p)
+    }
+
+    fn build_project(cli: &Path, seq: &edit::Seq, paths: &[PathBuf], srt: Option<&Path>, proj: &Path) -> Result<usize, (u16, String)> {
+        if proj.is_file() {
+            let _ = fs::copy(proj, proj.with_extension("prev.fcproj"));
+            let _ = fs::remove_file(proj);
+        }
+        let path_strs: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
+        let step1 = [
+            json!({"id": "file.newSequence", "params": {"name": seq.name, "width": 1920, "height": 1080, "fps": 30, "sampleRate": 48000, "video": 3, "audio": 4}}),
+            json!({"id": "file.import", "params": {"paths": path_strs}}),
+        ]
+        .iter()
+        .map(|v| v.to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
+        let args1 = vec!["--compact".into(), "--save-as".into(), proj.display().to_string(), "run".into(), "-".into()];
+        let res1 = run_cli(cli, &args1, None, Some(&step1))?;
+        let item_ids: Vec<i64> = res1
+            .get(1)
+            .and_then(|v| v["result"]["items"].as_array())
+            .map(|a| a.iter().filter_map(|x| x.as_i64()).collect())
+            .unwrap_or_default();
+        let mut cmds = clip_cmds(seq, &item_ids, srt);
+        let placed = cmds.len();
+        cmds.push(json!({"id": "file.save", "params": {"path": proj.display().to_string()}}));
+        let step2 = cmds.iter().map(|v| v.to_string()).collect::<Vec<_>>().join("\n");
+        let args2 = vec!["--project".into(), proj.display().to_string(), "--save".into(), "--compact".into(), "run".into(), "-".into()];
+        let _ = run_cli(cli, &args2, None, Some(&step2))?;
+        Ok(placed)
+    }
+
+    pub fn status() -> Value {
+        let bins = find_bins();
+        let bridge = live_bridge();
+        json!({
+            "installed": bins.is_some(),
+            "dir": bins.as_ref().and_then(|(g, _)| g.parent()).map(|p| p.display().to_string()),
+            "running": bridge.is_some(),
+            "port": bridge.as_ref().map(|(p, _, _)| *p),
+            "project": bridge.as_ref().map(|(_, _, pr)| pr.display().to_string()),
+        })
+    }
+
+    pub fn open(root: &Path, v: &Value) -> Result<Value, (u16, String)> {
+        let (gui, cli) = find_bins().ok_or((404, "FilmCraft is not installed. Put FilmCraft in LocalAppData\\Programs\\FilmCraft.".into()))?;
+        let (_, d) = edit::video_dir(root, v)?;
+        let (seq, paths) = edit::sequence_paths(root, &d, v)?;
+        let out_dir = d.join(video::SUBS[7]);
+        fs::create_dir_all(&out_dir).map_err(|e| (500, format!("Could not open 08 Premiere: {}", video::why(&e))))?;
+        let srt = write_srt(&out_dir, v);
+        let proj = out_dir.join("project.fcproj");
+        let placed = build_project(&cli, &seq, &paths, srt.as_deref(), &proj)?;
+        let proj_str = proj.display().to_string();
+        if let Some((port, token, _)) = live_bridge() {
+            let script = json!({"id": "file.open", "params": {"path": proj_str}}).to_string();
+            let _ = bridge_jsonl(&cli, port, &token, &script)?;
+            if let Ok(mut guard) = BRIDGE.lock() {
+                if let Some(st) = guard.as_mut() {
+                    st.project = proj.clone();
+                }
+            }
+            return Ok(json!({"ok": true, "running": true, "port": port, "project": proj_str, "placed": placed, "reused": true}));
+        }
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| (500, format!("Could not allocate bridge port: {}", video::why(&e))))?;
+        let port = listener.local_addr().map_err(|e| (500, video::why(&e)))?.port();
+        drop(listener);
+        let token = gen_token();
+        let child = Command::new(&gui)
+            .arg("--control").arg(port.to_string())
+            .arg("--no-recover")
+            .arg(&proj)
+            .env("FILMCRAFT_CONTROL_PORT", port.to_string())
+            .env("FILMCRAFT_CONTROL_TOKEN", &token)
+            .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| (500, format!("Could not launch FilmCraft: {}", video::why(&e))))?;
+        if let Ok(mut guard) = BRIDGE.lock() {
+            *guard = Some(BridgeState { child, port, token, project: proj.clone() });
+        }
+        Ok(json!({"ok": true, "running": true, "port": port, "project": proj_str, "placed": placed, "reused": false}))
+    }
+
+    fn collect_items(node: &Value, map: &mut std::collections::HashMap<String, i64>) {
+        if let (Some(name), Some(id)) = (node["name"].as_str(), node["item"].as_i64()) {
+            map.insert(name.to_string(), id);
+        }
+        if let Some(arr) = node["children"].as_array() {
+            for ch in arr {
+                collect_items(ch, map);
+            }
+        }
+    }
+
+    pub fn sync(root: &Path, v: &Value) -> Result<Value, (u16, String)> {
+        let (_, cli) = find_bins().ok_or((404, "FilmCraft is not installed.".into()))?;
+        let (port, token, proj) = live_bridge().ok_or((409, "FilmCraft live bridge is not running. Click Open in FilmCraft first.".into()))?;
+        let (_, d) = edit::video_dir(root, v)?;
+        let (seq, paths) = edit::sequence_paths(root, &d, v)?;
+        let out_dir = d.join(video::SUBS[7]);
+        let srt = write_srt(&out_dir, v);
+
+        // Inspect live project bins so we hot-replace existing items and only place newly added media.
+        let insp_args = vec!["--bridge".into(), format!("127.0.0.1:{port}"), "--compact".into(), "inspect".into(), "project".into()];
+        let insp = run_cli(&cli, &insp_args, Some(&token), None)?;
+        let mut existing = std::collections::HashMap::new();
+        if let Some(tree) = insp.first() {
+            collect_items(&tree["root"], &mut existing);
+        }
+        let mut replace_paths = Vec::new();
+        let mut new_indices = Vec::new();
+        for (idx, p) in paths.iter().enumerate() {
+            let fname = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if existing.contains_key(fname) {
+                replace_paths.push(p.display().to_string());
+            } else {
+                new_indices.push(idx);
+            }
+        }
+        let mut replaced = 0usize;
+        if !replace_paths.is_empty() {
+            replaced = replace_paths.len();
+            let cmd = json!({"id": "file.import", "params": {"paths": replace_paths, "replace": true}}).to_string();
+            let _ = bridge_jsonl(&cli, port, &token, &cmd)?;
+        }
+        let mut added = 0usize;
+        if !new_indices.is_empty() {
+            let new_paths: Vec<String> = new_indices.iter().map(|&i| paths[i].display().to_string()).collect();
+            let imp_cmd = json!({"id": "file.import", "params": {"paths": new_paths}}).to_string();
+            let imp_res = bridge_jsonl(&cli, port, &token, &imp_cmd)?;
+            let ids: Vec<i64> = imp_res.first().and_then(|v| v["result"]["items"].as_array()).map(|a| a.iter().filter_map(|x| x.as_i64()).collect()).unwrap_or_default();
+            let mut item_by_idx = vec![0i64; paths.len()];
+            for (pos, &orig_idx) in new_indices.iter().enumerate() {
+                if let Some(&id) = ids.get(pos) {
+                    item_by_idx[orig_idx] = id;
+                }
+            }
+            let new_set: std::collections::HashSet<usize> = new_indices.into_iter().collect();
+            let mut place_cmds = Vec::new();
+            let secs = |f: i64| (f as f64 / edit::FPS as f64 * 1000.0).round() / 1000.0;
+            for (ti, clips) in seq.video.iter().enumerate() {
+                let track = format!("V{}", ti + 1);
+                for c in clips.iter().filter(|c| new_set.contains(&c.media)) {
+                    place_cmds.push(json!({"id": "timeline.place", "params": {"item": item_by_idx[c.media], "track": track, "seconds": secs(c.start), "insert": false, "sourceIn": {"seconds": secs(c.inp)}, "duration": {"seconds": secs((c.end - c.start).max(1))}, "video": true, "audio": false}}));
+                }
+            }
+            for (ti, clips) in seq.audio.iter().enumerate() {
+                let track = format!("A{}", ti + 1);
+                for c in clips.iter().filter(|c| new_set.contains(&c.media)) {
+                    place_cmds.push(json!({"id": "timeline.place", "params": {"item": item_by_idx[c.media], "track": track, "seconds": secs(c.start), "insert": false, "sourceIn": {"seconds": secs(c.inp)}, "duration": {"seconds": secs((c.end - c.start).max(1))}, "video": false, "audio": true}}));
+                }
+            }
+            if !place_cmds.is_empty() {
+                added = place_cmds.len();
+                let script = place_cmds.iter().map(|v| v.to_string()).collect::<Vec<_>>().join("\n");
+                let _ = bridge_jsonl(&cli, port, &token, &script)?;
+            }
+        }
+        if let Some(srt_p) = srt.filter(|p| p.is_file()) {
+            let cap_cmd = json!({"id": "captions.import", "params": {"path": srt_p.display().to_string(), "name": "Subtitles"}}).to_string();
+            let _ = bridge_jsonl(&cli, port, &token, &cap_cmd);
+        }
+        let save_cmd = json!({"id": "file.save", "params": {"path": proj.display().to_string()}}).to_string();
+        let _ = bridge_jsonl(&cli, port, &token, &save_cmd)?;
+        Ok(json!({"ok": true, "replaced": replaced, "added": added, "project": proj.display().to_string()}))
+    }
+
+    pub fn export(root: &Path, v: &Value) -> Result<Value, (u16, String)> {
+        let (_, cli) = find_bins().ok_or((404, "FilmCraft is not installed.".into()))?;
+        let (_, d) = edit::video_dir(root, v)?;
+        let out_dir = d.join(video::SUBS[7]);
+        fs::create_dir_all(&out_dir).map_err(|e| (500, format!("Could not open 08 Premiere: {}", video::why(&e))))?;
+        let proj = out_dir.join("project.fcproj");
+        if !proj.is_file() {
+            return Err((404, "No project.fcproj found yet. Click Open in FilmCraft first.".into()));
+        }
+        let out_mp4 = video::free_path(&out_dir, "filmcraft-final.mp4", |p| p.exists());
+        let fname = out_mp4.file_name().and_then(|n| n.to_str()).unwrap_or("filmcraft-final.mp4").to_string();
+        if let Some((port, token, _)) = live_bridge() {
+            let cmd = json!({"id": "file.exportMedia", "params": {"path": out_mp4.display().to_string(), "format": "h264", "hardwareEncoding": "auto", "wait": true}}).to_string();
+            let _ = bridge_jsonl(&cli, port, &token, &cmd)?;
+        } else {
+            let args = vec![
+                "--project".into(), proj.display().to_string(),
+                "--compact".into(),
+                "export".into(), out_mp4.display().to_string(),
+                "--format".into(), "h264".into(),
+            ];
+            let _ = run_cli(&cli, &args, None, None)?;
+        }
+        Ok(json!({"ok": true, "file": fname, "path": out_mp4.display().to_string(), "dir": out_dir.display().to_string()}))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn token_is_64_hex_chars_and_cmds_map_tracks() {
+            let tok = gen_token();
+            assert_eq!(tok.len(), 64);
+            assert!(tok.chars().all(|c| c.is_ascii_hexdigit()));
+            let seq = edit::Seq {
+                name: "Test".into(),
+                frames: 300,
+                media: vec![
+                    edit::Media { name: "a.mp4".into(), url: "".into(), frames: 150, kind: edit::Kind::Video },
+                    edit::Media { name: "b.mp3".into(), url: "".into(), frames: 150, kind: edit::Kind::Audio { rate: 48000, channels: 2 } },
+                ],
+                video: vec![vec![edit::Clip { media: 0, start: 0, end: 90, inp: 0 }], vec![], vec![]],
+                audio: vec![vec![edit::Clip { media: 1, start: 0, end: 90, inp: 0 }]],
+                marks: vec![edit::Mark { name: "ACT 1".into(), comment: "Intro".into(), start: 30, end: None }],
+            };
+            let cmds = clip_cmds(&seq, &[10, 11], None);
+            assert_eq!(cmds.len(), 3);
+            assert_eq!(cmds[0]["id"], "timeline.place");
+            assert_eq!(cmds[0]["params"]["track"], "V1");
+            assert_eq!(cmds[1]["params"]["track"], "A1");
+            assert_eq!(cmds[2]["id"], "markers.add");
+            assert_eq!(cmds[2]["params"]["time"], 30 * TICKS_PER_FRAME);
         }
     }
 }

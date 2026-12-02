@@ -3506,6 +3506,39 @@ function edBody(P){const T={V1:[],V2:[],V3:[],A1:[],A2:[],A3:[],A4:[]},r3=x=>Mat
   const markers=P.items.filter(x=>x.mark).map(x=>({name:x.cat==="ACT"?`ACT ${x.label}`:x.label&&x.label!==x.cat.toLowerCase()?`${x.cat} · ${String(x.label).slice(0,40)}`:x.cat,comment:`${x.what} / ${x.track} / ${edWhy(x.why)}`,start:r3(x.t),...(x.end&&x.end-x.t>=1?{end:r3(x.end)}:{})}));
   return {folder:work(P.id).folder,title:P.title,seconds:r3(P.total),tracks:T,markers,files:edFiles(P)}}
 
+const FC_ST={checked:false,installed:false,running:false,busy:""};
+async function fcRefresh(force){if(FC_ST.checked&&!force)return FC_ST;try{const j=await api("/api/edit/filmcraft/status");if(j&&!j.error){FC_ST.checked=true;FC_ST.installed=!!j.installed;FC_ST.running=!!j.running}}catch{}return FC_ST}
+async function fcAction(mode,id,st){const w=work(id);if(ED.send||FC_ST.busy)return;
+  const say=(m,err)=>{ED.msg=m;ED.err=!!err;ED.msgId=id;if(st){st.className="status"+(err?" err":"");st.textContent=m}};
+  FC_ST.busy=mode;
+  say(mode==="open"?"Building FilmCraft timeline and launching editor…":mode==="sync"?"Syncing updated clips and captions to live FilmCraft…":"Exporting final MP4 via FilmCraft…");
+  edRender();
+  try{
+    if(mode==="open"||mode==="sync"){
+      const r=edReady(id);if(!r.ok)return say(r.stale?"Voice or script changed since the edit pack. Make the edit pack again first.":"The edit pack is not finished yet. Make it in Make video, step 8.",true);
+      const name=w.folder||await ensureFolder(id);if(!name)return say(VF[id]?.error||"The video folder could not be made.",true);
+      const S=await edScan(id,true);if(!S||S.error)return say(S?.error||"The video folder could not be read.",true);
+      const P=edPlan(id),lost=P.A.filter(a=>!S.narration.includes(a.file));
+      if(lost.length)return say(`${lost[0].file} is not in this video's 02 Narration folder.`,true);
+      const j=await pkPost("/api/edit/filmcraft/"+mode,edBody(P));
+      if(j.error)return say(j.error,true);
+      FC_ST.checked=true;FC_ST.installed=true;FC_ST.running=true;
+      if(mode==="open"){
+        w.edit={...(w.edit||{}),sent:{at:Date.now(),file:"project.fcproj",files:["project.fcproj","subtitles-youtube.srt"]}};await flushWork();
+        say(`Opened in FilmCraft (${j.placed} timeline items, live bridge on port ${j.port}). Edits you make in Terra Studio can now be synced live.`);
+        advance(id,"edit");
+      }else{
+        say(`Synced to live FilmCraft: ${j.replaced} media replaced, ${j.added} new clip${j.added===1?"":"s"} placed.`);
+      }
+    }else{
+      const name=w.folder||await ensureFolder(id);if(!name)return say(VF[id]?.error||"The video folder could not be made.",true);
+      const j=await pkPost("/api/edit/filmcraft/export",{folder:name});
+      if(j.error)return say(j.error,true);
+      await edScan(id,true);
+      say(`Exported via FilmCraft: 08 Premiere\\${j.file}`);
+    }
+  }finally{FC_ST.busy="";fcRefresh(true).then(()=>edRender())}}
+
 async function edSend(id,st){const w=work(id);if(ED.send)return;const say=(m,err)=>{ED.msg=m;ED.err=!!err;ED.msgId=id;if(st){st.className="status"+(err?" err":"");st.textContent=m}};
   ED.send=id;say("Writing the edit guide into 08 Premiere…");edRender();
   try{const r=edReady(id);if(!r.ok)return say(r.stale?"Voice or script changed since the edit pack. Make the edit pack again first.":"The edit pack is not finished yet. Make it in Make video, step 8.",true);
@@ -3637,6 +3670,7 @@ function edDetail(){const id=ED.id,p=plans().find(x=>x.id===id),w=work(id),s=edS
       <div class="chips"><button type="button" class="btn" data-ed-make="${noScript?"script":"pack"}">${noScript?"Write script":"Make edit pack"}</button></div>${msg}</section>`+edLimits());
     edFocus();return}
   const P=edPlan(id),S=ED.scan[id],lost=S&&!S.error?P.A.filter(a=>!S.narration.includes(a.file)):[],sendOk=R.ok&&!lost.length;
+  if(!FC_ST.checked)fcRefresh().then(()=>edRender());
   $("#ed-sub").textContent=edFacts(P).join(" · ");
   const banner=!R.ok?`<div class="vd-warn" role="note"><p><b>${R.stale?"Voice or script changed since the edit pack.":"The edit pack does not match the script."}</b> Times may be wrong. Make the edit pack again.</p><div class="chips"><button type="button" class="btn ghost" data-ed-make="pack">Make edit pack</button></div></div>`
     :lost.length?`<div class="vd-warn" role="note"><p><b>${esc(lost[0].file)} is not in 02 Narration.</b> Open the video in Make video once so older files move into its folder, or make the edit pack again.</p></div>`
@@ -3654,7 +3688,11 @@ function edDetail(){const id=ED.id,p=plans().find(x=>x.id===id),w=work(id),s=edS
     </div>`;
     const tab=ED.tab||"tl";
     const rcKey=tlKey(id,"roughcut"),missClips=P.clips.filter(c=>!c.found).length,hasRc=S?.premiere?.some(f=>/^rough-cut.*\.mp4$/i.test(f));
-    return `<div class="chips ed-acts"><button type="button" class="btn" id="ed-autoprod"${!sendOk||ED.auto||TL.run[rcKey]?" disabled":""}>${ED.auto==="prod"?"Auto-Producing Episode…":"Auto-Produce Episode"}</button><button type="button" class="btn ghost" id="ed-send"${sendOk&&!busy?"":' aria-disabled="true"'}>${busy?"Sending…":sent?"Send to Premiere again":"Send to Premiere"}</button><button type="button" class="btn ghost" id="ed-roughcut"${!sendOk||TL.run[rcKey]?" disabled":""}>${TL.run[rcKey]?"Rendering rough-cut.mp4…":hasRc?"Re-export Rough Cut MP4":"Export Rough Cut MP4"}</button><button type="button" class="btn ghost" id="ed-autofill"${!sendOk||!missClips||ED.auto?" disabled":""}>${ED.auto==="fill"?"Auto-filling visuals…":missClips?`Auto-Fill ${missClips} Missing Visuals`:"All V1 Visuals Placed"}</button><button type="button" class="btn ghost" data-ed-folder="">Open video folder</button>${sent?`<button type="button" class="btn ghost" data-ed-folder="08 Premiere">Open 08 Premiere</button>`:""}</div>
+    const hasFcProj=S?.premiere?.some(f=>/^project\.fcproj$/i.test(f));
+    const fcOpenTxt=FC_ST.busy==="open"?"Opening FilmCraft…":FC_ST.running?"Re-open in FilmCraft":"Open in FilmCraft";
+    const fcSyncTxt=FC_ST.busy==="sync"?"Syncing FilmCraft…":"Sync to FilmCraft";
+    const fcExpTxt=FC_ST.busy==="export"?"Exporting FilmCraft…":"Export via FilmCraft";
+    return `<div class="chips ed-acts"><button type="button" class="btn" id="ed-autoprod"${!sendOk||ED.auto||TL.run[rcKey]?" disabled":""}>${ED.auto==="prod"?"Auto-Producing Episode…":"Auto-Produce Episode"}</button><button type="button" class="btn" id="ed-fc-open"${!sendOk||!FC_ST.installed||FC_ST.busy?" disabled":""}>${fcOpenTxt}</button><button type="button" class="btn ghost" id="ed-fc-sync"${!sendOk||!FC_ST.running||FC_ST.busy?" disabled":""}>${fcSyncTxt}</button><button type="button" class="btn ghost" id="ed-fc-export"${!hasFcProj||!FC_ST.installed||FC_ST.busy?" disabled":""}>${fcExpTxt}</button><button type="button" class="btn ghost" id="ed-send"${sendOk&&!busy?"":' aria-disabled="true"'}>${busy?"Sending…":sent?"Send to Premiere again":"Send to Premiere"}</button><button type="button" class="btn ghost" id="ed-roughcut"${!sendOk||TL.run[rcKey]?" disabled":""}>${TL.run[rcKey]?"Rendering rough-cut.mp4…":hasRc?"Re-export Rough Cut MP4":"Export Rough Cut MP4"}</button><button type="button" class="btn ghost" id="ed-autofill"${!sendOk||!missClips||ED.auto?" disabled":""}>${ED.auto==="fill"?"Auto-filling visuals…":missClips?`Auto-Fill ${missClips} Missing Visuals`:"All V1 Visuals Placed"}</button><button type="button" class="btn ghost" data-ed-folder="">Open video folder</button>${sent?`<button type="button" class="btn ghost" data-ed-folder="08 Premiere">Open 08 Premiere</button>`:""}</div>
     ${tlSt(rcKey)}
     ${msg}${sent&&!(ED.msgId===id&&ED.msg)?`<p class="note ed-sent">Sent ${esc(vdWhen(sent.at))} as ${esc(sent.file)}. A new send makes a new file and a new sequence; your cuts in the old one stay.</p>`:""}${banner}
     ${readyStrip}
@@ -3798,6 +3836,9 @@ $("#p-edit").addEventListener("click",async e=>{const t=e.target;let b;
   if((b=t.closest("[data-ed-zoom]"))){ED.zoom=b.dataset.edZoom;edRender();return}
   if((b=t.closest("[data-ei]"))){ED.sel=+b.dataset.ei;if(ED.id&&edCanPlan(ED.id)){const it=edPlan(ED.id).items[ED.sel];if(it)ED.playT=it.t}edRender();return}
   if((b=t.closest("#ed-send"))){if(b.getAttribute("aria-disabled")!=="true")edSend(ED.id,$("#s-ed"));return}
+  if((b=t.closest("#ed-fc-open")))return fcAction("open",ED.id,$("#s-ed"));
+  if((b=t.closest("#ed-fc-sync")))return fcAction("sync",ED.id,$("#s-ed"));
+  if((b=t.closest("#ed-fc-export")))return fcAction("export",ED.id,$("#s-ed"));
   if((b=t.closest("#ed-roughcut"))){const id=ED.id,w=work(id),P=edPlan(id);if(!w.folder||!P.A.length||!P.shots.length)return;
     const placed=new Map();P.clips.forEach(c=>{if(!c.found)return;const idx=P.shots.findIndex(s=>c.t>=s.start-0.1&&c.t<s.end);if(idx>=0)placed.set(idx,c)});
     const shots=P.shots.map((s,i)=>{const c=placed.get(i);return {start:s.start,end:s.end,...(c?{sub:c.sub||"04 Video clips",file:c.file}:{})}});
