@@ -9,7 +9,9 @@ import { KineticText } from "./KineticText";
 import { MapRange } from "./MapRange";
 import { Short } from "./Short";
 import { SizeCompare } from "./SizeCompare";
+import { Stat3D } from "./Stat3D";
 import { Still } from "./Still";
+import { Strata3D } from "./Strata3D";
 import { Timeline } from "./Timeline";
 
 const FPS = 30;
@@ -37,6 +39,8 @@ export const Root: React.FC = () => (
     {C("SizeCompare", SizeCompare)}
     {C("MapRange", MapRange)}
     {C("Globe3D", Globe3D)}
+    {C("Strata3D", Strata3D)}
+    {C("Stat3D", Stat3D)}
     {C("Timeline", Timeline)}
     {C("BarChart", BarChart)}
     {C("KineticText", KineticText)}
