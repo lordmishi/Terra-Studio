@@ -1680,7 +1680,7 @@ document.addEventListener("click",async e=>{
   if(e.target.closest("#pk-open")){const w=mkW(),slug=w.pack?.slug;if(!slug&&!w.folder)return;const r=w.folder?await pkPost("/api/video/open",{name:w.folder}):await pkPost("/api/pack/open",{slug});if(r.error&&!PK.run){PK={run:false,at:-1,msg:r.error,err:true,id:mkId()};pkRender(lastNarr)}}});
 
 /* Infographic briefs: the app finds the moments; the clip maker below renders them. */
-const IG_KIND={size:["Size comparison","size-comparison"],number:["Big number","big-number"],map:["Map","map"],globe:["3D Globe","globe-3d"],strata:["3D Strata","strata-3d"],stat3d:["3D Stat Bars","stat-3d"],timeline:["Timeline","timeline"],chart:["Chart","chart"],quote:["Kinetic text","kinetic-text"],hscene:["Documentary scene (full-screen)","hyper-scene"]};
+const IG_KIND={size:["Size comparison","size-comparison"],number:["Big number","big-number"],map:["Map","map"],globe:["3D Globe","globe-3d"],route:["3D Route","route-3d"],strata:["3D Strata","strata-3d"],stat3d:["3D Stat Bars","stat-3d"],timeline:["Timeline","timeline"],chart:["Chart","chart"],quote:["Kinetic text","kinetic-text"],hscene:["Documentary scene (full-screen)","hyper-scene"]};
 const igNorm=s=>String(s||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
 let IG={msg:"",err:false,show:0};
 // Where the quoted sentence is spoken: real cue times when a finished pack matches this script, else 145 words per minute.
@@ -1710,7 +1710,7 @@ The numbers in these briefs come from the script. Check them the same way you ch
 function igCost(f){return costTag({input_tokens:(channelContext().length+2600+narrText(f).length)/4,output_tokens:1400},"ig")}
 /* Clip maker (2.7): Make clip fills a template and renders it on this PC with no AI. Make with AI writes a custom clip
    for a brief no template fits, shows a still first, and saves only when asked. */
-const CK_TPL={number:"BigNumber",size:"SizeCompare",map:"MapRange",globe:"Globe3D",strata:"Strata3D",stat3d:"Stat3D",timeline:"Timeline",chart:"BarChart",quote:"KineticText",hscene:"HyperScene"};
+const CK_TPL={number:"BigNumber",size:"SizeCompare",map:"MapRange",globe:"Globe3D",route:"Route3D",strata:"Strata3D",stat3d:"Stat3D",timeline:"Timeline",chart:"BarChart",quote:"KineticText",hscene:"HyperScene"};
 const CK_SHAPES=[["hyena","Hyena"],["hyena-heavy","Heavy hyena"],["bigcat","Big cat"],["bear","Bear"],["elephant","Elephant or mammoth"],["whale","Whale"],["bird","Big bird"]];
 const CK_REGIONS=[["africa","Africa"],["europe","Europe"],["middle-east","Middle East"],["asia","Asia"],["east-asia","East Asia"],["north-america","North America"],["south-america","South America"],["australia","Australia"]];
 const CK_SPEC=`"tpl" holds the boxes of the clip template for that kind. Use only facts from the narration; map pins may use the well-known location of a site the narration names.
@@ -1718,6 +1718,7 @@ const CK_SPEC=`"tpl" holds the boxes of the clip template for that kind. Use onl
 - number: {"kicker":"","value":"the number as written, for example ~40 or 1,100","label":"what it counts","caption":"short or empty"}
 - map: {"kicker":"","title":"","regions":["africa|europe|middle-east|asia|east-asia|north-america|south-america|australia"],"pins":[{"name":"","lat":0,"lon":0}],"caption":""}. Up to 4 pins.
 - globe: {"kicker":"","title":"","place":"","lat":0,"lon":0,"caption":""}. Use exact real-world decimal latitude (-90..90) and longitude (-180..180) of the fossil/discovery site.
+- route: {"kicker":"","title":"","fromPlace":"","fromLat":0,"fromLon":0,"toPlace":"","toLat":0,"toLon":0,"caption":""}. Animated 3D globe arc between two locations.
 - strata: {"kicker":"","title":"","layers":[{"name":"Layer / Epoch","age":"time span"}],"highlight":0,"caption":""}. 2 to 5 geological layers ordered youngest on top to oldest at bottom.
 - stat3d: {"kicker":"","title":"","unit":"","bars":[{"label":"","value":0}],"highlight":0}. 2 to 5 3D comparison columns.
 - timeline: {"kicker":"","title":"","unit":"years ago|year","rows":[{"label":"","from":0,"to":0}],"marks":[{"at":0,"label":""}],"highlight":0}. Up to 4 rows and 2 marks. With years ago, from is the older (bigger) number.
@@ -1734,6 +1735,7 @@ function ckProps(m){const t=m.tpl||{},s=x=>String(x??"").replace(/\s+/g," ").tri
   if(m.kind==="size")return {...base,person:t.person!==false&&t.person!=="no",animals:L(t.animals).slice(0,3).map((a,i)=>({shape:CK_SHAPES.some(x=>x[0]===a.shape)?a.shape:"bigcat",name:s(a.name),lines:s(a.note)?[s(a.note)]:[],sizeFt:n(a.sizeFt),highlight:i===hl})).filter(a=>a.name&&a.sizeFt>0)};
   if(m.kind==="map")return {...base,caption:s(t.caption),regions:L(t.regions).filter(r=>CK_REGIONS.some(x=>x[0]===r)),pins:L(t.pins).slice(0,4).map(p=>({name:s(p.name),lat:n(p.lat),lon:n(p.lon)})).filter(p=>p.name&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180)};
   if(m.kind==="globe")return {...base,place:s(t.place||m.title),lat:Math.max(-90,Math.min(90,n(t.lat))),lon:Math.max(-180,Math.min(180,n(t.lon))),caption:s(t.caption)};
+  if(m.kind==="route")return {...base,fromPlace:s(t.fromPlace),fromLat:Math.max(-90,Math.min(90,n(t.fromLat))),fromLon:Math.max(-180,Math.min(180,n(t.fromLon))),toPlace:s(t.toPlace),toLat:Math.max(-90,Math.min(90,n(t.toLat))),toLon:Math.max(-180,Math.min(180,n(t.toLon))),caption:s(t.caption)};
   if(m.kind==="strata")return {...base,caption:s(t.caption),layers:L(t.layers).slice(0,5).map(l=>({name:s(l.name),age:s(l.age)})).filter(l=>l.name),highlight:hl};
   if(m.kind==="stat3d")return {...base,unit:s(t.unit),bars:L(t.bars).slice(0,5).map(b=>({label:s(b.label),value:n(b.value)})).filter(b=>b.label),highlight:hl};
   if(m.kind==="timeline")return {...base,unit:t.unit==="year"?"year":"years ago",rows:L(t.rows).slice(0,4).map((r,i)=>({label:s(r.label),from:n(r.from),to:n(r.to),highlight:i===hl})).filter(r=>r.label),marks:L(t.marks).slice(0,2).map(k=>({at:n(k.at),label:s(k.label)})).filter(k=>k.label)};
@@ -1746,6 +1748,7 @@ function ckWhy(m){if(!m.tpl)return "The boxes are empty. Press Fill the clip box
   if(m.kind==="size")return p.animals.length?"":"Add an animal with its size in feet in Edit.";
   if(m.kind==="map")return p.regions.length||p.pins.length?"":"Tick a region or add a place in Edit.";
   if(m.kind==="globe")return p.place&&!/^\[.+\]$/.test(p.place)?"":"Type the site/place name and coordinates in Edit.";
+  if(m.kind==="route")return p.fromPlace&&p.toPlace&&!/^\[.+\]$/.test(p.fromPlace)&&!/^\[.+\]$/.test(p.toPlace)?"":"Type origin and destination places in Edit.";
   if(m.kind==="strata")return p.layers.length?"":"Add at least one geological layer in Edit.";
   if(m.kind==="stat3d")return p.bars.length?"":"Add at least one 3D bar in Edit.";
   if(m.kind==="timeline")return p.rows.length?"":"Add a row in Edit.";
@@ -1795,6 +1798,7 @@ function ckForm(i,m){const t=m.tpl||(m.tpl={}),v=k=>esc(String((k==="quote"?m.qu
   else if(m.kind==="map")body=[inp("title","Title"),inp("caption","Caption"),`<fieldset class="ck-rows"><legend>Regions to shade</legend><div class="ck-checks">${CK_REGIONS.map(([a,b])=>`<label><input type="checkbox" data-ckset="regions" value="${a}"${(t.regions||[]).includes(a)?" checked":""}>${b}</label>`).join("")}</div></fieldset>`,
     rows("pins",4,"Places · latitude and longitude in degrees (south and west are minus)",k=>[inp(k+".name","Place"),inp(k+".lat","Latitude",1),inp(k+".lon","Longitude",1)])];
   else if(m.kind==="globe")body=[inp("title","Title"),inp("place","Site / Place name"),inp("lat","Latitude (-90 to 90)",1),inp("lon","Longitude (-180 to 180)",1),inp("caption","Era or detail"),`<div class="ck-f" style="justify-content:flex-end"><button type="button" class="btn ghost sm" data-ckgeo="${i}">Lookup Coordinates</button></div>`,inp("quote","Narration sentence where it appears (for Premiere V2 sync)")];
+  else if(m.kind==="route")body=[inp("title","Title"),inp("fromPlace","Origin place"),inp("fromLat","Origin Latitude",1),inp("fromLon","Origin Longitude",1),inp("toPlace","Destination place"),inp("toLat","Destination Latitude",1),inp("toLon","Destination Longitude",1),inp("caption","Route detail / era"),`<div class="ck-f" style="justify-content:flex-end"><button type="button" class="btn ghost sm" data-ckgeo="${i}">Lookup Both Coordinates</button></div>`,inp("quote","Narration sentence where it appears (for Premiere V2 sync)")];
   else if(m.kind==="strata")body=[inp("title","Title"),inp("caption","Caption"),pick("layers",4,"Layer"),rows("layers",4,"Geological layers (top = youngest, bottom = oldest)",k=>[inp(k+".name","Layer / Epoch"),inp(k+".age","Age span")]),inp("quote","Narration sentence where it appears (for Premiere V2 sync)")];
   else if(m.kind==="stat3d")body=[inp("title","Title"),inp("unit","Unit (e.g. PSI, kg, ft)"),pick("bars",5,"Bar"),rows("bars",5,"3D Comparison Bars",k=>[inp(k+".label","Label"),inp(k+".value","Value",1)]),inp("quote","Narration sentence where it appears (for Premiere V2 sync)")];
   else if(m.kind==="timeline")body=[inp("title","Title"),sel("unit","Years",[["years ago","Years ago"],["year","Calendar year"]],"years ago"),pick("rows",4,"Row"),
@@ -1871,15 +1875,17 @@ function igRender(f){const box=$("#ig-box");if(!box||!f)return;const id=mkId(),b
     files=list.map((m,i)=>ckFile(id,i,m)),left=list.filter((m,i)=>!files[i]&&!ckWhy(m)).length,noTpl=list.some(m=>!m.tpl);
   const row=(m,i)=>{const fl=files[i],why=ckWhy(m),ai=CK.ai[i],busy=CK.run[i]?.busy||ai?.busy;
     const acts=ready?`${fl?`<span class="ck-done">✓ ${esc(fl)}</span><button type="button" class="btn ghost sm" data-ckopen>Open folder</button>`:`<button type="button" class="btn sm" data-ckmake="${i}"${why||busy?" disabled":""}${why?` title="${esc(why)}"`:""}>Make clip</button>`}
+      <button type="button" class="btn ghost sm" data-ckprev="${i}"${why||busy?" disabled":""}>Preview</button>
       <button type="button" class="btn ghost sm" data-ckedit="${i}" aria-expanded="${CK.open===i}">${fl?"Edit and make again":"Edit"}</button>
       ${m.kind==="quote"||m.kind==="hscene"?"":`<button type="button" class="btn ghost sm" data-ckai="${i}" data-run="ig"${busy?" disabled":""}>Make with AI${ckAICost()}</button>`}`:"";
+    const rowPv=CK.open!==i&&CK.prev?.i===i?`<img class="ck-still" src="${esc(CK.prev.url)}" alt="Preview of clip ${i+1}, last frame">`:"";
     const aiBox=ai?.url?`<div class="ck-ai"><img class="ck-still" src="${esc(ai.url)}" alt="Preview of the AI clip for brief ${i+1}, last frame"><div class="ck-btns"><button type="button" class="btn" data-cksave="${i}"${ai.saving?" disabled":""}>Save clip</button><button type="button" class="btn ghost" data-ckai="${i}" data-run="ig"${ai.saving?" disabled":""}>Write a new version${ckAICost()}</button><button type="button" class="btn ghost" data-ckdrop="${i}">Discard</button></div></div>`:"";
     return `<li><div><b><span class="pill${times[i]?" good":""}">${times[i]?pkClock(times[i].t):"time not found"} · ${m.seconds} s</span>${esc(IG_KIND[m.kind][0])}: ${esc(m.title)}</b><span>${esc(m.detail)}</span>${ready&&why&&!fl?`<span class="ck-why">${esc(why)}</span>`:""}</div>
       <div class="ck-acts">${acts}<button type="button" class="btn ghost sm" data-brief="${i}" aria-label="Copy brief ${i+1}: ${esc(m.title)}">Copy brief</button></div>
-      <div class="ck-s" id="ck-s-${i}">${ckBar(CK.run[i])}</div>${aiBox}${CK.open===i&&ready?ckForm(i,m):""}</li>`};
+      <div class="ck-s" id="ck-s-${i}">${ckBar(CK.run[i])}</div>${rowPv}${aiBox}${CK.open===i&&ready?ckForm(i,m):""}</li>`};
   box.innerHTML=`<span class="layer">Infographics</span><h3 id="ig-h" tabindex="-1">${list.length?`${list.length} infographic moment${list.length>1?"s":""} found`:"Infographic moments"}</h3>
   <p class="note">The app finds the moments in your script that deserve a graphic: a size comparison, a timeline, a map, one big number, a chart. <strong>Make clip</strong> fills a template with the brief's numbers and renders a see-through clip on this PC, with no AI and no cost. When no template fits, <strong>Make with AI</strong> writes a custom clip and shows it before saving. Copy brief still works with Claude and the Remotion skill.</p>
-  ${runW("ig")}<div class="chips"><button type="button" class="btn${list.length?" ghost":""}" id="ig-find" data-run="ig" data-base="${esc((list.length?"Find them again":"Find infographic moments")+igCost(f))}">${runTxt("ig",list.length?"Find them again":"Find infographic moments")}${igCost(f)}</button><button type="button" class="btn ghost" id="ig-add-callout">+ Add Name Callout</button><button type="button" class="btn ghost" id="ig-add-note">+ Add Viewer Note</button><button type="button" class="btn ghost" id="ig-add-globe">+ Add 3D Globe</button><button type="button" class="btn ghost" id="ig-add-strata">+ Add 3D Strata</button><button type="button" class="btn ghost" id="ig-add-stat3d">+ Add 3D Stat</button><button type="button" class="btn ghost" id="ig-add-quote">+ Add Kinetic Text</button><button type="button" class="btn ghost" id="ig-add-hscene">+ Add Documentary Scene</button></div><div class="status${IG.err?" err":""}" id="s-ig" role="status">${esc(IG.msg)}</div>
+  ${runW("ig")}<div class="chips"><button type="button" class="btn${list.length?" ghost":""}" id="ig-find" data-run="ig" data-base="${esc((list.length?"Find them again":"Find infographic moments")+igCost(f))}">${runTxt("ig",list.length?"Find them again":"Find infographic moments")}${igCost(f)}</button><button type="button" class="btn ghost" id="ig-add-callout">+ Add Name Callout</button><button type="button" class="btn ghost" id="ig-add-note">+ Add Viewer Note</button><button type="button" class="btn ghost" id="ig-add-globe">+ Add 3D Globe</button><button type="button" class="btn ghost" id="ig-add-route">+ Add 3D Route</button><button type="button" class="btn ghost" id="ig-add-strata">+ Add 3D Strata</button><button type="button" class="btn ghost" id="ig-add-stat3d">+ Add 3D Stat</button><button type="button" class="btn ghost" id="ig-add-quote">+ Add Kinetic Text</button><button type="button" class="btn ghost" id="ig-add-hscene">+ Add Documentary Scene</button></div><div class="status${IG.err?" err":""}" id="s-ig" role="status">${esc(IG.msg)}</div>
   ${list.length?`<div id="ck-banner">${ckBanner()}</div>
   ${ready&&noTpl?`<div class="ck-fill"><p>These briefs were found before the clip maker existed, so their boxes are empty. One short AI run fills them from the briefs.</p><button type="button" class="btn ghost" id="ck-fill" data-run="ig">Fill the clip boxes${costTag({input_tokens:2500+narrText(f).length/4,output_tokens:1200},"ig")}</button></div>`:""}
   ${ready&&left?`<div class="ck-btns ck-allrow"><button type="button" class="btn" id="ck-all"${CK.all?" disabled":""}>Make all clips (${left} left)</button><span class="note">Free · about 30 to 60 seconds each on this PC</span></div>`:""}<div class="status" id="s-ck" role="status"></div>
@@ -1894,7 +1900,7 @@ function igRender(f){const box=$("#ig-box");if(!box||!f)return;const id=mkId(),b
   if(CK.st?.running)ckPollSetup()}
 async function findMoments(btn){const f=lastNarr,w=mkW(),st=$("#s-ig");if(!f||!ownScript(f))return null;
   const d=await ask(st,btn,`Find the 3 to 5 moments in this documentary narration that most deserve an animated infographic: a size comparison, one big number, a map, a timeline or a simple chart. Pick moments where a graphic explains something faster than footage can. Spread them over the film. Use only numbers and facts that are in the narration, and do not add new ones.
-For each moment give: "kind" (one of size, number, map, globe, strata, stat3d, timeline, chart), "title" (short, for example "Smilodon beside a grizzly bear and a man"), "detail" (one or two sentences: what is drawn, with the exact numbers from the narration, and how it animates), "seconds" (4 to 8, how long the graphic stays on screen), "quote" (the one sentence of the narration it belongs to, copied word for word), and "tpl". Use "globe" when a discovery location or fossil site is introduced (and fill exact decimal lat/lon). Use "strata" for geological layers/epochs, and "stat3d" for bold 3D numeric comparisons.
+For each moment give: "kind" (one of size, number, map, globe, route, strata, stat3d, timeline, chart), "title" (short, for example "Smilodon beside a grizzly bear and a man"), "detail" (one or two sentences: what is drawn, with the exact numbers from the narration, and how it animates), "seconds" (4 to 8, how long the graphic stays on screen), "quote" (the one sentence of the narration it belongs to, copied word for word), and "tpl". Use "globe" when a discovery location or fossil site is introduced (and fill exact decimal lat/lon). Use "route" for migration/dispersal across regions, "strata" for geological layers/epochs, and "stat3d" for bold 3D numeric comparisons.
 ${CK_SPEC}
 Narration: """${narrText(f)}"""
 JSON shape: {"moments":[{"kind":"size","title":"","detail":"","seconds":6,"quote":"","tpl":{}}]}`,null,"AI is reading the script for infographic moments… (usually 20 to 60 seconds)");
@@ -1907,6 +1913,15 @@ document.addEventListener("input",e=>{if(e.target.closest?.("[data-ckform]")&&e.
 document.addEventListener("change",e=>{if(e.target.closest?.("[data-ckform]")&&e.target.matches("select,input[type=checkbox]"))ckEdit(e.target)});
 const CK_GEO=[[/zhoukoudian|peking|beijing/i,"Zhoukoudian Cave, Beijing",39.69,115.93,"Middle Pleistocene · China"],[/mongolia|gobi|inner mongolia/i,"Gobi Desert, Mongolia",43.5,104.5,"Eocene · Central Asia"],[/siberia|yakutia|russia/i,"Siberia",62.0,105.0,"Pleistocene · Eurasia"],[/olduvai|tanzania|kenya|turkana|east africa/i,"East African Rift",1.5,36.2,"Pliocene–Pleistocene · East Africa"],[/la brea|los angeles|california/i,"Rancho La Brea",34.06,-118.36,"Late Pleistocene · North America"],[/sangiran|java|indonesia/i,"Sangiran, Java",-7.45,110.83,"Early–Middle Pleistocene · Indonesia"],[/hell creek|montana/i,"Hell Creek, Montana",47.5,-106.8,"Late Cretaceous · North America"],[/kem kem|morocco|sahara/i,"Kem Kem Beds, Morocco",31.0,-4.5,"Cretaceous · North Africa"],[/solnhofen|bavaria|germany/i,"Solnhofen, Germany",48.89,10.99,"Late Jurassic · Europe"],[/china/i,"Northern China",36.5,113.0,"Cenozoic · East Asia"]];
 async function ckLookupGeo(i){const id=mkId(),m=mkW().briefs?.list?.[i],st=$(`#ck-s-${i}`);if(!m)return;
+  if(m.kind==="route"){
+    const q1=String(m.tpl?.fromPlace||"").trim(),q2=String(m.tpl?.toPlace||"").trim();if(!q1&&!q2)return;
+    const h1=CK_GEO.find(([re])=>re.test(q1)),h2=CK_GEO.find(([re])=>re.test(q2));
+    if(h1&&h2){m.tpl={...(m.tpl||{}),fromPlace:h1[1],fromLat:h1[2],fromLon:h1[3],toPlace:h2[1],toLat:h2[2],toLon:h2[3]};
+      saveWork();igRender(lastNarr);if($(`#ck-s-${i}`))$(`#ck-s-${i}`).innerHTML=`<span>Filled ${h1[1]} → ${h2[1]}.</span>`;return}
+    if(!st)return;const d=await ask(st,null,`Return exact decimal lat/lon for origin ${JSON.stringify(q1)} and destination ${JSON.stringify(q2)}. Context: ${JSON.stringify((m.quote||"").slice(0,240))}. JSON shape: {"fromPlace":"","fromLat":0,"fromLon":0,"toPlace":"","toLat":0,"toLon":0}`,null,"Looking up route coordinates…");
+    if(mkId()!==id||!d||!isFinite(+d.fromLat)||!isFinite(+d.toLat))return;
+    m.tpl={...(m.tpl||{}),fromPlace:String(d.fromPlace||q1).slice(0,60),fromLat:+d.fromLat,fromLon:+d.fromLon,toPlace:String(d.toPlace||q2).slice(0,60),toLat:+d.toLat,toLon:+d.toLon};
+    saveWork();igRender(lastNarr);return}
   const q=String(m.tpl?.place||m.quote||m.title||"").trim();if(!q)return;
   const hit=CK_GEO.find(([re])=>re.test(q));
   if(hit){m.tpl={...(m.tpl||{}),place:m.tpl?.place&&!/^\[.+\]$/.test(m.tpl.place)?m.tpl.place:hit[1],lat:hit[2],lon:hit[3],caption:m.tpl?.caption&&!/^\[.+\]$/.test(m.tpl.caption)?m.tpl.caption:hit[4]};
@@ -1930,6 +1945,8 @@ function ckAddPreset(kind){const f=lastNarr,w=mkW();if(!f||!ownScript(f))return;
   }else if(kind==="globe"){
     const hit=CK_GEO.find(([re])=>re.test(narrText(f).slice(0,1200)+" "+topic));
     b.list.push({kind:"globe",title:"3D Globe Focus",detail:"Three.js 3D rotating globe rotating to fossil site",seconds:6,quote:firstLine.trim(),tpl:{kicker:topic.toUpperCase(),title:"Fossil Discovery Site",place:hit?hit[1]:"[SITE NAME]",lat:hit?hit[2]:39.69,lon:hit?hit[3]:115.93,caption:hit?hit[4]:"[ERA OR COUNTRY]"}});
+  }else if(kind==="route"){
+    b.list.push({kind:"route",title:"3D Migration Route",detail:"Three.js 3D animated globe arc between two locations",seconds:6,quote:firstLine.trim(),tpl:{kicker:topic.toUpperCase(),title:"Dispersal Route",fromPlace:"Ethiopia",fromLat:5.0,fromLon:36.0,toPlace:"Eurasia",toLat:40.0,toLon:116.0,caption:"Pliocene dispersal corridor"}});
   }else if(kind==="strata"){
     b.list.push({kind:"strata",title:"3D Geological Strata",detail:"Three.js 3D geological epoch layers",seconds:6,quote:firstLine.trim(),tpl:{kicker:topic.toUpperCase(),title:"Geological Layers",caption:"",highlight:2,layers:[{name:"Holocene",age:"11,700 yrs – present"},{name:"Late Pleistocene",age:"129,000 – 11,700 yrs"},{name:"Middle Pleistocene",age:"774,000 – 129,000 yrs"},{name:"Early Pleistocene",age:"2.58M – 774,000 yrs"}]}});
   }else if(kind==="stat3d"){
@@ -1944,6 +1961,7 @@ document.addEventListener("click",e=>{
   const ac=e.target.closest("#ig-add-callout");if(ac&&lastNarr){ckAddPreset("callout");return}
   const an=e.target.closest("#ig-add-note");if(an&&lastNarr){ckAddPreset("note");return}
   const ag=e.target.closest("#ig-add-globe");if(ag&&lastNarr){ckAddPreset("globe");return}
+  const ar=e.target.closest("#ig-add-route");if(ar&&lastNarr){ckAddPreset("route");return}
   const ast=e.target.closest("#ig-add-strata");if(ast&&lastNarr){ckAddPreset("strata");return}
   const as3=e.target.closest("#ig-add-stat3d");if(as3&&lastNarr){ckAddPreset("stat3d");return}
   const aq=e.target.closest("#ig-add-quote");if(aq&&lastNarr){ckAddPreset("quote");return}
@@ -3640,12 +3658,14 @@ function edCoverageHTML(P){const placed=new Map();
       <div class="chips"><button type="button" class="btn ghost sm" data-ed-seek="${s.start.toFixed(2)}">Preview</button>${ok?"":`<button type="button" class="btn ghost sm" data-ed-copy="${esc(prompt)}">Copy prompt</button><button type="button" class="btn sm" data-ed-gen="${esc(shotKey)}" data-ed-prompt="${esc(prompt)}"${ED.auto||ED.genShot?" disabled":""}>${busyShot?"Generating…":"Generate"}</button>`}</div>
     </div>`}).filter(Boolean);
   const covSt=ED.covMsgId===P.id&&ED.covMsg?`<div class="status${ED.covErr?" err":""}" id="s-ed-cov" role="status">${esc(ED.covMsg)}</div>`:"";
+  const hookLeft=P.shots.filter((s,i)=>s.start<60&&!placed.get(i)?.found).length;
   return `<div class="vd-tbar"><h3 id="ed-cov-h">V1 Shot Coverage (${covered} / ${P.shots.length} covered)</h3>
+    <div class="chips"><button type="button" class="btn ghost sm" id="ed-fill-hook"${!hookLeft||ED.auto||ED.genShot?" disabled":""}>${ED.genShot==="hook"?"Filling Hook (60s)…":hookLeft?`Fill Hook Gaps (${hookLeft})`:"Hook (60s) Full"}</button>
     <div class="seg" role="group" aria-label="Shot coverage filter">
       <button type="button" data-ed-cov="all" aria-pressed="${f==="all"}">All (${P.shots.length})</button>
       <button type="button" data-ed-cov="gaps" aria-pressed="${f==="gaps"}">Gaps (${P.shots.length-covered})</button>
       <button type="button" data-ed-cov="placed" aria-pressed="${f==="placed"}">Placed (${covered})</button>
-    </div></div>${covSt}
+    </div></div></div>${covSt}
     <div class="cov-list">${rows.length?rows.join(""):'<p class="note">No shots match this filter.</p>'}</div>`}
 function edTimeline(P){const E=ED.zoom==="hook"?Math.min(180,P.total):P.total,L=Math.max(1,E),pc=x=>(Math.min(Math.max(x,0),E)/L*100).toFixed(3)+"%",wd=(a,b)=>((Math.min(b,E)-Math.max(a,0))/L*100).toFixed(3)+"%";
   const vis=x=>x.t<E&&(x.end??x.t)>=0,idx=new Map(P.items.map((x,i)=>[x,i])),zoom=ED.zoom==="hook";
@@ -3825,6 +3845,21 @@ $("#p-edit").addEventListener("click",async e=>{const t=e.target;let b;
   if(t.closest("#ed-pv-play")){edTogglePlay();return}
   if((b=t.closest("[data-ed-step]"))){if(ED.id&&edCanPlan(ED.id)){const P=edPlan(ED.id),d=+b.dataset.edStep;const cur=P.shots.findIndex(s=>ED.playT>=s.start&&ED.playT<s.end);const nx=Math.max(0,Math.min(P.shots.length-1,(cur<0?0:cur)+d));if(P.shots[nx])edSeek(P.shots[nx].start)}return}
   if((b=t.closest("[data-ed-seek]"))){edSeek(+b.dataset.edSeek);$("#ed-pv-deck")?.scrollIntoView({block:"nearest",behavior:"smooth"});return}
+  if(t.closest("#ed-fill-hook")){const id=ED.id,w=work(id),P=edPlan(id);if(!w.folder||ED.auto||ED.genShot)return;
+    const placed=new Map();P.clips.forEach(c=>{const idx=P.shots.findIndex(s=>c.t>=s.start-0.1&&c.t<s.end);if(idx>=0)placed.set(idx,c)});
+    const todo=P.shots.map((s,i)=>({s,i,c:placed.get(i)})).filter(x=>x.s.start<60&&!x.c?.found);
+    if(!todo.length)return;
+    ED.genShot="hook";ED.covErr=false;ED.covMsgId=id;ED.msgId=id;edRender();
+    try{let okN=0;
+      for(let k=0;k<todo.length;k++){const {s,i,c}=todo[k],shot=c?c.n:`s${i+1}`,prompt=P.pics?.[i]||s.text;
+        ED.covMsg=`Filling Hook visual ${k+1} of ${todo.length} (Shot ${i+1})…`;ED.msg=ED.covMsg;
+        const el=$("#s-ed-cov");if(el){el.className="status";el.textContent=ED.covMsg}
+        const r=await pkPost("/api/edit/autofill-shot",{folder:w.folder,shot,prompt});
+        if(r.error){ED.covMsg=r.error;ED.covErr=true;ED.msg=r.error;ED.err=true;return}
+        okN++;
+      }
+      await edScan(id,true);ED.covMsg=`Filled ${okN} Hook visual${okN===1?"":"s"} (first 60s) into 03 Images.`;ED.covErr=false;ED.msg=ED.covMsg;ED.err=false;
+    }finally{ED.genShot="";edRender()}return}
   if((b=t.closest("[data-ed-gen]"))){const id=ED.id,w=work(id),shot=b.dataset.edGen,prompt=b.dataset.edPrompt||"";if(!w.folder||!shot||ED.auto||ED.genShot)return;
     ED.genShot=shot;ED.covMsg=`Generating image for Shot ${shot}…`;ED.covErr=false;ED.covMsgId=id;ED.msg=ED.covMsg;ED.err=false;ED.msgId=id;edRender();
     try{const r=await pkPost("/api/edit/autofill-shot",{folder:w.folder,shot,prompt});

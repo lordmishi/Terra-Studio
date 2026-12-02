@@ -5541,6 +5541,15 @@ mod filmcraft {
         }
         for (ti, clips) in seq.audio.iter().enumerate() {
             let track = format!("A{}", ti + 1);
+            let vol_db = match ti {
+                0 => 0.0,
+                1 => -6.0,
+                2 => -16.0,
+                _ => -18.0,
+            };
+            if !clips.is_empty() && ti > 0 {
+                cmds.push(json!({"id": "timeline.setTrack", "params": {"track": track, "volumeDb": vol_db}}));
+            }
             for c in clips {
                 if let Some(&item) = item_ids.get(c.media) {
                     cmds.push(json!({

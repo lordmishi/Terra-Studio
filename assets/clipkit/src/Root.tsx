@@ -7,6 +7,7 @@ import { Globe3D } from "./Globe3D";
 import { HyperScene } from "./HyperScene";
 import { KineticText } from "./KineticText";
 import { MapRange } from "./MapRange";
+import { Route3D } from "./Route3D";
 import { Short } from "./Short";
 import { SizeCompare } from "./SizeCompare";
 import { Stat3D } from "./Stat3D";
@@ -39,6 +40,7 @@ export const Root: React.FC = () => (
     {C("SizeCompare", SizeCompare)}
     {C("MapRange", MapRange)}
     {C("Globe3D", Globe3D)}
+    {C("Route3D", Route3D)}
     {C("Strata3D", Strata3D)}
     {C("Stat3D", Stat3D)}
     {C("Timeline", Timeline)}

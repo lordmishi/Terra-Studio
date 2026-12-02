@@ -24,6 +24,7 @@ const KIT: &[(&str, &[u8])] = &[
     ("src/SizeCompare.tsx", include_bytes!("../assets/clipkit/src/SizeCompare.tsx")),
     ("src/MapRange.tsx", include_bytes!("../assets/clipkit/src/MapRange.tsx")),
     ("src/Globe3D.tsx", include_bytes!("../assets/clipkit/src/Globe3D.tsx")),
+    ("src/Route3D.tsx", include_bytes!("../assets/clipkit/src/Route3D.tsx")),
     ("src/Strata3D.tsx", include_bytes!("../assets/clipkit/src/Strata3D.tsx")),
     ("src/Stat3D.tsx", include_bytes!("../assets/clipkit/src/Stat3D.tsx")),
     ("src/Timeline.tsx", include_bytes!("../assets/clipkit/src/Timeline.tsx")),
@@ -36,7 +37,7 @@ const KIT: &[(&str, &[u8])] = &[
     (CUSTOM, include_bytes!("../assets/clipkit/src/custom/Custom.tsx")),
 ];
 const CUSTOM: &str = "src/custom/Custom.tsx";
-pub const TEMPLATES: [&str; 11] = ["BigNumber", "SizeCompare", "MapRange", "Globe3D", "Strata3D", "Stat3D", "Timeline", "BarChart", "KineticText", "HyperScene", "Custom"];
+pub const TEMPLATES: [&str; 12] = ["BigNumber", "SizeCompare", "MapRange", "Globe3D", "Route3D", "Strata3D", "Stat3D", "Timeline", "BarChart", "KineticText", "HyperScene", "Custom"];
 
 #[derive(Clone, Default)]
 struct Setup {
