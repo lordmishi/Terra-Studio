@@ -3,6 +3,7 @@ import { CalculateMetadataFunction, Composition } from "remotion";
 import { BarChart } from "./BarChart";
 import { BigNumber } from "./BigNumber";
 import { Custom } from "./custom/Custom";
+import { Globe3D } from "./Globe3D";
 import { HyperScene } from "./HyperScene";
 import { KineticText } from "./KineticText";
 import { MapRange } from "./MapRange";
@@ -35,6 +36,7 @@ export const Root: React.FC = () => (
     {C("BigNumber", BigNumber)}
     {C("SizeCompare", SizeCompare)}
     {C("MapRange", MapRange)}
+    {C("Globe3D", Globe3D)}
     {C("Timeline", Timeline)}
     {C("BarChart", BarChart)}
     {C("KineticText", KineticText)}

@@ -23,6 +23,7 @@ const KIT: &[(&str, &[u8])] = &[
     ("src/BigNumber.tsx", include_bytes!("../assets/clipkit/src/BigNumber.tsx")),
     ("src/SizeCompare.tsx", include_bytes!("../assets/clipkit/src/SizeCompare.tsx")),
     ("src/MapRange.tsx", include_bytes!("../assets/clipkit/src/MapRange.tsx")),
+    ("src/Globe3D.tsx", include_bytes!("../assets/clipkit/src/Globe3D.tsx")),
     ("src/Timeline.tsx", include_bytes!("../assets/clipkit/src/Timeline.tsx")),
     ("src/BarChart.tsx", include_bytes!("../assets/clipkit/src/BarChart.tsx")),
     ("src/KineticText.tsx", include_bytes!("../assets/clipkit/src/KineticText.tsx")),
@@ -33,7 +34,7 @@ const KIT: &[(&str, &[u8])] = &[
     (CUSTOM, include_bytes!("../assets/clipkit/src/custom/Custom.tsx")),
 ];
 const CUSTOM: &str = "src/custom/Custom.tsx";
-pub const TEMPLATES: [&str; 8] = ["BigNumber", "SizeCompare", "MapRange", "Timeline", "BarChart", "KineticText", "HyperScene", "Custom"];
+pub const TEMPLATES: [&str; 9] = ["BigNumber", "SizeCompare", "MapRange", "Globe3D", "Timeline", "BarChart", "KineticText", "HyperScene", "Custom"];
 
 #[derive(Clone, Default)]
 struct Setup {
