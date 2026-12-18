@@ -1373,7 +1373,8 @@
           <input id="fp-vtitle" maxlength="140" placeholder="Optional video title">
         </label>
       </div>
-      <label for="fp-caption">Caption / Description<textarea id="fp-caption" rows="4" required placeholder="English caption for your US &amp; global audience"></textarea></label>
+      <div class="vd-tbar" style="margin:0;align-items:center"><label for="fp-caption" style="margin:0">Caption / Description</label><button type="button" class="btn ghost sm" id="fp-add-tags">+ Auto Hashtags</button></div>
+      <textarea id="fp-caption" rows="5" required aria-label="Caption / Description" placeholder="English caption &amp; hashtags for your US &amp; global audience"></textarea>
       <label for="fp-comment">First comment (optional, e.g. full YouTube video link)<input id="fp-comment" maxlength="400" placeholder="Full 15-minute documentary on YouTube"></label>
       <p class="note" id="fp-cmt-note" style="margin:0">Sent automatically on Publish Now. On Scheduled posts, saved as a 1-click Send First Comment button once the post goes live.</p>
       <div class="status" id="s-fb-pub" role="status" aria-live="polite"></div>
@@ -4533,16 +4534,16 @@ function edVisualBibleHTML(id,P,S){
   const folder=work(id).folder||"",hr=S?.hero_ref||{},bible=hr.bible&&typeof hr.bible==="object"?hr.bible:{};
   const species=bible.species||scTopic(id)||"",appearance=bible.appearance||"",lighting=bible.lighting||outlineOf(id)?.flow_style||"";
   const refUrl=hr.file&&folder?edMediaUrl(folder,hr.sub||"03 Images",hr.file)+"?t="+encodeURIComponent(bible.updated_at||"1"):"";
-  const vbSt=ED.vbMsgId===id&&ED.vbMsg?`<div class="status${ED.vbErr?" err":""}" id="s-ed-vb" role="status">${esc(ED.vbMsg)}</div>`:"";
+  const vbSt=ED.vbMsgId===id&&ED.vbMsg?`<div class="status${ED.vbErr?" err":""}" id="s-ed-vb" role="status">${esc(ED.vbMsg)}</div>`:`<div class="status" id="s-ed-vb" role="status"></div>`;
   const busy=!!ED.vbBusy||!!ED.auto||!!ED.genShot;
-  return `<div class="vd-tbar"><div><h3 id="ed-vb-h">Creature Visual Bible &amp; Reference Lock ${hr.file?'<span class="cov-tag ok">Reference Locked</span>':'<span class="cov-tag">Optional</span>'}</h3><p class="note" style="margin:2px 0 0">Lock one Hero Reference plate so <strong>Generate</strong>, <strong>Fill Hook Gaps</strong>, and <strong>Regenerate AI</strong> match the exact creature anatomy &amp; lighting across shots.</p></div>
-    <div class="chips"><button type="button" class="btn sm" id="ed-hero-gen"${!folder||busy?" disabled":""}>${ED.vbBusy==="gen"?"Generating Hero Ref…":"Generate Hero Reference"}</button><button type="button" class="btn ghost sm" id="ed-bible-save"${!folder||busy?" disabled":""}>Save Visual Bible</button>${hr.file?`<button type="button" class="btn ghost sm" id="ed-hero-clear"${busy?" disabled":""}>Clear Reference</button>`:""}</div></div>
+  return `<input type="file" id="ed-hero-in" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden><div class="vd-tbar"><div><h3 id="ed-vb-h">Creature Visual Bible &amp; Reference Lock ${hr.file?'<span class="cov-tag ok">Reference Locked</span>':'<span class="cov-tag">Optional</span>'}</h3><p class="note" style="margin:2px 0 0">1. Auto-fill or edit traits below → 2. Generate or Upload 1 Hero Reference → 3. Every <strong>Generate</strong>, <strong>Fill Hook Gaps</strong> &amp; <strong>Regenerate AI</strong> shot locks onto that look.</p></div>
+    <div class="chips"><button type="button" class="btn ghost sm" id="ed-bible-ai"${busy?" disabled":""}>${ED.vbBusy==="ai"?"Drafting Bible…":"Auto-fill from Script"}</button><button type="button" class="btn sm" id="ed-hero-gen"${!folder||busy?" disabled":""}>${ED.vbBusy==="gen"?"Generating Hero Ref…":"Generate Hero Reference"}</button><button type="button" class="btn ghost sm" id="ed-hero-upload"${!folder||busy?" disabled":""}>${ED.vbBusy==="up"?"Uploading…":"Upload Ref Image"}</button><button type="button" class="btn ghost sm" id="ed-bible-save"${!folder||busy?" disabled":""}>Save Visual Bible</button>${hr.file?`<button type="button" class="btn ghost sm" id="ed-hero-clear"${busy?" disabled":""}>Clear Reference</button>`:""}</div></div>
     ${vbSt}
     <div class="vb-grid" style="margin-top:8px">
-      <div>${refUrl?`<img class="vb-ref" src="${esc(refUrl)}" alt="Locked hero reference">`:`<div class="vb-ref-empty">No Hero Reference locked yet.<br>Generate one, or click <strong>Lock Ref</strong> on any shot below.</div>`}</div>
+      <div>${refUrl?`<img class="vb-ref" src="${esc(refUrl)}" alt="Locked hero reference">`:`<div class="vb-ref-empty"><div>No Hero Reference locked yet.<br>Click <strong>Auto-fill from Script</strong>, then <strong>Generate</strong> / <strong>Upload Ref</strong>, or click <strong>Lock Ref</strong> on any shot below.</div></div>`}</div>
       <div class="vb-fields">
         <label>Species / Subject<input id="ed-vb-species" value="${esc(species)}" placeholder="e.g. Pachycrocuta brevirostris"></label>
-        <label>Key anatomy, markings &amp; palette<input id="ed-vb-app" value="${esc(appearance)}" placeholder="e.g. spotted dark russet-brown coat, heavy sloped shoulders, battle scars"></label>
+        <label>Key anatomy, markings &amp; palette<textarea id="ed-vb-app" rows="2" placeholder="e.g. giant Pleistocene otter size of a lion (200kg), massive hyena-like skull, blunt bone-crushing molars, dark waterlogged pelt, muscular webbed paws — not a thin modern river otter">${esc(appearance)}</textarea></label>
         <label>Documentary lighting &amp; lens look<input id="ed-vb-light" value="${esc(lighting)}" placeholder="e.g. Prehistoric Planet dusk rim light, dusty cave cavern atmosphere"></label>
       </div>
     </div>`}
@@ -4945,14 +4946,14 @@ $("#p-edit").addEventListener("click",async e=>{const t=e.target;let b;
     ED.genShot=shot;ED.covMsg=`Regenerating documentary AI image for Shot ${shot}…`;ED.covErr=false;ED.covMsgId=id;ED.msg=ED.covMsg;ED.err=false;ED.msgId=id;edRender();
     try{const r=await pkPost("/api/edit/autofill-shot",{folder:w.folder,shot,prompt,overwrite:true,replace_file:file,replace_sub:sub,topic:scTopic(id)||"",style:outlineOf(id)?.flow_style||""});
       if(r.error){ED.covMsg=r.error;ED.covErr=true;ED.msg=r.error;ED.err=true}
-      else{if(ED.audit?.[id])delete ED.audit[id][shot];await edScan(id,true);ED.covMsg=`Regenerated 03 Images\\${r.file} for Shot ${shot}.`;ED.covErr=false;ED.msg=ED.covMsg;ED.err=false}
+      else{if(ED.audit?.[id])delete ED.audit[id][shot];await edScan(id,true);ED.covMsg=`Regenerated 03 Images\\${r.file} for Shot ${shot}${r.ref_locked?" (Hero Ref locked)":""}.`;ED.covErr=false;ED.msg=ED.covMsg;ED.err=false}
     }finally{ED.genShot="";edRender()}return}
   if((b=t.closest("[data-ed-stock]"))){openStockModal(b.dataset.edStock,b.dataset.edPrompt||"");return}
   if((b=t.closest("[data-ed-gen]"))){const id=ED.id,w=work(id),shot=b.dataset.edGen,prompt=b.dataset.edPrompt||"";if(!w.folder||!shot||ED.auto||ED.genShot)return;
     ED.genShot=shot;ED.covMsg=`Generating image for Shot ${shot}…`;ED.covErr=false;ED.covMsgId=id;ED.msg=ED.covMsg;ED.err=false;ED.msgId=id;edRender();
     try{const r=await pkPost("/api/edit/autofill-shot",{folder:w.folder,shot,prompt,topic:scTopic(id)||"",style:outlineOf(id)?.flow_style||""});
       if(r.error){ED.covMsg=r.error;ED.covErr=true;ED.msg=r.error;ED.err=true}
-      else{await edScan(id,true);ED.covMsg=`Saved 03 Images\\${r.file} for Shot ${shot}.`;ED.covErr=false;ED.msg=ED.covMsg;ED.err=false}
+      else{await edScan(id,true);ED.covMsg=`Saved 03 Images\\${r.file} for Shot ${shot}${r.ref_locked?" (Hero Ref locked)":""}.`;ED.covErr=false;ED.msg=ED.covMsg;ED.err=false}
     }finally{ED.genShot="";edRender()}return}
   if((b=t.closest("[data-ed-cov]"))){ED.cov=b.dataset.edCov;edRender();return}
   if((b=t.closest("[data-ed-copy]"))){try{await navigator.clipboard.writeText(b.dataset.edCopy);b.textContent="Copied";setTimeout(()=>b.textContent="Copy prompt",1200)}catch{}return}
@@ -4972,6 +4973,28 @@ $("#p-edit").addEventListener("click",async e=>{const t=e.target;let b;
   if((b=t.closest("#ed-fc-sync")))return fcAction("sync",ED.id,$("#s-ed"));
   if((b=t.closest("#ed-fc-export")))return fcAction("export",ED.id,$("#s-ed"));
   if((b=t.closest("#ed-sync-voice")))return edSyncVoice(ED.id);
+  if(t.closest("#ed-hero-upload")){$("#ed-hero-in")?.click();return}
+  if(t.closest("#ed-bible-ai")){const id=ED.id,w=work(id);if(ED.vbBusy||ED.auto||ED.genShot)return;
+    const topic=($("#ed-vb-species")?.value.trim()||scTopic(id)||plans().find(x=>x.id===id)?.title||"").trim();
+    if(!topic){ED.vbMsg="Enter a Species / Subject first.";ED.vbErr=true;ED.vbMsgId=id;edRender();return}
+    const n=narrOf(id),excerpt=n?narrText(n).slice(0,1800):(w.hook||""),st=$("#s-ed-vb"),btn=t.closest("#ed-bible-ai");
+    ED.vbBusy="ai";ED.vbMsgId=id;ED.vbErr=false;
+    const d=await ask(st,btn,`Build a strict paleontology Visual Bible for an AI image generator so every shot keeps identical anatomy, scale, and atmosphere (no generic modern lookalikes).
+Species / Subject: ${JSON.stringify(topic)}
+Current style hint: ${JSON.stringify($("#ed-vb-light")?.value.trim()||outlineOf(id)?.flow_style||"")}
+Episode excerpt: ${JSON.stringify(excerpt)}
+Return crisp concrete visual descriptions only (colors, fur/skin texture, skull/jaw/limb proportions, body mass, specific habitat light, and 1 short "not like modern ..." contrast if needed).
+JSON shape: {"species":"scientific and common name","appearance":"40-65 word physical anatomy, markings, scale & texture spec","lighting":"20-35 word camera, biome & lighting spec"}`,null,"Drafting Visual Bible from script…");
+    ED.vbBusy="";
+    if(d&&(d.appearance||d.species)){
+      const species=(d.species||topic).trim(),appearance=(d.appearance||"").trim(),lighting=(d.lighting||$("#ed-vb-light")?.value||"").trim();
+      if(w.folder){
+        const r=await pkPost("/api/edit/hero-ref",{folder:w.folder,action:"save_bible",species,appearance,lighting});
+        if(!r.error){await edScan(id,true);ED.vbMsg="Visual Bible drafted & saved from your script! Now click Generate Hero Reference (or Upload Ref Image) to lock the look.";ED.vbErr=false}
+        else{ED.vbMsg=r.error;ED.vbErr=true}
+      }
+    }
+    edRender();return}
   if(t.closest("#ed-hero-gen")||t.closest("#ed-bible-save")||t.closest("#ed-hero-clear")){
     const id=ED.id,w=work(id);if(!w.folder||ED.vbBusy||ED.auto||ED.genShot)return;
     const action=t.closest("#ed-hero-gen")?"generate":t.closest("#ed-bible-save")?"save_bible":"clear";
@@ -5073,6 +5096,15 @@ $("#p-edit").addEventListener("click",async e=>{const t=e.target;let b;
     const r=await pkPost("/api/video/open",{name,...(sub?{sub}:{})});st.className=r.error?"status err":"status";st.textContent=r.error||`Opened ${sub||"the video folder"} in Explorer.`}});
 $("#p-edit").addEventListener("toggle",e=>{if(e.target.classList?.contains("ed-rules"))ED.rules=e.target.open},true);
 $("#p-edit").addEventListener("change",async e=>{
+  if(e.target.id==="ed-hero-in"){const f=e.target.files?.[0],id=ED.id,w=work(id);e.target.value="";if(!f||!w.folder)return;
+    const species=$("#ed-vb-species")?.value.trim()||scTopic(id)||"",lighting=$("#ed-vb-light")?.value.trim()||outlineOf(id)?.flow_style||"";
+    ED.vbBusy="up";ED.vbMsgId=id;ED.vbErr=false;ED.vbMsg=`Uploading ${f.name} as Hero Reference…`;edRender();
+    try{const res=await fetch(`/api/edit/hero-ref-upload?folder=${encodeURIComponent(w.folder)}&species=${encodeURIComponent(species)}&lighting=${encodeURIComponent(lighting)}`,{method:"POST",headers:{"X-Terra":"1"},body:f});
+      const j=await res.json().catch(()=>({error:"Upload failed."}));
+      if(!res.ok||j.error){ED.vbMsg=j.error||"Could not upload reference image.";ED.vbErr=true}
+      else{await edScan(id,true);ED.vbMsg=`Uploaded ${f.name} → locked as 03 Images\\${j.file}!`;ED.vbErr=false}
+    }catch(err){ED.vbMsg=String(err);ED.vbErr=true}
+    ED.vbBusy="";edRender();return}
   if(e.target.id==="ed-attach-in"){const f=e.target.files?.[0],id=ED.id,w=work(id),shot=ED.attachShot;if(!f||!w.folder||!shot)return;
     const ext=(f.name.split(".").pop()||"").toLowerCase();
     ED.covMsg=`Attaching ${f.name} to Shot ${shot}…`;ED.covErr=false;ED.covMsgId=id;edRender();
@@ -5407,6 +5439,24 @@ function renderSocial(){
 }
 
 /* Growth Planner */
+const SOC_PILLAR_TAGS={"Size Scale":"#PrehistoricGiants","Predator vs Human":"#ApexPredator","Fossil Mystery":"#FossilDiscovery","Extinction & Survival":"#ExtinctAnimals"};
+function socHashtags(topic,pillar,brand){
+  const tags=[],seen=new Set(),add=raw=>{const w=String(raw||"").replace(/[^A-Za-z0-9_]/g,"");if(w.length<2)return;const k=w.toLowerCase();if(seen.has(k))return;seen.add(k);tags.push("#"+w)};
+  const rawTopic=String(topic||"").trim(),main=rawTopic.split(/\(|:|-/)[0].trim();
+  const pascal=s=>String(s||"").split(/[^A-Za-z0-9]+/).filter(Boolean).map(w=>w[0].toUpperCase()+w.slice(1)).join("");
+  if(main)add(pascal(main.split(/\s+/).slice(0,2).join(" ")));
+  const subM=rawTopic.match(/\(([^)]+)\)/);
+  if(subM)add(pascal(subM[1].split(/\s+/).slice(-2).join(" ")));
+  if(SOC_PILLAR_TAGS[pillar])add(SOC_PILLAR_TAGS[pillar]);
+  ["PrehistoricAnimals","Paleontology","NaturalHistory",pascal(brand||socBrand())].forEach(add);
+  return tags.slice(0,6).join(" ");
+}
+function socWithHashtags(caption,topic,pillar,brand){
+  const c=String(caption||"").trim();
+  if(/#[A-Za-z0-9_]{2,}/.test(c))return c;
+  const tags=socHashtags(topic,pillar,brand);
+  return c?(tags?`${c}\n\n${tags}`:c):tags;
+}
 function starterPackSpecs(p){
   const brand=socBrand(),w=p?work(p.id):{},n=p?narrOf(p.id):null,rawTxt=n?narrText(n):"";
   const topic=(w.topic||p?.title||"Prehistoric Giant").split(":")[0].trim();
@@ -5420,37 +5470,37 @@ function starterPackSpecs(p){
     {platform:"Facebook",format:"Reel 9:16",pillar:"Predator vs Human",date:d(1),timeWib:"19:00",
       title:`${topic}: Cold Open Shock Hook (45s)`,
       hook3s:hookLine.slice(0,180),
-      caption:`${thumbTxt}. ${hookLine}\n\nWatch how fossil evidence tests whether ${topic} actually hunted dangerous prey or ruled crowded habitats.`,
+      caption:socWithHashtags(`${thumbTxt}. ${hookLine}\n\nWatch how fossil evidence tests whether ${topic} actually hunted dangerous prey or ruled crowded habitats.`,topic,"Predator vs Human",brand),
       firstComment:`Watch the full documentary episode on YouTube (${brand}): ${fullTitle}`},
     {platform:"Facebook",format:"Photo Card 4:5",pillar:"Size Scale",date:d(2),timeWib:"21:00",
       title:`${topic}: 4:5 Scale Fact Card`,
       hook3s:`${thumbTxt} - Visual size breakdown`,
-      caption:`${topic} beside modern wildlife.\n\nMost viewers underestimate the sheer scale hidden in the fossil record.\n\nSave this card for our full episode.`,
+      caption:socWithHashtags(`${topic} beside modern wildlife.\n\nMost viewers underestimate the sheer scale hidden in the fossil record.\n\nSave this card for our full episode.`,topic,"Size Scale",brand),
       firstComment:`Full 15-minute documentary episodes drop on YouTube (${brand}).`},
     {platform:"Facebook",format:"Reel 9:16",pillar:"Size Scale",date:d(3),timeWib:"07:00",
       title:`${topic}: Weight Comparison Cut (35s)`,
       hook3s:`How heavy was ${topic} compared to today's largest survivors?`,
-      caption:`Modern relatives look small next to ${topic}. Here are the verified skeletal estimates from the field.`,
+      caption:socWithHashtags(`Modern relatives look small next to ${topic}. Here are the verified skeletal estimates from the field.`,topic,"Size Scale",brand),
       firstComment:`Full breakdown in our documentary "${fullTitle}" on YouTube.`},
     {platform:"Facebook",format:"Native 3-5m",pillar:"Fossil Mystery",date:d(4),timeWib:"19:00",
       title:`${topic}: Act 1+2 Native Mini-Doc (4 min)`,
       hook3s:midLine.slice(0,180),
-      caption:`How did paleontologists reconstruct ${topic} from surviving fossils?\n\nWatch the full 4-minute detective breakdown right here on Facebook.`,
+      caption:socWithHashtags(`How did paleontologists reconstruct ${topic} from surviving fossils?\n\nWatch the full 4-minute detective breakdown right here on Facebook.`,topic,"Fossil Mystery",brand),
       firstComment:`Prefer the complete 15-minute documentary? Search ${brand} on YouTube.`},
     {platform:"Facebook",format:"Photo Card 4:5",pillar:"Fossil Mystery",date:d(5),timeWib:"21:00",
       title:`${topic}: Key Fossil Evidence Card`,
       hook3s:`What physical fossils revealed after decades of study`,
-      caption:`Anatomy never lies in paleontology.\n\n${midLine}\n\nShare this if prehistoric natural history belongs in your feed.`,
+      caption:socWithHashtags(`Anatomy never lies in paleontology.\n\n${midLine}\n\nShare this if prehistoric natural history belongs in your feed.`,topic,"Fossil Mystery",brand),
       firstComment:`Full episode title: "${fullTitle}".`},
     {platform:"Instagram",format:"Reel 9:16",pillar:"Extinction & Survival",date:d(6),timeWib:"07:00",
       title:`${topic}: Why It Vanished Cut (40s)`,
       hook3s:`What finally ended the reign of ${topic}?`,
-      caption:`It was rarely a single cataclysm. Slow climate shifts rewrote the food web around ${topic}.`,
+      caption:socWithHashtags(`It was rarely a single cataclysm. Slow climate shifts rewrote the food web around ${topic}.`,topic,"Extinction & Survival",brand),
       firstComment:`Link to the full documentary is in bio (${brand}).`},
     {platform:"Facebook",format:"Poll / Text",pillar:"Predator vs Human",date:d(7),timeWib:"21:00",
       title:`${topic}: Community Debate Poll`,
       hook3s:`Could ${topic} survive in today's ecosystems?`,
-      caption:`Quick debate for natural history fans:\n\nIf ${topic} lived in modern habitats today, what would limit its survival most?\nA) Climate & habitat loss\nB) Competition with pack predators\nC) Human encroachment\n\nVote A, B, or C in the comments.`,
+      caption:socWithHashtags(`Quick debate for natural history fans:\n\nIf ${topic} lived in modern habitats today, what would limit its survival most?\nA) Climate & habitat loss\nB) Competition with pack predators\nC) Human encroachment\n\nVote A, B, or C in the comments.`,topic,"Predator vs Human",brand),
       firstComment:`Full ${topic} fossil episode is live on YouTube: "${fullTitle}".`}
   ];
 }
@@ -5492,14 +5542,15 @@ async function aiWriteSocialPack(){
 Episode title: ${JSON.stringify(p.title)}
 Source narration excerpt: ${JSON.stringify(txt)}
 Posts to populate (keep exact ids): ${JSON.stringify(itemsDesc)}
-Rules: calm authoritative documentary tone, no emojis, no hype words, no em dashes or en dashes, no hashtags unless max 2 at the very end, put YouTube reference in firstComment (never put URLs in caption).
-JSON shape: {"posts":[{"id":"","hook3s":"<15 words visual+verbal hook","caption":"2-4 short punchy lines","firstComment":"engaging comment referencing full episode"}]}`,null,`AI is writing hooks & captions for ${itemsDesc.length} posts…`);
+Rules: calm authoritative documentary tone, no emojis, no hype words, no em dashes or en dashes, end every caption with 4 to 6 relevant English hashtags (species name, #PrehistoricAnimals, #Paleontology, #NaturalHistory, and channel tag), put YouTube reference in firstComment (never put URLs in caption).
+JSON shape: {"posts":[{"id":"","hook3s":"<15 words visual+verbal hook","caption":"2-4 short punchy lines + hashtags at the end","firstComment":"engaging comment referencing full episode"}]}`,null,`AI is writing hooks & captions for ${itemsDesc.length} posts…`);
   if(!res?.posts?.length)return;
   const byId=new Map(res.posts.map(r=>[r.id,r]));
+  const topicFallback=work(p.id).topic||p.title;
   const updated=socPosts().map(post=>{
     const hit=byId.get(post.id);
     if(!hit)return post;
-    return {...post,hook3s:hit.hook3s||post.hook3s,caption:hit.caption||post.caption,firstComment:hit.firstComment||post.firstComment,status:post.status==="idea"?"draft":post.status};
+    return {...post,hook3s:hit.hook3s||post.hook3s,caption:socWithHashtags(hit.caption||post.caption,topicFallback,post.pillar,socBrand()),firstComment:hit.firstComment||post.firstComment,status:post.status==="idea"?"draft":post.status};
   });
   await saveSocPosts(updated);
   renderSocPlanner();
@@ -6595,7 +6646,7 @@ $("#sa-table")?.addEventListener("click",async e=>{
 });
 
 /* Facebook Page Auto-Publish / Schedule Modal & Triggers */
-let fpPostId=null,fpCanvasDataUrl="";
+let fpPostId=null,fpCanvasDataUrl="",fpTopicMeta={topic:"",pillar:""};
 $("#soc-fb-pill")?.addEventListener("click",()=>{setSettingsTab("channel");show("settings");$("#f-fb")?.scrollIntoView({block:"center"})});
 $("#fp-goto-set")?.addEventListener("click",()=>{$("#fb-pub-dlg").close();setSettingsTab("channel");show("settings");$("#f-fb")?.scrollIntoView({block:"center"})});
 $("#sm-fb-sync")?.addEventListener("click",e=>syncFacebookInsights($("#s-sm-fb"),e.currentTarget));
@@ -6641,7 +6692,12 @@ async function openFbPublishDialog(opts={}){
   if($("#fp-date"))$("#fp-date").value=baseDate;
   if($("#fp-time"))$("#fp-time").value=post?.timeWib||"21:00";
   if($("#fp-mode"))$("#fp-mode").value=opts.canvasDataUrl?"now":"schedule";
-  if($("#fp-caption"))$("#fp-caption").value=opts.caption??post?.caption??"";
+  const rawCap=opts.caption??post?.caption??"";
+  const fpTopic=opts.topic||(post?.videoId?(work(post.videoId).topic||plans().find(x=>x.id===post.videoId)?.title||""):"")||post?.title||$("#sc-headline")?.value||rawCap.split(/[.(:\n]/)[0]||"Prehistoric Giant";
+  const fpPillar=post?.pillar||"";
+  fpTopicMeta={topic:fpTopic,pillar:fpPillar};
+  const fpBrand=CFG.fb_page_name||socBrand();
+  if($("#fp-caption"))$("#fp-caption").value=socWithHashtags(rawCap,fpTopic,fpPillar,fpBrand);
   if($("#fp-comment"))$("#fp-comment").value=opts.comment??post?.firstComment??"";
   if($("#fp-vtitle"))$("#fp-vtitle").value=post?.title||"";
   const st=$("#s-fb-pub");if(st){st.className="status";st.textContent=""}
@@ -6672,13 +6728,25 @@ async function openFbPublishDialog(opts={}){
   $("#fp-caption").focus();
 }
 
+$("#fp-add-tags")?.addEventListener("click",()=>{
+  const ta=$("#fp-caption");if(!ta)return;
+  const p=fpPostId?socPosts().find(x=>x.id===fpPostId):null;
+  const topic=(p?.videoId?(work(p.videoId).topic||plans().find(x=>x.id===p.videoId)?.title||""):"")||fpTopicMeta.topic||p?.title||$("#sc-headline")?.value||ta.value.split(/[.(:\n]/)[0]||"Prehistoric Giant";
+  const pillar=p?.pillar||fpTopicMeta.pillar||"";
+  const tags=socHashtags(topic,pillar,CFG.fb_page_name||socBrand());
+  const cleaned=ta.value.replace(/(?:\s*#[A-Za-z0-9_]{2,})+\s*$/,"").trim();
+  ta.value=cleaned?`${cleaned}\n\n${tags}`:tags;
+  ta.focus();
+});
+
 $("#sc-fb-post")?.addEventListener("click",()=>{
   const cv=$("#soc-card-cv");if(!cv)return;
   let dataUrl="";
   try{dataUrl=cv.toDataURL("image/png")}catch{}
   const brand=($("#sc-brand")?.value??"").trim()||socBrand();
-  const cap=`${$("#sc-kicker")?.value||""}: ${$("#sc-headline")?.value||""}\n\n${$("#sc-fact")?.value||""}\n\nFollow ${brand} for daily prehistoric evidence.`;
-  openFbPublishDialog({canvasDataUrl:dataUrl,caption:cap,comment:`Full documentary episode on YouTube (${brand}).`});
+  const scPid=$("#sc-vid")?.value||"",topic=(scPid?work(scPid).topic:"")||$("#sc-headline")?.value||"Prehistoric Giant";
+  const cap=socWithHashtags(`${$("#sc-kicker")?.value||""}: ${$("#sc-headline")?.value||""}\n\n${$("#sc-fact")?.value||""}\n\nFollow ${brand} for daily prehistoric evidence.`,topic,"Size Scale",brand);
+  openFbPublishDialog({canvasDataUrl:dataUrl,topic,caption:cap,comment:`Full documentary episode on YouTube (${brand}).`});
 });
 
 $("#fb-pub-form")?.addEventListener("submit",async e=>{

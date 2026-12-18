@@ -2229,6 +2229,58 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                 }
             }
         }
+        (Method::Post, "/api/edit/hero-ref-upload") => {
+            let folder = query_param(req.url(), "folder").unwrap_or_default();
+            if !video::valid_name(&folder) {
+                return respond_json(req, 400, json!({"error": "Invalid video folder name."}));
+            }
+            let species = query_param(req.url(), "species").unwrap_or_default();
+            let lighting = query_param(req.url(), "lighting").unwrap_or_default();
+            let mut bytes = Vec::new();
+            const MAX_REF: u64 = 20 * 1024 * 1024;
+            if let Err(e) = req.as_reader().take(MAX_REF + 1).read_to_end(&mut bytes) {
+                return respond_json(req, 400, json!({"error": format!("Could not read image upload: {e}")}));
+            }
+            if bytes.is_empty() || bytes.len() as u64 > MAX_REF {
+                return respond_json(req, 400, json!({"error": "Image file is empty or larger than 20 MB."}));
+            }
+            let (w, h, det_ext) = inspect_image_geometry(&bytes);
+            if !matches!(det_ext, "png" | "jpg" | "webp") {
+                return respond_json(req, 400, json!({"error": "Unsupported image file. Upload a valid PNG, JPEG, or WebP file."}));
+            }
+            let vdir = pack::root(dir).join(&folder);
+            let img_dir = vdir.join(video::SUBS[2]);
+            if let Err(e) = fs::create_dir_all(&img_dir) {
+                return respond_json(req, 500, json!({"error": format!("Could not open 03 Images: {}", video::why(&e))}));
+            }
+            archive_hero_ref(&vdir);
+            let fname = format!("_hero-ref.{det_ext}");
+            if let Err(e) = write_atomic(&img_dir.join(&fname), &bytes) {
+                return respond_json(req, 500, json!({"error": format!("Could not save {fname}: {e}")}));
+            }
+            let mut bible = load_visual_bible(&vdir).unwrap_or_else(|| json!({}));
+            if let Some(obj) = bible.as_object_mut() {
+                let sp = species.trim();
+                let lt = lighting.trim();
+                if !sp.is_empty() {
+                    obj.insert("species".into(), json!(sp.chars().take(120).collect::<String>()));
+                }
+                if !lt.is_empty() {
+                    obj.insert("lighting".into(), json!(lt.chars().take(400).collect::<String>()));
+                }
+                obj.insert("file".into(), json!(fname));
+                obj.insert("updated_at".into(), json!(now()));
+            }
+            let _ = write_atomic(&img_dir.join("_visual-bible.json"), bible.to_string().as_bytes());
+            respond_json(req, 200, json!({
+                "ok": true,
+                "file": fname,
+                "sub": video::SUBS[2],
+                "width": w,
+                "height": h,
+                "bible": bible
+            }))
+        }
         (Method::Post, "/api/edit/audit-visuals") => {
             let v = match read_json(&mut req, 256 * 1024) {
                 Ok(v) => v,
@@ -8496,6 +8548,7 @@ mod tests {
 
         let jpg = vec![0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x0B, 8, 0x02, 0xD0, 0x05, 0x00, 0x03, 0xFF, 0xD9];
         assert_eq!(inspect_image_geometry(&jpg), (1280, 720, "jpg"));
+        assert_eq!(inspect_image_geometry(b"not-an-image"), (0, 0, "bin"));
     }
 
     #[test]
