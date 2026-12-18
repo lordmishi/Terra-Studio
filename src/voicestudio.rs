@@ -284,16 +284,6 @@ pub fn chunks(parts: &[String]) -> Vec<String> {
     out
 }
 
-fn strip_id3(mp3: &[u8]) -> &[u8] {
-    if mp3.len() > 10 && &mp3[..3] == b"ID3" {
-        let size = mp3[6..10].iter().fold(0usize, |n, x| (n << 7) | (*x & 0x7F) as usize);
-        if 10 + size < mp3.len() {
-            return &mp3[10 + size..];
-        }
-    }
-    mp3
-}
-
 /// Checks /health and loads available voices and installed TTS engines from VoiceStudio.
 pub fn info(raw_url: &str) -> Result<Value, String> {
     let base = base_url(raw_url)?;
@@ -359,12 +349,13 @@ pub fn speak(c: &Config, parts: &[String], voice_override: &str) -> Result<eleve
     let voice = if voice_override.is_empty() { c.voicestudio_voice.as_str() } else { voice_override };
     let voice = if voice.is_empty() { "default" } else { voice };
     let model = if c.voicestudio_model.is_empty() { DEFAULT_MODEL } else { c.voicestudio_model.as_str() };
-    let pieces = chunks(parts);
+    let spoken_parts: Vec<String> = parts.iter().map(|p| eleven::apply_pronunciations(p, &c.pronunciations)).collect();
+    let pieces = chunks(&spoken_parts);
     if pieces.is_empty() {
         return Err("The script is empty.".into());
     }
 
-    let mut audio: Vec<u8> = Vec::new();
+    let mut raw_chunks: Vec<Vec<u8>> = Vec::with_capacity(pieces.len());
     for (i, text) in pieces.iter().enumerate() {
         let body = json!({
             "model": model,
@@ -373,29 +364,44 @@ pub fn speak(c: &Config, parts: &[String], voice_override: &str) -> Result<eleve
             "response_format": "mp3",
             "language": "en"
         });
-        match agent()
-            .post(&format!("{base}/v1/audio/speech"))
-            .set("content-type", "application/json")
-            .send_json(body)
-        {
-            Ok(r) => {
-                let mut buf = Vec::new();
-                r.into_reader()
-                    .take(80 * 1024 * 1024)
-                    .read_to_end(&mut buf)
-                    .map_err(|e| friendly(&base, 0, &e.to_string()))?;
-                if buf.is_empty() {
-                    return Err("VoiceStudio returned empty audio.".into());
+        let mut best: Vec<u8> = Vec::new();
+        let mut best_secs = 0.0f64;
+        for attempt in 0..2 {
+            match agent()
+                .post(&format!("{base}/v1/audio/speech"))
+                .set("content-type", "application/json")
+                .send_json(body.clone())
+            {
+                Ok(r) => {
+                    let mut buf = Vec::new();
+                    r.into_reader()
+                        .take(80 * 1024 * 1024)
+                        .read_to_end(&mut buf)
+                        .map_err(|e| friendly(&base, 0, &e.to_string()))?;
+                    if buf.is_empty() {
+                        return Err("VoiceStudio returned empty audio.".into());
+                    }
+                    let clean = eleven::strip_mp3_meta(&buf);
+                    let secs = eleven::mp3_seconds(&clean).unwrap_or(0.0);
+                    if best.is_empty() || secs > best_secs {
+                        best = clean;
+                        best_secs = secs;
+                    }
+                    if attempt == 0 && eleven::is_truncated(text, secs) {
+                        continue;
+                    }
+                    break;
                 }
-                audio.extend_from_slice(if i == 0 { &buf } else { strip_id3(&buf) });
+                Err(ureq::Error::Status(code, r)) => {
+                    let msg = friendly(&base, code, &r.into_string().unwrap_or_default());
+                    return Err(if i == 0 { msg } else { format!("{msg} (stopped at part {} of {})", i + 1, pieces.len()) });
+                }
+                Err(e) => return Err(friendly(&base, 0, &e.to_string())),
             }
-            Err(ureq::Error::Status(code, r)) => {
-                let msg = friendly(&base, code, &r.into_string().unwrap_or_default());
-                return Err(if i == 0 { msg } else { format!("{msg} (stopped at part {} of {})", i + 1, pieces.len()) });
-            }
-            Err(e) => return Err(friendly(&base, 0, &e.to_string())),
         }
+        raw_chunks.push(best);
     }
+    let audio = eleven::join_mp3(&raw_chunks);
 
     let chars: usize = pieces.iter().map(|p| p.chars().count()).sum();
     Ok(eleven::Spoken { audio, chars, chunks: pieces.len() })
@@ -489,6 +495,7 @@ pub struct ActAudio {
     pub chars: usize,
     pub chunks: usize,
     pub cues: Vec<pack::Cue>,
+    pub cues_source: &'static str,
 }
 
 pub fn speak_act(c: &Config, text: &str) -> Result<ActAudio, String> {
@@ -498,13 +505,17 @@ pub fn speak_act(c: &Config, text: &str) -> Result<ActAudio, String> {
         (words / 2.35).max(1.0)
     });
     let base = base_url(&c.voicestudio_url)?;
-    let cues = transcribe_cues(&base, &spoken.audio).unwrap_or_else(|| proportional_cues(text, seconds));
+    let (cues, cues_source) = match transcribe_cues(&base, &spoken.audio) {
+        Some(c) => (c, "asr"),
+        None => (proportional_cues(text, seconds), "estimated"),
+    };
     Ok(ActAudio {
         audio: spoken.audio,
         seconds,
         chars: spoken.chars,
         chunks: spoken.chunks,
         cues,
+        cues_source,
     })
 }
 

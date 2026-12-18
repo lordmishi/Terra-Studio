@@ -635,6 +635,23 @@ fn compositor(b: &Path) -> PathBuf {
     kit(b).join("node_modules").join("@remotion").join(pkg)
 }
 
+pub fn ffmpeg_cmd(_app: &Path) -> Command {
+    let b = base();
+    let dir = compositor(&b);
+    let exe = dir.join(if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" });
+    if exe.is_file() {
+        return ff(&b, "ffmpeg");
+    }
+    let mut cmd = Command::new("ffmpeg");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    cmd.args(["-hide_banner", "-loglevel", "error"]);
+    cmd
+}
+
 fn ff(b: &Path, tool: &str) -> Command {
     let dir = compositor(b);
     let mut cmd = Command::new(dir.join(if cfg!(windows) { format!("{tool}.exe") } else { tool.to_string() }));
@@ -810,7 +827,7 @@ fn t_voice(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
     let pause = v["pause"].as_f64().filter(|p| (0.0..=5.0).contains(p)).unwrap_or(1.0);
     let tighten = v["tighten"].as_bool().unwrap_or(false);
     let af = if tighten {
-        "silenceremove=stop_periods=-1:stop_duration=0.65:stop_threshold=-42dB,loudnorm=I=-16:TP=-1.5:LRA=11"
+        "silenceremove=stop_periods=-1:stop_duration=0.65:stop_threshold=-48dB:stop_silence=0.35,loudnorm=I=-16:TP=-1.5:LRA=11"
     } else {
         "loudnorm=I=-16:TP=-1.5:LRA=11"
     };
@@ -1108,22 +1125,44 @@ fn closest(name: &str, words: &[(String, f64, f64)]) -> Option<(String, f64, f64
     best
 }
 
-/// Groups Whisper word tokens into documentary subtitle cues (breaking on sentence punctuation or ~6.5 s).
+/// Groups Whisper word tokens into documentary subtitle cues (breaking on silences >= 0.45s, sentence punctuation, or ~6.0 s) and attaches per-word timings (`wt`).
 pub fn build_whisper_cues(words: &[(String, f64, f64)]) -> Vec<Value> {
+    let r3 = |x: f64| (x * 1000.0).round() / 1000.0;
     let mut cues = Vec::new();
     let mut start = 0.0f64;
     let mut end = 0.0f64;
-    let mut buf: Vec<&str> = Vec::new();
-    let flush = |cues: &mut Vec<Value>, buf: &mut Vec<&str>, s: f64, e: f64| {
+    let mut buf: Vec<(String, f64, f64)> = Vec::new();
+    let flush = |cues: &mut Vec<Value>, buf: &mut Vec<(String, f64, f64)>, s: f64, e: f64| {
         if buf.is_empty() {
             return;
         }
-        let text = buf.join(" ").split_whitespace().collect::<Vec<_>>().join(" ");
+        let mut tokens: Vec<&str> = Vec::new();
+        let mut wt: Vec<[f64; 2]> = Vec::new();
+        for (tok, ws, we) in buf.iter() {
+            let parts: Vec<&str> = tok.split_whitespace().collect();
+            if parts.len() <= 1 {
+                if let Some(p) = parts.first() {
+                    tokens.push(*p);
+                    wt.push([r3(*ws), r3((*we).max(*ws))]);
+                }
+            } else {
+                let dur = (*we - *ws).max(0.05);
+                let step = dur / parts.len() as f64;
+                for (pi, p) in parts.iter().enumerate() {
+                    let ps = *ws + step * pi as f64;
+                    let pe = *ws + step * (pi + 1) as f64;
+                    tokens.push(*p);
+                    wt.push([r3(ps), r3(pe.max(ps))]);
+                }
+            }
+        }
+        let text = tokens.join(" ");
         if !text.is_empty() {
             cues.push(json!({
-                "start": (s * 1000.0).round() / 1000.0,
-                "end": (e.max(s + 0.1) * 1000.0).round() / 1000.0,
-                "text": text
+                "start": r3(s),
+                "end": r3(e.max(s + 0.1)),
+                "text": text,
+                "wt": wt
             }));
         }
         buf.clear();
@@ -1133,13 +1172,16 @@ pub fn build_whisper_cues(words: &[(String, f64, f64)]) -> Vec<Value> {
         if w.is_empty() {
             continue;
         }
+        if !buf.is_empty() && *ws - end >= 0.45 && end - start >= 0.8 {
+            flush(&mut cues, &mut buf, start, end);
+        }
         if buf.is_empty() {
             start = *ws;
         }
-        end = *we;
-        buf.push(w);
+        end = (*we).max(*ws);
+        buf.push((w.to_string(), *ws, (*we).max(*ws)));
         let punct = w.ends_with(['.', '!', '?']);
-        if (punct && end - start >= 1.5) || (end - start >= 6.5 && buf.len() >= 6) || buf.len() >= 18 {
+        if (punct && end - start >= 1.2) || (end - start >= 6.0 && buf.len() >= 6) || buf.len() >= 18 {
             flush(&mut cues, &mut buf, start, end);
         }
     }
@@ -1155,15 +1197,27 @@ fn t_cues(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
     if acts.is_empty() || acts.len() > 40 {
         return Err("No act audio files were sent.".into());
     }
+    let scripts: Vec<String> = v["scripts"]
+        .as_array()
+        .map(|a| a.iter().map(|x| x.as_str().unwrap_or("").to_string()).collect())
+        .unwrap_or_default();
+    let vocab = v["vocab"].as_str().unwrap_or("");
     let mut out = Vec::with_capacity(acts.len());
     for (i, f) in acts.iter().enumerate() {
         let src = input(d, video::NARR, f, &["mp3", "wav"])?;
-        let words = listen(b, id, &src, &format!("act {} of {} for exact cues", i + 1, acts.len()))?;
-        let secs = edit::sound_info(&src)
-            .map(|(s, _, _)| (s * 1000.0).round() / 1000.0)
+        let raw_words = listen(b, id, &src, &format!("act {} of {} for exact cues", i + 1, acts.len()))?;
+        let act_script = scripts.get(i).map(|s| s.as_str()).unwrap_or("");
+        let words = if !act_script.is_empty() || !vocab.is_empty() {
+            snap_words_to_script(raw_words, act_script, vocab)
+        } else {
+            raw_words
+        };
+        let secs = probe(b, &src)
+            .map(|(s, _, _, _)| (s * 1000.0).round() / 1000.0)
+            .or_else(|| edit::sound_info(&src).map(|(s, _, _)| (s * 1000.0).round() / 1000.0))
             .unwrap_or_else(|| words.last().map(|w| w.2).unwrap_or(0.0));
         let cues = build_whisper_cues(&words);
-        out.push(json!({"file": f, "seconds": secs, "cues": cues, "words": words.len()}));
+        out.push(json!({"file": f, "seconds": secs, "cues": cues, "words": words.len(), "cues_source": "whisper"}));
     }
     Ok(json!({"acts": out}))
 }
@@ -1355,7 +1409,290 @@ fn t_ytshort(b: &Path, id: u64, d: &Path, has_folder: bool, v: &Value) -> Result
     Ok(json!({"file": fname, "dir": target_dir.display().to_string(), "captions": !ws.is_empty(), "note": note}))
 }
 
-/// Renders a complete 1920x1080 rough-cut MP4 directly into 08 Premiere using local FFmpeg.
+#[derive(Debug, PartialEq, Eq)]
+pub enum RoughOp {
+    Gap(i64),
+    Shot { index: usize, frames: i64 },
+}
+
+/// Converts fractional shot spans into exact cumulative integer video frames aligned to probed act audio durations.
+pub fn plan_roughcut_frames(
+    shots: &[(Option<usize>, f64, f64)],
+    js_act_secs: &[f64],
+    real_act_secs: &[f64],
+    pause: f64,
+    fps: i64,
+) -> Vec<RoughOp> {
+    let fps = fps.max(1);
+    let n_acts = js_act_secs.len().min(real_act_secs.len());
+    let mut js_start = Vec::with_capacity(n_acts);
+    let mut real_start = Vec::with_capacity(n_acts);
+    let (mut jt, mut rt) = (0.0f64, 0.0f64);
+    for a in 0..n_acts {
+        js_start.push(jt);
+        real_start.push(rt);
+        jt += js_act_secs[a].max(0.0) + pause;
+        rt += real_act_secs[a].max(0.0) + pause;
+    }
+    let real_total = if n_acts > 0 { (rt - pause).max(0.0) } else { 0.0 };
+
+    let mut ops = Vec::with_capacity(shots.len() + n_acts + 1);
+    let mut cursor_f: i64 = 0;
+    let mut cursor_s: f64 = 0.0;
+    for (i, &(act_opt, raw_s, raw_e)) in shots.iter().enumerate() {
+        let s = if raw_s.is_finite() { raw_s.max(0.0) } else { cursor_s };
+        let e = if raw_e.is_finite() && raw_e > s { raw_e } else { s + 4.0 };
+        cursor_s = e;
+        let act = act_opt.filter(|&a| a < n_acts).or_else(|| {
+            if n_acts == 0 {
+                return None;
+            }
+            let mid = (s + e) * 0.5;
+            let mut hit = n_acts - 1;
+            for a in 0..n_acts {
+                if mid <= js_start[a] + js_act_secs[a].max(0.0) + pause * 0.5 {
+                    hit = a;
+                    break;
+                }
+            }
+            Some(hit)
+        });
+        let (real_s, real_e) = match act {
+            Some(a) if js_act_secs[a] > 0.05 && real_act_secs[a] > 0.05 => {
+                let scale = real_act_secs[a] / js_act_secs[a];
+                let rs = real_start[a] + (s - js_start[a]).clamp(0.0, js_act_secs[a]) * scale;
+                let re = real_start[a] + (e - js_start[a]).clamp(0.0, js_act_secs[a]) * scale;
+                (rs, re.max(rs + 0.05))
+            }
+            _ => (s, e),
+        };
+        let sf = (real_s * fps as f64).round() as i64;
+        let ef = (real_e * fps as f64).round() as i64;
+        if sf > cursor_f {
+            ops.push(RoughOp::Gap(sf - cursor_f));
+            cursor_f = sf;
+        }
+        let shot_f = (ef - cursor_f).max(1);
+        ops.push(RoughOp::Shot { index: i, frames: shot_f });
+        cursor_f += shot_f;
+    }
+    if real_total > 0.0 {
+        let total_f = (real_total * fps as f64).round() as i64;
+        if total_f > cursor_f {
+            ops.push(RoughOp::Gap(total_f - cursor_f));
+        }
+    }
+    ops
+}
+
+fn png_crc32(data: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for &byte in data {
+        crc ^= byte as u32;
+        for _ in 0..8 {
+            crc = if (crc & 1) != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+        }
+    }
+    !crc
+}
+
+/// Builds a tiny valid 1x1 8-bit RGB PNG so blank filler segments work without FFmpeg's `color` lavfi filter.
+pub fn make_solid_png(r: u8, g: u8, b: u8) -> Vec<u8> {
+    let mut out = vec![137, 80, 78, 71, 13, 10, 26, 10];
+    let push_chunk = |out: &mut Vec<u8>, kind: &[u8; 4], body: &[u8]| {
+        out.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        let start = out.len();
+        out.extend_from_slice(kind);
+        out.extend_from_slice(body);
+        let crc = png_crc32(&out[start..]);
+        out.extend_from_slice(&crc.to_be_bytes());
+    };
+    let ihdr = [0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0];
+    push_chunk(&mut out, b"IHDR", &ihdr);
+    let raw = [0u8, r, g, b];
+    let (mut s1, mut s2) = (1u32, 0u32);
+    for &x in &raw {
+        s1 = (s1 + x as u32) % 65521;
+        s2 = (s2 + s1) % 65521;
+    }
+    let adler = (s2 << 16) | s1;
+    let mut idat = vec![0x78, 0x01, 0x01, 0x04, 0x00, 0xFB, 0xFF];
+    idat.extend_from_slice(&raw);
+    idat.extend_from_slice(&adler.to_be_bytes());
+    push_chunk(&mut out, b"IDAT", &idat);
+    push_chunk(&mut out, b"IEND", &[]);
+    out
+}
+
+/// Finds an installed bold sans-serif font path escaped for FFmpeg `drawtext`.
+fn find_system_font() -> Option<String> {
+    let candidates = [
+        "C:/Windows/Fonts/arialbd.ttf",
+        "C:/Windows/Fonts/segoeuib.ttf",
+        "C:/Windows/Fonts/arial.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    ];
+    for c in candidates {
+        if Path::new(c).is_file() {
+            return Some(c.replace(':', "\\:"));
+        }
+    }
+    None
+}
+
+fn esc_drawtext(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 8);
+    for ch in s.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            ':' => out.push_str("\\:"),
+            '\'' => out.push('\u{2019}'),
+            '%' => out.push_str("\\%"),
+            ';' => out.push_str("\\;"),
+            ',' => out.push_str("\\,"),
+            '\r' | '\n' => out.push(' '),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+/// Builds FFmpeg `drawbox` + `drawtext` chain for V3 documentary lower-thirds & Act title cards.
+/// Each entry: `(title, subtitle, start_sec, end_sec, is_act_card)`.
+fn build_v3_text_filter(overlays: &[(String, String, f64, f64, bool)], font_escaped: &str) -> String {
+    let mut parts = Vec::new();
+    for (title, sub, start, end, is_act) in overlays {
+        let t_esc = esc_drawtext(title.trim());
+        if t_esc.is_empty() {
+            continue;
+        }
+        let s_esc = esc_drawtext(sub.trim());
+        let en = format!("between(t\\,{start:.3}\\,{end:.3})");
+        if *is_act {
+            let h = if s_esc.is_empty() { 82 } else { 116 };
+            let y = 956 - h;
+            parts.push(format!("drawbox=x=72:y={y}:w=820:h={h}:color=black@0.72:t=fill:enable='{en}'"));
+            parts.push(format!("drawbox=x=72:y={y}:w=6:h={h}:color=0xFFB413@0.95:t=fill:enable='{en}'"));
+            parts.push(format!(
+                "drawtext=fontfile='{font_escaped}':text='{t_esc}':x=98:y={}:fontsize=36:fontcolor=0xFAF2DE:enable='{en}'",
+                y + 18
+            ));
+            if !s_esc.is_empty() {
+                parts.push(format!(
+                    "drawtext=fontfile='{font_escaped}':text='{s_esc}':x=98:y={}:fontsize=22:fontcolor=0xFFB413:enable='{en}'",
+                    y + 68
+                ));
+            }
+        } else {
+            parts.push(format!("drawbox=x=72:y=876:w=660:h=74:color=black@0.76:t=fill:enable='{en}'"));
+            parts.push(format!("drawbox=x=72:y=876:w=5:h=74:color=0xFFB413@0.95:t=fill:enable='{en}'"));
+            parts.push(format!(
+                "drawtext=fontfile='{font_escaped}':text='{t_esc}':x=94:y=896:fontsize=30:fontcolor=white:enable='{en}'"
+            ));
+        }
+    }
+    parts.join(",")
+}
+
+/// Builds a smooth alternating Ken Burns slow-zoom filter (100% <-> 107%, R4) for rough-cut still images,
+/// optionally appending smooth act fade-in/fade-out transitions.
+fn roughcut_image_vf(frames: i64, index: usize) -> String {
+    let d = frames.max(1);
+    let zoom_expr = if index % 2 == 0 {
+        format!("1+0.07*on/{d}")
+    } else {
+        format!("1.07-0.07*on/{d}")
+    };
+    format!(
+        "scale=2560:1440:force_original_aspect_ratio=increase,crop=2560:1440,zoompan=z='{zoom_expr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={d}:s=1920x1080:fps=30,format=yuv420p"
+    )
+}
+
+fn append_act_fades(base_vf: &str, frames: i64, act_start: bool, act_end: bool) -> String {
+    if frames < 36 || (!act_start && !act_end) {
+        return base_vf.to_string();
+    }
+    let mut out = base_vf.to_string();
+    if act_start {
+        out.push_str(",fade=t=in:st=0:d=0.35");
+    }
+    if act_end {
+        let out_st = (frames as f64 / 30.0 - 0.35).max(0.0);
+        out.push_str(&format!(",fade=t=out:st={out_st:.3}:d=0.35"));
+    }
+    out
+}
+
+/// Builds an FFmpeg filter_complex graph mixing joined narration (`[0:a]`) with placed A2/A3/A4 Sound library beds,
+/// optional `sidechaincompress` BGM auto-ducking, and `-14 LUFS` `loudnorm`.
+fn build_audio_mix_graph(beds: &[(&str, f64, f64, f64)], duck_bgm: bool) -> String {
+    if beds.is_empty() {
+        return "[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,loudnorm=I=-14:TP=-1.5:LRA=11[o]".into();
+    }
+    let has_a4 = duck_bgm && beds.iter().any(|(tr, _, _, _)| *tr == "A4");
+    let mut graph = String::new();
+    let mut other_labels = Vec::new();
+    let mut bgm_labels = Vec::new();
+    if has_a4 {
+        graph.push_str("[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asplit=2[narr][sc];");
+        other_labels.push("[narr]".to_string());
+    } else {
+        graph.push_str("[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a0];");
+        other_labels.push("[a0]".to_string());
+    }
+    for (idx, (track, start, end, in_s)) in beds.iter().enumerate() {
+        let inp = idx + 1;
+        let dur = (end - start).max(0.25);
+        let in_off = in_s.max(0.0);
+        let gain = match (*track, has_a4) {
+            ("A2", _) => "-6dB",
+            ("A3", _) => "-22dB",
+            (_, true) => "-15dB",
+            _ => "-18dB",
+        };
+        let fade = (dur * 0.15).clamp(0.05, 0.6);
+        let out_st = (dur - fade).max(0.0);
+        let delay_ms = (start.max(0.0) * 1000.0).round() as u64;
+        graph.push_str(&format!(
+            "[{inp}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=start={in_off:.3}:duration={dur:.3},asetpts=PTS-STARTPTS,afade=t=in:st=0:d={fade:.3},afade=t=out:st={out_st:.3}:d={fade:.3},volume={gain}"
+        ));
+        if delay_ms > 0 {
+            graph.push_str(&format!(",adelay={delay_ms}|{delay_ms}"));
+        }
+        let lbl = format!("[b{inp}]");
+        graph.push_str(&format!("{lbl};"));
+        if has_a4 && *track == "A4" {
+            bgm_labels.push(lbl);
+        } else {
+            other_labels.push(lbl);
+        }
+    }
+    if has_a4 && !bgm_labels.is_empty() {
+        if bgm_labels.len() == 1 {
+            graph.push_str(&format!(
+                "{}[sc]sidechaincompress=threshold=0.03:ratio=4:attack=35:release=350[bgm_ducked];",
+                bgm_labels[0]
+            ));
+        } else {
+            let joined = bgm_labels.join("");
+            let n_bgm = bgm_labels.len();
+            graph.push_str(&format!(
+                "{joined}amix=inputs={n_bgm}:duration=longest:dropout_transition=0:normalize=0[bgm_raw];[bgm_raw][sc]sidechaincompress=threshold=0.03:ratio=4:attack=35:release=350[bgm_ducked];"
+            ));
+        }
+        other_labels.push("[bgm_ducked]".to_string());
+    }
+    let total_inputs = other_labels.len();
+    graph.push_str(&format!(
+        "{}amix=inputs={total_inputs}:duration=first:dropout_transition=0:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[o]",
+        other_labels.join("")
+    ));
+    graph
+}
+
+/// Renders a complete 1920x1080 final documentary MP4 directly into 08 Premiere using local FFmpeg.
+/// Features alternating Ken Burns slow zoom, act fades, A1-A4 mix with BGM sidechain ducking at -14 LUFS,
+/// V2 infographics overlays, and V3 lower-third title/label cards.
 fn t_roughcut(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
     let acts: Vec<String> = v["acts"]
         .as_array()
@@ -1369,6 +1706,7 @@ fn t_roughcut(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
         return Err("Rough cut needs between 1 and 800 shots.".into());
     }
     let pause = v["pause"].as_f64().filter(|p| (0.0..=5.0).contains(p)).unwrap_or(1.0);
+    let want_duck = v["duck_bgm"].as_bool().unwrap_or(true);
     let work = b.join("work");
     fs::create_dir_all(&work).map_err(|e| video::why(&e))?;
 
@@ -1377,10 +1715,23 @@ fn t_roughcut(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
         j.pct = 5.0;
     });
     let mut act_paths = Vec::with_capacity(acts.len());
+    let mut real_act_secs = Vec::with_capacity(acts.len());
     for a in &acts {
-        act_paths.push(input(d, video::NARR, a, &["mp3", "wav"])?);
+        let p = input(d, video::NARR, a, &["mp3", "wav"])?;
+        let s = probe(b, &p)
+            .map(|(sec, _, _, _)| sec)
+            .or_else(|| edit::sound_info(&p).map(|(sec, _, _)| sec))
+            .unwrap_or(0.0);
+        real_act_secs.push(s);
+        act_paths.push(p);
     }
-    let audio_out = work.join(format!("rc-audio-{id}.m4a"));
+    let js_act_secs: Vec<f64> = v["act_secs"]
+        .as_array()
+        .filter(|a| a.len() == acts.len())
+        .map(|a| a.iter().map(|x| x.as_f64().unwrap_or(0.0)).collect())
+        .unwrap_or_else(|| real_act_secs.clone());
+    // Remotion's FFmpeg supports `mp4` muxing (not `ipod`/`.m4a`), so store the joined AAC stream in an audio-only `.mp4`.
+    let narr_out = work.join(format!("rc-narr-{id}.mp4"));
     let mut ac = ff(b, "ffmpeg");
     ac.arg("-y");
     for p in &act_paths {
@@ -1399,80 +1750,266 @@ fn t_roughcut(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
         graph.push_str(&format!("[a{i}]"));
     }
     graph.push_str(&format!("concat=n={n}:v=0:a=1[o]"));
-    ac.args(["-filter_complex", &graph, "-map", "[o]", "-c:a", "aac", "-b:a", "192k"]).arg(&audio_out);
+    ac.args(["-filter_complex", &graph, "-map", "[o]", "-vn", "-c:a", "aac", "-b:a", "192k"]).arg(&narr_out);
     ff_run(ac).map_err(|e| format!("Could not join rough-cut audio. {e}"))?;
 
-    let mut segs = Vec::with_capacity(shots.len() + acts.len());
+    // Collect valid A2 (SFX), A3 (Ambience), A4 (Music) beds from Sound library and mix at -14 LUFS with optional sidechain ducking.
+    let lib_dir = d.parent().map(|p| p.join("Sound library"));
+    let mut valid_beds: Vec<(PathBuf, &'static str, f64, f64, f64)> = Vec::new();
+    if let (Some(ldir), Some(arr)) = (lib_dir.as_ref().filter(|p| p.is_dir()), v["audio_beds"].as_array()) {
+        for item in arr.iter().take(48) {
+            let file = item["file"].as_str().unwrap_or("");
+            let track_str = item["track"].as_str().unwrap_or("");
+            let start = item["start"].as_f64().unwrap_or(-1.0);
+            let end = item["end"].as_f64().unwrap_or(-1.0);
+            let in_s = item["in"].as_f64().unwrap_or(0.0).max(0.0);
+            let track: &'static str = match track_str {
+                "A2" => "A2",
+                "A3" => "A3",
+                "A4" => "A4",
+                _ => continue,
+            };
+            if !video::valid_file(file) || !start.is_finite() || !end.is_finite() || end - start < 0.25 {
+                continue;
+            }
+            let p = ldir.join(file);
+            if p.is_file() {
+                valid_beds.push((p, track, start.max(0.0), end, in_s));
+            }
+        }
+    }
+
+    let mixed_out = work.join(format!("rc-audio-{id}.mp4"));
+    let mut beds_mixed = 0usize;
+    let mut used_ducking = false;
+    let run_mix = |duck: bool| -> bool {
+        let mut mc = ff(b, "ffmpeg");
+        mc.arg("-y").arg("-i").arg(&narr_out);
+        for (p, _, _, _, _) in &valid_beds {
+            mc.arg("-i").arg(p);
+        }
+        let specs: Vec<(&str, f64, f64, f64)> = valid_beds.iter().map(|(_, tr, s, e, i)| (*tr, *s, *e, *i)).collect();
+        let mix_graph = build_audio_mix_graph(&specs, duck);
+        mc.args(["-filter_complex", &mix_graph, "-map", "[o]", "-vn", "-c:a", "aac", "-b:a", "192k"]).arg(&mixed_out);
+        ff_run(mc).is_ok() && mixed_out.is_file()
+    };
+    let has_a4 = valid_beds.iter().any(|(_, tr, _, _, _)| *tr == "A4");
+    let audio_out = if want_duck && has_a4 && run_mix(true) {
+        beds_mixed = valid_beds.len();
+        used_ducking = true;
+        mixed_out.clone()
+    } else {
+        let _ = fs::remove_file(&mixed_out);
+        if run_mix(false) {
+            beds_mixed = valid_beds.len();
+            mixed_out.clone()
+        } else {
+            let _ = fs::remove_file(&mixed_out);
+            narr_out.clone()
+        }
+    };
+
+    let blank_path = work.join(format!("rc-blank-{id}.png"));
+    if let Err(e) = fs::write(&blank_path, make_solid_png(13, 11, 10)) {
+        let _ = fs::remove_file(&narr_out);
+        let _ = fs::remove_file(&mixed_out);
+        return Err(video::why(&e));
+    }
+
+    let shot_specs: Vec<(Option<usize>, f64, f64)> = shots
+        .iter()
+        .map(|s| {
+            (
+                s["act"].as_u64().map(|x| x as usize),
+                s["start"].as_f64().unwrap_or(f64::NAN),
+                s["end"].as_f64().unwrap_or(f64::NAN),
+            )
+        })
+        .collect();
+    let ops = plan_roughcut_frames(&shot_specs, &js_act_secs, &real_act_secs, pause, 30);
+
+    let mut segs = Vec::with_capacity(ops.len());
     let total_shots = shots.len();
-    let mut cursor = 0.0_f64;
-    let cleanup = |audio: &Path, list: &Path, items: &[PathBuf]| {
-        let _ = fs::remove_file(audio);
+    let v1_out = work.join(format!("rough-cut-v1-{id}.mp4"));
+    let cleanup = |narr: &Path, mixed: &Path, v1: &Path, list: &Path, blank: &Path, items: &[PathBuf]| {
+        let _ = fs::remove_file(narr);
+        let _ = fs::remove_file(mixed);
+        let _ = fs::remove_file(v1);
         let _ = fs::remove_file(list);
+        let _ = fs::remove_file(blank);
         for seg in items {
             let _ = fs::remove_file(seg);
         }
     };
+    let render_blank = |out_seg: &Path, frames: i64| -> Result<(), String> {
+        let mut bc = ff(b, "ffmpeg");
+        bc.arg("-y")
+            .args(["-loop", "1", "-i"])
+            .arg(&blank_path)
+            .args([
+                "-frames:v",
+                &frames.to_string(),
+                "-r",
+                "30",
+                "-video_track_timescale",
+                "30000",
+                "-vf",
+                "scale=1920:1080,format=yuv420p",
+                "-an",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-crf",
+                "26",
+            ])
+            .arg(out_seg);
+        ff_run(bc)
+    };
     let list_file = work.join(format!("rc-list-{id}.txt"));
-    for (i, s) in shots.iter().enumerate() {
-        let start = s["start"].as_f64().unwrap_or(cursor);
-        let end = s["end"].as_f64().unwrap_or(start + 4.0);
-        if start > cursor + 0.05 {
-            let gap = (start - cursor).clamp(0.05, 10.0);
-            let gap_seg = work.join(format!("rc-gap-{id}-{i}.mp4"));
-            let mut gc = ff(b, "ffmpeg");
-            gc.arg("-y")
-                .args(["-f", "lavfi", "-i", &format!("color=c=#0d0b0a:s=1920x1080:r=30:d={gap:.3}"), "-vf", "format=yuv420p", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26"])
-                .arg(&gap_seg);
-            if let Err(e) = ff_run(gc) {
-                cleanup(&audio_out, &list_file, &segs);
-                return Err(format!("Rough cut pause before shot {} failed. {e}", i + 1));
+    let ops_len = ops.len();
+    for (op_i, op) in ops.iter().enumerate() {
+        match *op {
+            RoughOp::Gap(frames) => {
+                let gap_seg = work.join(format!("rc-gap-{id}-{op_i}.mp4"));
+                if let Err(e) = render_blank(&gap_seg, frames) {
+                    cleanup(&narr_out, &mixed_out, &v1_out, &list_file, &blank_path, &segs);
+                    return Err(format!("Rough cut pause segment {op_i} failed. {e}"));
+                }
+                segs.push(gap_seg);
             }
-            segs.push(gap_seg);
+            RoughOp::Shot { index: i, frames } => {
+                let act_start = i == 0 || op_i == 0 || matches!(ops.get(op_i.wrapping_sub(1)), Some(RoughOp::Gap(_)));
+                let act_end = op_i + 1 >= ops_len || matches!(ops.get(op_i + 1), Some(RoughOp::Gap(_)));
+                update(id, |j| {
+                    j.msg = format!("Rendering shot {} of {}", i + 1, total_shots);
+                    j.pct = 10.0 + (i as f64 / total_shots as f64) * 68.0;
+                });
+                let s = &shots[i];
+                let seg = work.join(format!("rc-seg-{id}-{i}.mp4"));
+                let sub = s["sub"].as_str().unwrap_or("");
+                let file = s["file"].as_str().unwrap_or("");
+                let src_opt = if !file.is_empty() && [video::SUBS[2], video::SUBS[3], video::SUBS[4]].contains(&sub) {
+                    input(d, sub, file, &["mp4", "mov", "m4v", "jpg", "jpeg", "png", "webp"]).ok()
+                } else {
+                    None
+                };
+                let f_str = frames.to_string();
+                let static_vf = append_act_fades(
+                    "scale=1920:1080:force_original_aspect_ratio=increase,scale=max(1920\\,iw):max(1080\\,ih),crop=1920:1080,format=yuv420p",
+                    frames,
+                    act_start,
+                    act_end,
+                );
+                let encoded = match src_opt {
+                    Some(ref p) => {
+                        let is_vid = VIDEO_EXT.contains(&ext_of(&p.to_string_lossy()).as_str());
+                        if is_vid {
+                            let mut vc = ff(b, "ffmpeg");
+                            vc.arg("-y")
+                                .args(["-stream_loop", "-1", "-i"])
+                                .arg(p)
+                                .args([
+                                    "-frames:v",
+                                    &f_str,
+                                    "-r",
+                                    "30",
+                                    "-video_track_timescale",
+                                    "30000",
+                                    "-vf",
+                                    &static_vf,
+                                    "-an",
+                                    "-c:v",
+                                    "libx264",
+                                    "-preset",
+                                    "ultrafast",
+                                    "-crf",
+                                    "23",
+                                ])
+                                .arg(&seg);
+                            match ff_run(vc) {
+                                Ok(()) => Ok(()),
+                                Err(_) => {
+                                    let _ = fs::remove_file(&seg);
+                                    render_blank(&seg, frames)
+                                }
+                            }
+                        } else {
+                            // Still image: render with smooth alternating Ken Burns slow zoom (100% <-> 107%) + act fade transitions.
+                            let kb_vf = append_act_fades(&roughcut_image_vf(frames, i), frames, act_start, act_end);
+                            let mut kb = ff(b, "ffmpeg");
+                            kb.arg("-y")
+                                .arg("-i")
+                                .arg(p)
+                                .args([
+                                    "-frames:v",
+                                    &f_str,
+                                    "-r",
+                                    "30",
+                                    "-video_track_timescale",
+                                    "30000",
+                                    "-vf",
+                                    &kb_vf,
+                                    "-an",
+                                    "-c:v",
+                                    "libx264",
+                                    "-preset",
+                                    "ultrafast",
+                                    "-crf",
+                                    "23",
+                                ])
+                                .arg(&seg);
+                            match ff_run(kb) {
+                                Ok(()) => Ok(()),
+                                Err(_) => {
+                                    let _ = fs::remove_file(&seg);
+                                    let mut vc = ff(b, "ffmpeg");
+                                    vc.arg("-y")
+                                        .args(["-loop", "1", "-i"])
+                                        .arg(p)
+                                        .args([
+                                            "-frames:v",
+                                            &f_str,
+                                            "-r",
+                                            "30",
+                                            "-video_track_timescale",
+                                            "30000",
+                                            "-vf",
+                                            &static_vf,
+                                            "-an",
+                                            "-c:v",
+                                            "libx264",
+                                            "-preset",
+                                            "ultrafast",
+                                            "-crf",
+                                            "23",
+                                        ])
+                                        .arg(&seg);
+                                    match ff_run(vc) {
+                                        Ok(()) => Ok(()),
+                                        Err(_) => {
+                                            let _ = fs::remove_file(&seg);
+                                            render_blank(&seg, frames)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    None => render_blank(&seg, frames),
+                };
+                if let Err(e) = encoded {
+                    cleanup(&narr_out, &mixed_out, &v1_out, &list_file, &blank_path, &segs);
+                    return Err(format!("Rough cut shot {} failed. {e}", i + 1));
+                }
+                segs.push(seg);
+            }
         }
-        let dur = (end - start).clamp(0.4, 60.0);
-        cursor = start + dur;
-        update(id, |j| {
-            j.msg = format!("Rendering shot {} of {}", i + 1, total_shots);
-            j.pct = 10.0 + (i as f64 / total_shots as f64) * 75.0;
-        });
-        let seg = work.join(format!("rc-seg-{id}-{i}.mp4"));
-        let sub = s["sub"].as_str().unwrap_or("");
-        let file = s["file"].as_str().unwrap_or("");
-        let src_opt = if !file.is_empty() && [video::SUBS[2], video::SUBS[3], video::SUBS[4]].contains(&sub) {
-            input(d, sub, file, &["mp4", "mov", "m4v", "jpg", "jpeg", "png", "webp"]).ok()
-        } else {
-            None
-        };
-        let mut vc = ff(b, "ffmpeg");
-        vc.arg("-y");
-        match src_opt {
-            Some(ref p) if VIDEO_EXT.contains(&ext_of(&p.to_string_lossy()).as_str()) => {
-                vc.args(["-stream_loop", "-1", "-i"])
-                    .arg(p)
-                    .args(["-t", &format!("{dur:.3}"), "-vf", "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=#0d0b0a,fps=30,format=yuv420p", "-an", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23"])
-                    .arg(&seg);
-            }
-            Some(ref p) => {
-                vc.args(["-loop", "1", "-i"])
-                    .arg(p)
-                    .args(["-t", &format!("{dur:.3}"), "-vf", "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=#0d0b0a,fps=30,format=yuv420p", "-an", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23"])
-                    .arg(&seg);
-            }
-            None => {
-                vc.args(["-f", "lavfi", "-i", &format!("color=c=#0d0b0a:s=1920x1080:r=30:d={dur:.3}"), "-vf", "format=yuv420p", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26"])
-                    .arg(&seg);
-            }
-        }
-        if let Err(e) = ff_run(vc) {
-            cleanup(&audio_out, &list_file, &segs);
-            return Err(format!("Rough cut shot {} failed. {e}", i + 1));
-        }
-        segs.push(seg);
     }
 
     update(id, |j| {
-        j.msg = "Assembling rough-cut.mp4".into();
-        j.pct = 90.0;
+        j.msg = "Assembling Final Documentary MP4".into();
+        j.pct = 82.0;
     });
     let list_body = segs
         .iter()
@@ -1480,22 +2017,145 @@ fn t_roughcut(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
         .collect::<Vec<_>>()
         .join("\n");
     if let Err(e) = fs::write(&list_file, list_body) {
-        cleanup(&audio_out, &list_file, &segs);
+        cleanup(&narr_out, &mixed_out, &v1_out, &list_file, &blank_path, &segs);
         return Err(video::why(&e));
     }
-    let out = work.join(format!("rough-cut-{id}.mp4"));
     let mut mc = ff(b, "ffmpeg");
     mc.args(["-y", "-f", "concat", "-safe", "0", "-i"])
         .arg(&list_file)
         .arg("-i")
         .arg(&audio_out)
         .args(["-c:v", "copy", "-c:a", "copy", "-shortest", "-movflags", "+faststart"])
+        .arg(&v1_out);
+    if let Err(e) = ff_run(mc) {
+        cleanup(&narr_out, &mixed_out, &v1_out, &list_file, &blank_path, &segs);
+        return Err(format!("Could not assemble rough-cut.mp4. {e}"));
+    }
+
+    // Optional V2 Infographics overlay + V3 Lower-Third Title Cards (falls back cleanly to V1+Audio if either fails).
+    let mut valid_overlays: Vec<(PathBuf, f64, f64, bool)> = Vec::new();
+    if let Some(arr) = v["overlays"].as_array() {
+        for item in arr.iter().take(24) {
+            let file = item["file"].as_str().unwrap_or("");
+            let start = item["start"].as_f64().unwrap_or(-1.0);
+            let end = item["end"].as_f64().unwrap_or(-1.0);
+            if file.is_empty() || !start.is_finite() || !end.is_finite() || end - start < 0.25 {
+                continue;
+            }
+            if let Ok(p) = input(d, video::SUBS[4], file, &["mp4", "mov", "m4v", "png", "jpg", "jpeg", "webp"]) {
+                let is_vid = VIDEO_EXT.contains(&ext_of(&p.to_string_lossy()).as_str());
+                valid_overlays.push((p, start.max(0.0), end, is_vid));
+            }
+        }
+    }
+    let mut valid_labels: Vec<(String, String, f64, f64, bool)> = Vec::new();
+    if let Some(arr) = v["text_overlays"].as_array() {
+        for item in arr.iter().take(30) {
+            let text = item["text"].as_str().unwrap_or("").trim().chars().take(72).collect::<String>();
+            let subtitle = item["subtitle"].as_str().unwrap_or("").trim().chars().take(72).collect::<String>();
+            let start = item["start"].as_f64().unwrap_or(-1.0);
+            let end = item["end"].as_f64().unwrap_or(-1.0);
+            let is_act = item["kind"].as_str() == Some("act");
+            if text.is_empty() || !start.is_finite() || !end.is_finite() || end - start < 0.5 {
+                continue;
+            }
+            valid_labels.push((text, subtitle, start.max(0.0), end, is_act));
+        }
+    }
+    let v3_chain = if !valid_labels.is_empty() {
+        find_system_font()
+            .map(|fp| build_v3_text_filter(&valid_labels, &fp))
+            .filter(|s| !s.is_empty())
+    } else {
+        None
+    };
+
+    let out = work.join(format!("rough-cut-{id}.mp4"));
+    let mut overlays_applied = 0usize;
+    let mut labels_applied = 0usize;
+    let run_composite = |include_v3: bool| -> bool {
+        let mut oc = ff(b, "ffmpeg");
+        oc.arg("-y").arg("-i").arg(&v1_out);
+        let mut ov_graph = String::from("[0:v]format=yuv420p[base0];");
+        for (idx, (p, start, end, is_vid)) in valid_overlays.iter().enumerate() {
+            let inp = idx + 1;
+            if *is_vid {
+                oc.args(["-itsoffset", &format!("{start:.3}"), "-i"]).arg(p);
+            } else {
+                oc.args(["-loop", "1", "-i"]).arg(p);
+            }
+            ov_graph.push_str(&format!(
+                "[{inp}:v]scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=black@0,format=yuva420p[ov{inp}];[base{idx}][ov{inp}]overlay=0:0:eof_action=pass:enable='between(t,{start:.3},{end:.3})'[base{inp}];"
+            ));
+        }
+        let last_idx = valid_overlays.len();
+        if include_v3 {
+            if let Some(ref txt_f) = v3_chain {
+                ov_graph.push_str(&format!("[base{last_idx}]{txt_f},format=yuv420p[vout]"));
+            } else {
+                ov_graph.push_str(&format!("[base{last_idx}]format=yuv420p[vout]"));
+            }
+        } else {
+            ov_graph.push_str(&format!("[base{last_idx}]format=yuv420p[vout]"));
+        }
+        oc.args([
+            "-filter_complex",
+            &ov_graph,
+            "-map",
+            "[vout]",
+            "-map",
+            "0:a",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "21",
+            "-c:a",
+            "copy",
+            "-shortest",
+            "-movflags",
+            "+faststart",
+        ])
         .arg(&out);
-    let mux = ff_run(mc).map_err(|e| format!("Could not assemble rough-cut.mp4. {e}"));
-    cleanup(&audio_out, &list_file, &segs);
-    mux?;
-    let saved = place(&out, &d.join(video::SUBS[7]), "rough-cut.mp4")?;
-    Ok(json!({"file": saved, "shots": total_shots}))
+        ff_run(oc).is_ok() && out.is_file()
+    };
+
+    let final_src = if !valid_overlays.is_empty() || v3_chain.is_some() {
+        update(id, |j| {
+            j.msg = format!("Compositing V2/V3 layers ({} infographics, {} titles)", valid_overlays.len(), valid_labels.len());
+            j.pct = 92.0;
+        });
+        if v3_chain.is_some() && run_composite(true) {
+            overlays_applied = valid_overlays.len();
+            labels_applied = valid_labels.len();
+            &out
+        } else {
+            let _ = fs::remove_file(&out);
+            if !valid_overlays.is_empty() && run_composite(false) {
+                overlays_applied = valid_overlays.len();
+                &out
+            } else {
+                let _ = fs::remove_file(&out);
+                &v1_out
+            }
+        }
+    } else {
+        &v1_out
+    };
+
+    let saved = place(final_src, &d.join(video::SUBS[7]), "rough-cut.mp4");
+    cleanup(&narr_out, &mixed_out, &v1_out, &list_file, &blank_path, &segs);
+    let _ = fs::remove_file(&out);
+    let saved = saved?;
+    Ok(json!({
+        "file": saved,
+        "shots": total_shots,
+        "beds": beds_mixed,
+        "ducked": used_ducking,
+        "overlays": overlays_applied,
+        "labels": labels_applied,
+    }))
 }
 
 #[cfg(test)]
@@ -1614,5 +2274,126 @@ mod tests {
 
         let zhou2 = vec![("Joe".into(), 1.0, 1.2), ("C".into(), 1.2, 1.4), ("ud".into(), 1.4, 1.6), ("ian".into(), 1.6, 1.9)];
         assert_eq!(snap_words_to_script(zhou2, "The cave of Zhoukoudian near Beijing.", "")[0].0, "Zhoukoudian");
+    }
+
+    #[test]
+    fn build_whisper_cues_emits_word_timings_and_splits_on_pause() {
+        let words = vec![
+            ("Long".into(), 0.0, 0.25),
+            ("before".into(), 0.25, 0.6),
+            ("humans".into(), 0.6, 1.0),
+            ("arrived,".into(), 1.0, 1.4),
+            // 0.6s pause triggers clean cue split.
+            ("giants".into(), 2.0, 2.5),
+            ("roamed".into(), 2.5, 2.9),
+            ("the".into(), 2.9, 3.1),
+            ("earth.".into(), 3.1, 3.6),
+        ];
+        let cues = build_whisper_cues(&words);
+        assert_eq!(cues.len(), 2);
+        assert_eq!(cues[0]["text"], "Long before humans arrived,");
+        assert_eq!(cues[0]["wt"].as_array().unwrap().len(), 4);
+        assert_eq!(cues[0]["wt"][2], json!([0.6, 1.0]));
+        assert_eq!(cues[1]["text"], "giants roamed the earth.");
+        assert_eq!(cues[1]["wt"].as_array().unwrap().len(), 4);
+    }
+
+    #[test]
+    fn plan_roughcut_frames_has_zero_cumulative_drift() {
+        // 3 acts with subtle JS vs FFprobe mismatch + 1.0s pauses, split into 99 fractional shots.
+        let js_acts = [33.0, 33.0, 33.0];
+        let real_acts = [33.333, 32.800, 33.867];
+        let pause = 1.0;
+        let mut shots = Vec::new();
+        for a in 0..3usize {
+            let base = a as f64 * (33.0 + pause);
+            for k in 0..33usize {
+                let s = base + (k as f64 / 33.0) * 33.0;
+                let e = base + ((k + 1) as f64 / 33.0) * 33.0;
+                shots.push((Some(a), s, e));
+            }
+        }
+        let ops = plan_roughcut_frames(&shots, &js_acts, &real_acts, pause, 30);
+        let total_frames: i64 = ops.iter().map(|op| match op {
+            RoughOp::Gap(f) => *f,
+            RoughOp::Shot { frames, .. } => *frames,
+        }).sum();
+        let expected_real_total = real_acts.iter().sum::<f64>() + 2.0 * pause;
+        let expected_frames = (expected_real_total * 30.0).round() as i64;
+        assert_eq!(total_frames, expected_frames);
+        // Pauses between Act 1->2 and Act 2->3 should each produce a Gap op.
+        let gaps: Vec<i64> = ops.iter().filter_map(|op| match op {
+            RoughOp::Gap(f) => Some(*f),
+            _ => None,
+        }).collect();
+        assert_eq!(gaps, vec![30, 30]);
+    }
+
+    #[test]
+    fn make_solid_png_has_valid_signature_and_chunks() {
+        let png = make_solid_png(13, 11, 10);
+        assert!(png.starts_with(&[137, 80, 78, 71, 13, 10, 26, 10]));
+        assert!(png.windows(4).any(|w| w == b"IHDR"));
+        assert!(png.windows(4).any(|w| w == b"IDAT"));
+        assert!(png.ends_with(&[0, 0, 0, 0, b'I', b'E', b'N', b'D', 0xAE, 0x42, 0x60, 0x82]));
+    }
+
+    #[test]
+    fn roughcut_ken_burns_alternates_direction() {
+        let z_in = roughcut_image_vf(150, 0);
+        assert!(z_in.contains("zoompan=z='1+0.07*on/150'"));
+        assert!(z_in.contains(":d=150:s=1920x1080:fps=30"));
+        let z_out = roughcut_image_vf(150, 1);
+        assert!(z_out.contains("zoompan=z='1.07-0.07*on/150'"));
+    }
+
+    #[test]
+    fn audio_mix_graph_scales_tracks_and_normalizes() {
+        let empty = build_audio_mix_graph(&[], false);
+        assert!(empty.contains("loudnorm=I=-14:TP=-1.5:LRA=11[o]"));
+
+        let g = build_audio_mix_graph(
+            &[
+                ("A4", 0.0, 60.0, 0.0),
+                ("A3", 5.0, 25.0, 0.0),
+                ("A2", 12.5, 15.0, 0.0),
+            ],
+            false,
+        );
+        assert!(g.contains("volume=-18dB"));
+        assert!(g.contains("volume=-22dB,adelay=5000|5000"));
+        assert!(g.contains("volume=-6dB,adelay=12500|12500"));
+        assert!(g.contains("amix=inputs=4:duration=first"));
+        assert!(g.contains("loudnorm=I=-14:TP=-1.5:LRA=11[o]"));
+    }
+
+    #[test]
+    fn audio_mix_graph_with_sidechain_ducking() {
+        let g = build_audio_mix_graph(
+            &[
+                ("A4", 0.0, 60.0, 0.0),
+                ("A3", 5.0, 25.0, 0.0),
+            ],
+            true,
+        );
+        assert!(g.contains("asplit=2[narr][sc]"));
+        assert!(g.contains("sidechaincompress=threshold=0.03:ratio=4"));
+        assert!(g.contains("[bgm_ducked]"));
+        assert!(g.contains("loudnorm=I=-14:TP=-1.5:LRA=11[o]"));
+    }
+
+    #[test]
+    fn v3_text_filter_escapes_colons_and_quotes() {
+        let f = build_v3_text_filter(
+            &[
+                ("Act 1: Cold Open".into(), "Smilodon's Ambush".into(), 0.5, 5.0, true),
+                ("Pleistocene · 12,000 YA".into(), String::new(), 18.0, 22.5, false),
+            ],
+            "C\\:/Windows/Fonts/arialbd.ttf",
+        );
+        assert!(f.contains("drawbox=x=72:y=840"));
+        assert!(f.contains("Act 1\\: Cold Open"));
+        assert!(f.contains("Smilodon\u{2019}s Ambush"));
+        assert!(f.contains("12\\,000 YA"));
     }
 }

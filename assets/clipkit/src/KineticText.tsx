@@ -12,6 +12,10 @@ export type KineticTextProps = Base & {
 const SERIF = 'Georgia, "Times New Roman", serif';
 const CREAM = "#f5f0d0";
 const GOLD = "#f3a847";
+const cleanText = (s?: string) => {
+  const t = (s || "").trim();
+  return /^\[[^\]]+\]$/.test(t) ? "" : t;
+};
 
 export const KineticText: React.FC<KineticTextProps> = ({
   background,
@@ -21,6 +25,10 @@ export const KineticText: React.FC<KineticTextProps> = ({
   tail,
   layout = "center",
 }) => {
+  kicker = cleanText(kicker);
+  lead = cleanText(lead);
+  emphasis = cleanText(emphasis);
+  tail = cleanText(tail);
   const frame = useCurrentFrame();
   const { durationInFrames } = useVideoConfig();
 

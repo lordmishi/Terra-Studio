@@ -1,0 +1,388 @@
+//! Local CLI AI engine for Terra Studio.
+//! Invokes installed `claude` (Claude Code) and `gemini` (Gemini CLI) executables
+//! using the user's existing subscription/account login with zero extra API keys.
+
+use serde_json::{json, Value};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GeminiRunner {
+    NodeScript { node: PathBuf, script: PathBuf },
+    Command(PathBuf),
+}
+
+impl GeminiRunner {
+    pub fn display_path(&self) -> String {
+        match self {
+            GeminiRunner::NodeScript { script, .. } => script.display().to_string(),
+            GeminiRunner::Command(cmd) => cmd.display().to_string(),
+        }
+    }
+}
+
+fn find_in_path(names: &[&str]) -> Option<PathBuf> {
+    let path_var = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path_var) {
+        for name in names {
+            let p = dir.join(name);
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+/// Locates the user's Claude Code CLI executable without spawning any subprocess.
+pub fn find_claude_cli() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            let exe = PathBuf::from(appdata)
+                .join("npm")
+                .join("node_modules")
+                .join("@anthropic-ai")
+                .join("claude-code")
+                .join("bin")
+                .join("claude.exe");
+            if exe.is_file() {
+                return Some(exe);
+            }
+        }
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            let exe = PathBuf::from(local).join("Programs").join("claude").join("claude.exe");
+            if exe.is_file() {
+                return Some(exe);
+            }
+        }
+        if let Some(home) = std::env::var_os("USERPROFILE") {
+            let exe = PathBuf::from(home).join(".local").join("bin").join("claude.exe");
+            if exe.is_file() {
+                return Some(exe);
+            }
+        }
+        if let Some(p) = find_in_path(&["claude.exe", "claude.cmd"]) {
+            return Some(p);
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        if let Some(p) = find_in_path(&["claude"]) {
+            return Some(p);
+        }
+    }
+    None
+}
+
+/// Locates Gemini CLI, preferring `node.exe` + `bundle/gemini.js` on Windows to avoid `.cmd` quoting bugs.
+pub fn find_gemini_cli() -> Option<GeminiRunner> {
+    #[cfg(windows)]
+    {
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            let npm = PathBuf::from(&appdata).join("npm");
+            let js = npm
+                .join("node_modules")
+                .join("@google")
+                .join("gemini-cli")
+                .join("bundle")
+                .join("gemini.js");
+            if js.is_file() {
+                let bundled_node = npm.join("node.exe");
+                if let Some(node) = bundled_node.is_file().then_some(bundled_node).or_else(|| find_in_path(&["node.exe"])) {
+                    return Some(GeminiRunner::NodeScript { node, script: js });
+                }
+            }
+            let cmd = npm.join("gemini.cmd");
+            if cmd.is_file() {
+                return Some(GeminiRunner::Command(cmd));
+            }
+        }
+        if let Some(p) = find_in_path(&["gemini.exe", "gemini.cmd"]) {
+            return Some(GeminiRunner::Command(p));
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        if let Some(p) = find_in_path(&["gemini"]) {
+            return Some(GeminiRunner::Command(p));
+        }
+    }
+    None
+}
+
+pub fn status() -> Value {
+    let claude = find_claude_cli();
+    let gemini = find_gemini_cli();
+    json!({
+        "has_claude_cli": claude.is_some(),
+        "claude_cli_path": claude.map(|p| p.display().to_string()).unwrap_or_default(),
+        "has_gemini_cli": gemini.is_some(),
+        "gemini_cli_path": gemini.map(|g| g.display_path()).unwrap_or_default(),
+    })
+}
+
+pub fn claude_args(model: &str, test: bool) -> Vec<String> {
+    let mut args = vec![
+        "-p".to_string(),
+        "--output-format".to_string(),
+        "text".to_string(),
+        "--no-session-persistence".to_string(),
+        "--setting-sources".to_string(),
+        "user".to_string(),
+        "--strict-mcp-config".to_string(),
+    ];
+    let m = model.trim();
+    if !m.is_empty() {
+        args.push("--model".to_string());
+        args.push(m.to_string());
+    }
+    if test {
+        args.push("--effort".to_string());
+        args.push("low".to_string());
+    }
+    args
+}
+
+pub fn gemini_args(model: &str) -> Vec<String> {
+    let mut args = vec![
+        "-p".to_string(),
+        "Follow the instructions provided on stdin and reply only with the requested output.".to_string(),
+        "-o".to_string(),
+        "text".to_string(),
+    ];
+    let m = model.trim();
+    if !m.is_empty() {
+        args.push("-m".to_string());
+        args.push(m.to_string());
+    }
+    args
+}
+
+pub fn strip_ansi(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            if chars.peek() == Some(&'[') {
+                chars.next();
+                while let Some(n) = chars.next() {
+                    if n.is_ascii_alphabetic() {
+                        break;
+                    }
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+pub fn friendly_cli_error(provider: &str, raw_out: &str, raw_err: &str, status_code: Option<i32>) -> String {
+    let combined = format!("{}\n{}", strip_ansi(raw_err), strip_ansi(raw_out));
+    let lower = combined.to_ascii_lowercase();
+    if provider == "gemini_cli" {
+        if lower.contains("please set an auth method") || lower.contains("gemini_api_key") || lower.contains("google_genai_use_gca") {
+            return "Gemini CLI is installed, but not signed in yet. Open Terminal, run 'gemini' once to sign in with your Google account, then click Test connection again.".into();
+        }
+    } else if provider == "claude_cli" {
+        if lower.contains("failed to authenticate") || lower.contains("not logged in") || lower.contains("403") {
+            let detail = combined.lines().find(|l| !l.trim().is_empty()).unwrap_or("Authentication / model permission error.").trim();
+            return format!(
+                "Claude CLI returned an auth/model error: {detail}. Run 'claude auth login' in Terminal, or leave the Claude CLI model field blank to use your default model."
+            );
+        }
+    }
+    let detail = combined
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .take(3)
+        .collect::<Vec<_>>()
+        .join(" ");
+    if detail.is_empty() {
+        format!(
+            "{} exited{} without returning any output.",
+            if provider == "gemini_cli" { "Gemini CLI" } else { "Claude CLI" },
+            status_code.map(|c| format!(" with code {c}")).unwrap_or_default()
+        )
+    } else {
+        detail.chars().take(420).collect()
+    }
+}
+
+fn run_piped(exe: &Path, pre_args: &[&str], args: &[String], prompt: &str, timeout_secs: u64, label: &str) -> Result<String, (u16, String)> {
+    let mut cmd = Command::new(exe);
+    cmd.args(pre_args)
+        .args(args)
+        .current_dir(std::env::temp_dir())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| (502, format!("Could not start {label}: {e}")))?;
+
+    let mut stdin = child.stdin.take();
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+
+    let prompt_bytes = prompt.as_bytes().to_vec();
+    let w_handle = thread::spawn(move || {
+        if let Some(mut s) = stdin.take() {
+            let _ = s.write_all(&prompt_bytes);
+            let _ = s.flush();
+        }
+    });
+    let out_handle = thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(mut s) = stdout {
+            let _ = s.read_to_end(&mut buf);
+        }
+        String::from_utf8_lossy(&buf).into_owned()
+    });
+    let err_handle = thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(mut s) = stderr {
+            let _ = s.read_to_end(&mut buf);
+        }
+        String::from_utf8_lossy(&buf).into_owned()
+    });
+
+    let start = Instant::now();
+    let deadline = Duration::from_secs(timeout_secs);
+    let exit_status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break Ok(st),
+            Ok(None) => {
+                if start.elapsed() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break Err((504, format!("{label} timed out after {timeout_secs}s.")));
+                }
+                thread::sleep(Duration::from_millis(60));
+            }
+            Err(e) => {
+                let _ = child.kill();
+                break Err((502, format!("Failed waiting for {label}: {e}")));
+            }
+        }
+    };
+
+    let _ = w_handle.join();
+    let raw_out = out_handle.join().unwrap_or_default();
+    let raw_err = err_handle.join().unwrap_or_default();
+    let status = exit_status?;
+
+    let clean = strip_ansi(&raw_out).trim().to_string();
+    let provider_id = if label.contains("Gemini") { "gemini_cli" } else { "claude_cli" };
+    if !status.success() || clean.is_empty() {
+        return Err((502, friendly_cli_error(provider_id, &clean, &raw_err, status.code())));
+    }
+    if provider_id == "claude_cli"
+        && (clean.starts_with("Failed to authenticate") || clean.contains("API Error: 403"))
+    {
+        return Err((502, friendly_cli_error(provider_id, &clean, &raw_err, status.code())));
+    }
+    Ok(clean)
+}
+
+pub fn generate_claude(model_override: &str, prompt: &str, test: bool) -> (u16, Value) {
+    if prompt.trim().is_empty() {
+        return (400, json!({"error": "The request is empty."}));
+    }
+    let Some(exe) = find_claude_cli() else {
+        return (400, json!({"error": "Claude CLI was not found on this PC. Install Claude Code (npm i -g @anthropic-ai/claude-code) and run 'claude auth login' once."}));
+    };
+    let args = claude_args(model_override, test);
+    let timeout = if test { 90 } else { 360 };
+    match run_piped(&exe, &[], &args, prompt, timeout, "Claude CLI") {
+        Ok(text) => {
+            let m = if model_override.trim().is_empty() { "Claude CLI (default)" } else { model_override.trim() };
+            (200, json!({"text": text, "model": m, "provider": "claude_cli", "usage": {}}))
+        }
+        Err((code, msg)) => (code, json!({"error": msg})),
+    }
+}
+
+pub fn generate_gemini(model_override: &str, prompt: &str, test: bool) -> (u16, Value) {
+    if prompt.trim().is_empty() {
+        return (400, json!({"error": "The request is empty."}));
+    }
+    let Some(runner) = find_gemini_cli() else {
+        return (400, json!({"error": "Gemini CLI was not found on this PC. Install it (npm i -g @google/gemini-cli) and sign in by running 'gemini' once in Terminal."}));
+    };
+    let args = gemini_args(model_override);
+    let timeout = if test { 90 } else { 360 };
+    let res = match &runner {
+        GeminiRunner::NodeScript { node, script } => {
+            let s = script.to_string_lossy().into_owned();
+            run_piped(node, &[s.as_str()], &args, prompt, timeout, "Gemini CLI")
+        }
+        GeminiRunner::Command(cmd) => run_piped(cmd, &[], &args, prompt, timeout, "Gemini CLI"),
+    };
+    match res {
+        Ok(text) => {
+            let m = if model_override.trim().is_empty() { "Gemini CLI (default)" } else { model_override.trim() };
+            (200, json!({"text": text, "model": m, "provider": "gemini_cli", "usage": {}}))
+        }
+        Err((code, msg)) => (code, json!({"error": msg})),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn claude_args_omits_model_when_empty_and_sets_low_effort_on_test() {
+        let def_args = claude_args("", false);
+        assert!(!def_args.contains(&"--model".to_string()));
+        assert!(!def_args.contains(&"--effort".to_string()));
+        assert!(def_args.contains(&"-p".to_string()));
+        assert!(def_args.contains(&"--strict-mcp-config".to_string()));
+
+        let custom = claude_args("sonnet", true);
+        assert!(custom.windows(2).any(|w| w == ["--model", "sonnet"]));
+        assert!(custom.windows(2).any(|w| w == ["--effort", "low"]));
+    }
+
+    #[test]
+    fn gemini_args_uses_non_empty_prompt_flag_and_optional_model() {
+        let a1 = gemini_args("");
+        assert_eq!(a1[0], "-p");
+        assert!(!a1[1].is_empty());
+        assert!(!a1.contains(&"-m".to_string()));
+
+        let a2 = gemini_args("gemini-2.5-pro");
+        assert!(a2.windows(2).any(|w| w == ["-m", "gemini-2.5-pro"]));
+    }
+
+    #[test]
+    fn friendly_cli_error_guides_gemini_auth_and_claude_403() {
+        let gem = friendly_cli_error("gemini_cli", "", "Please set an Auth method in settings.json", Some(1));
+        assert!(gem.contains("run 'gemini' once"));
+
+        let cl = friendly_cli_error("claude_cli", "Failed to authenticate. API Error: 403 model blocked", "", Some(1));
+        assert!(cl.contains("claude auth login"));
+        assert!(cl.contains("model field blank"));
+    }
+
+    #[test]
+    fn strip_ansi_cleans_terminal_codes() {
+        assert_eq!(strip_ansi("\x1b[32mOK\x1b[0m"), "OK");
+    }
+}

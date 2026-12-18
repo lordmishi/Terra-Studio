@@ -20,7 +20,7 @@ const PREBUILT: [(&str, &str); 6] = [
     ("Puck", "Upbeat, conversational voice"),
     ("Aoede", "Warm, calm narrative voice"),
 ];
-const CHUNK_CHARS: usize = 1800;
+const CHUNK_CHARS: usize = 900;
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -401,10 +401,43 @@ pub fn speak_act(c: &Config, text: &str, style_override: &str) -> Result<(voices
     } else {
         c.gemini_tts_style.trim()
     };
-    let parts_txt = split_chunks(text);
+    let spoken_text = eleven::apply_pronunciations(text, &c.pronunciations);
+    let parts_txt = split_chunks(&spoken_text);
     let mut wavs = Vec::with_capacity(parts_txt.len());
     for part in &parts_txt {
-        wavs.push(synth_chunk(&key, &m, voice, style, part)?);
+        let mut best = synth_chunk(&key, &m, voice, style, part)?;
+        let mut best_s = edit::wav_info(&best, best.len() as u64).map(|(s, _, _)| s).unwrap_or(0.0);
+        if eleven::is_truncated(part, best_s) {
+            // Retry once; if still cut short and long enough, split in half so Gemini finishes every word.
+            if let Ok(retry) = synth_chunk(&key, &m, voice, style, part) {
+                let rs = edit::wav_info(&retry, retry.len() as u64).map(|(s, _, _)| s).unwrap_or(0.0);
+                if rs > best_s {
+                    best = retry;
+                    best_s = rs;
+                }
+            }
+            if eleven::is_truncated(part, best_s) && part.chars().count() > 220 {
+                let mut mid = part.len() / 2;
+                while mid > 0 && !part.is_char_boundary(mid) {
+                    mid -= 1;
+                }
+                let split_at = part[..mid].rfind(['.', '!', '?', ';', ',']).map(|p| p + 1)
+                    .or_else(|| part[..mid].rfind(' '))
+                    .unwrap_or(mid);
+                let (a, b) = (part[..split_at].trim(), part[split_at..].trim());
+                if !a.is_empty() && !b.is_empty() {
+                    if let (Ok(wa), Ok(wb)) = (synth_chunk(&key, &m, voice, style, a), synth_chunk(&key, &m, voice, style, b)) {
+                        if let Ok(joined) = concat_wav(&[wa, wb]) {
+                            let js = edit::wav_info(&joined, joined.len() as u64).map(|(s, _, _)| s).unwrap_or(0.0);
+                            if js > best_s {
+                                best = joined;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        wavs.push(best);
     }
     let wav = concat_wav(&wavs)?;
     let seconds = edit::wav_info(&wav, wav.len() as u64)
@@ -422,6 +455,7 @@ pub fn speak_act(c: &Config, text: &str, style_override: &str) -> Result<(voices
             chars: text.chars().count(),
             chunks: parts_txt.len(),
             cues,
+            cues_source: "estimated",
         },
         ext,
     ))

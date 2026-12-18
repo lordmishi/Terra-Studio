@@ -17,9 +17,12 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tiny_http::{Header, Method, Request, Response, Server};
 
+mod cli_ai;
 mod clip;
+mod facebook;
 mod flow;
 mod geminitts;
+mod stock;
 mod voicestudio;
 
 const PAGE: &str = concat!(
@@ -46,8 +49,12 @@ struct Config {
     api_key: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     api_key_dpapi: String,
-    /// "claude", "gemini", or "" to pick automatically from the saved keys.
+    /// "claude", "gemini", "kie", "claude_cli", "gemini_cli", "manual", or "".
     provider: String,
+    #[serde(default)]
+    claude_cli_model: String,
+    #[serde(default)]
+    gemini_cli_model: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     gemini_key: String,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -78,11 +85,18 @@ struct Config {
     gemini_tts_voice_name: String,
     gemini_tts_model: String,
     gemini_tts_style: String,
+    /// Line-based "term = phonetic" pronunciation rules applied before sending text to any TTS engine.
+    #[serde(default)]
+    pronunciations: String,
     /// KIE.ai: one prepaid key for Claude text, images and video clips.
     #[serde(skip_serializing_if = "String::is_empty")]
     kie_key: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     kie_key_dpapi: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pexels_key: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pexels_key_dpapi: String,
     kie_model: String,
     /// "gemini" (default), "kie", or "flow": who makes thumbnail images.
     image_provider: String,
@@ -103,6 +117,19 @@ struct Config {
     yt_synced: u64,
     /// Google ended the permission (every 7 days while the Google app is in Testing).
     yt_expired: bool,
+    /// Facebook Page (Meta Graph API v22.0).
+    fb_app_id: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    fb_app_secret: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    fb_app_secret_dpapi: String,
+    fb_page_id: String,
+    fb_page_name: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    fb_page_token: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    fb_page_token_dpapi: String,
+    fb_synced: u64,
     model: String,
     effort: String,
     profile: Value,
@@ -114,6 +141,8 @@ impl Default for Config {
             api_key: String::new(),
             api_key_dpapi: String::new(),
             provider: String::new(),
+            claude_cli_model: String::new(),
+            gemini_cli_model: String::new(),
             gemini_key: String::new(),
             gemini_key_dpapi: String::new(),
             gemini_model: String::new(),
@@ -134,8 +163,11 @@ impl Default for Config {
             gemini_tts_voice_name: String::new(),
             gemini_tts_model: String::new(),
             gemini_tts_style: String::new(),
+            pronunciations: String::new(),
             kie_key: String::new(),
             kie_key_dpapi: String::new(),
+            pexels_key: String::new(),
+            pexels_key_dpapi: String::new(),
             kie_model: String::new(),
             image_provider: String::new(),
             clip_provider: String::new(),
@@ -148,6 +180,14 @@ impl Default for Config {
             yt_channel: String::new(),
             yt_synced: 0,
             yt_expired: false,
+            fb_app_id: String::new(),
+            fb_app_secret: String::new(),
+            fb_app_secret_dpapi: String::new(),
+            fb_page_id: String::new(),
+            fb_page_name: String::new(),
+            fb_page_token: String::new(),
+            fb_page_token_dpapi: String::new(),
+            fb_synced: 0,
             model: MODELS[1].into(),
             effort: "medium".into(),
             profile: json!({}),
@@ -182,7 +222,8 @@ fn load_config(dir: &Path) -> Config {
         .unwrap_or_default();
     // A key still in plaintext comes from an older version or a failed encryption.
     let had_plain = !c.api_key.is_empty() || !c.gemini_key.is_empty() || !c.image_key.is_empty() || !c.eleven_key.is_empty()
-        || !c.kie_key.is_empty() || !c.yt_secret.is_empty() || !c.yt_refresh.is_empty();
+        || !c.kie_key.is_empty() || !c.pexels_key.is_empty() || !c.yt_secret.is_empty() || !c.yt_refresh.is_empty()
+        || !c.fb_app_secret.is_empty() || !c.fb_page_token.is_empty();
     let open = |enc: &str| from_hex(enc).and_then(|b| secret::unprotect(&b)).unwrap_or_default();
     if !c.api_key_dpapi.is_empty() {
         c.api_key = open(&c.api_key_dpapi);
@@ -199,11 +240,20 @@ fn load_config(dir: &Path) -> Config {
     if !c.kie_key_dpapi.is_empty() {
         c.kie_key = open(&c.kie_key_dpapi);
     }
+    if !c.pexels_key_dpapi.is_empty() {
+        c.pexels_key = open(&c.pexels_key_dpapi);
+    }
     if !c.yt_secret_dpapi.is_empty() {
         c.yt_secret = open(&c.yt_secret_dpapi);
     }
     if !c.yt_refresh_dpapi.is_empty() {
         c.yt_refresh = open(&c.yt_refresh_dpapi);
+    }
+    if !c.fb_app_secret_dpapi.is_empty() {
+        c.fb_app_secret = open(&c.fb_app_secret_dpapi);
+    }
+    if !c.fb_page_token_dpapi.is_empty() {
+        c.fb_page_token = open(&c.fb_page_token_dpapi);
     }
     if had_plain && secret::AVAILABLE {
         let _ = save_config(dir, &c);
@@ -219,9 +269,17 @@ fn save_config(dir: &Path, c: &Config) -> Result<(), String> {
     disk.image_key_dpapi.clear();
     disk.eleven_key_dpapi.clear();
     disk.kie_key_dpapi.clear();
+    disk.pexels_key_dpapi.clear();
     disk.yt_secret_dpapi.clear();
     disk.yt_refresh_dpapi.clear();
-    for (plain, enc) in [(&c.yt_secret, &mut disk.yt_secret_dpapi), (&c.yt_refresh, &mut disk.yt_refresh_dpapi)] {
+    disk.fb_app_secret_dpapi.clear();
+    disk.fb_page_token_dpapi.clear();
+    for (plain, enc) in [
+        (&c.yt_secret, &mut disk.yt_secret_dpapi),
+        (&c.yt_refresh, &mut disk.yt_refresh_dpapi),
+        (&c.fb_app_secret, &mut disk.fb_app_secret_dpapi),
+        (&c.fb_page_token, &mut disk.fb_page_token_dpapi),
+    ] {
         if !plain.is_empty() {
             if let Some(e) = secret::protect(plain.as_bytes()) {
                 *enc = to_hex(&e);
@@ -234,6 +292,12 @@ fn save_config(dir: &Path, c: &Config) -> Result<(), String> {
     if !disk.yt_refresh_dpapi.is_empty() {
         disk.yt_refresh.clear();
     }
+    if !disk.fb_app_secret_dpapi.is_empty() {
+        disk.fb_app_secret.clear();
+    }
+    if !disk.fb_page_token_dpapi.is_empty() {
+        disk.fb_page_token.clear();
+    }
     if !c.eleven_key.is_empty() {
         if let Some(enc) = secret::protect(c.eleven_key.as_bytes()) {
             disk.eleven_key_dpapi = to_hex(&enc);
@@ -244,6 +308,12 @@ fn save_config(dir: &Path, c: &Config) -> Result<(), String> {
         if let Some(enc) = secret::protect(c.kie_key.as_bytes()) {
             disk.kie_key_dpapi = to_hex(&enc);
             disk.kie_key.clear();
+        }
+    }
+    if !c.pexels_key.is_empty() {
+        if let Some(enc) = secret::protect(c.pexels_key.as_bytes()) {
+            disk.pexels_key_dpapi = to_hex(&enc);
+            disk.pexels_key.clear();
         }
     }
     if !c.api_key.is_empty() {
@@ -503,12 +573,12 @@ mod native {
             return;
         }
         let dark = skin == "batu";
-        let (bg, ink) = if dark { ((0x08, 0x07, 0x06), (0xF4, 0xEC, 0xDD)) } else { ((0xED, 0xED, 0xEB), (0x14, 0x14, 0x14)) };
+        let (bg, ink) = if dark { ((0xE9, 0xEC, 0xEB), (0x14, 0x14, 0x14)) } else { ((0xEB, 0xF2, 0xEC), (0x15, 0x3B, 0x24)) };
         let colorref = |(r, g, b): (u32, u32, u32)| r | (g << 8) | (b << 16);
         let set = |attr: u32, v: u32| unsafe {
             DwmSetWindowAttribute(hwnd, attr, &v as *const u32 as *const std::ffi::c_void, 4);
         };
-        set(20, dark as u32); // DWMWA_USE_IMMERSIVE_DARK_MODE
+        set(20, 0); // Outer backdrop stays light sage/mist in both Forest and Charcoal skins
         set(35, colorref(bg)); // DWMWA_CAPTION_COLOR
         set(34, colorref(bg)); // DWMWA_BORDER_COLOR
         set(36, colorref(ink)); // DWMWA_TEXT_COLOR
@@ -605,7 +675,7 @@ mod native {
         let url = format!("http://127.0.0.1:{port}/");
         let webview = WebViewBuilder::with_web_context(&mut ctx)
             .with_url(&url)
-            .with_background_color((237, 237, 235, 255))
+            .with_background_color((235, 242, 236, 255))
             .with_navigation_handler(move |u| {
                 if local(&u, port) {
                     return true;
@@ -852,6 +922,9 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                     "thumb_dir": eleven::out_dir(dir).display().to_string(),
                     "provider": active_provider(&c),
                     "provider_choice": c.provider,
+                    "claude_cli_model": c.claude_cli_model,
+                    "gemini_cli_model": c.gemini_cli_model,
+                    "cli_ai": cli_ai::status(),
                     "has_eleven": !c.eleven_key.is_empty(),
                     "eleven_hint": c.eleven_key.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect::<String>(),
                     "eleven_voice": c.eleven_voice,
@@ -866,9 +939,12 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                     "gemini_tts_voice_name": c.gemini_tts_voice_name,
                     "gemini_tts_model": geminitts::model(&c),
                     "gemini_tts_style": c.gemini_tts_style,
+                    "pronunciations": c.pronunciations,
                     "audio_dir": eleven::out_dir(dir).display().to_string(),
                     "has_kie": !c.kie_key.is_empty(),
                     "kie_hint": c.kie_key.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect::<String>(),
+                    "has_pexels": !c.pexels_key.is_empty(),
+                    "pexels_hint": c.pexels_key.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect::<String>(),
                     "kie_model": kie::text_model(&c),
                     "image_provider": flow::image_provider(&c),
                     "clip_provider": flow::clip_provider(&c),
@@ -880,6 +956,13 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                     "yt_channel": c.yt_channel,
                     "yt_synced": c.yt_synced,
                     "yt_expired": c.yt_expired && c.yt_refresh.is_empty(),
+                    "fb_connected": !c.fb_page_token.is_empty() && !c.fb_page_id.is_empty(),
+                    "fb_page_id": c.fb_page_id,
+                    "fb_page_name": c.fb_page_name,
+                    "fb_app_id": c.fb_app_id,
+                    "has_fb_secret": !c.fb_app_secret.is_empty(),
+                    "fb_token_hint": c.fb_page_token.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect::<String>(),
+                    "fb_synced": c.fb_synced,
                     "key_hint": hint,
                     "model": c.model,
                     "effort": c.effort,
@@ -935,6 +1018,9 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
             if let Some(x) = v["gemini_tts_style"].as_str() {
                 c.gemini_tts_style = x.trim().chars().take(240).collect();
             }
+            if let Some(x) = v["pronunciations"].as_str() {
+                c.pronunciations = x.chars().take(32_000).collect();
+            }
             if let Some(u) = v["voicestudio_url"].as_str() {
                 if let Ok(clean) = voicestudio::base_url(u) {
                     c.voicestudio_url = clean;
@@ -952,6 +1038,12 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
             }
             if let Some(k) = v["kie_key"].as_str().map(str::trim).filter(|k| !k.is_empty() && k.len() < 200) {
                 c.kie_key = k.to_string();
+            }
+            if v["clear_pexels"].as_bool() == Some(true) {
+                c.pexels_key.clear();
+            }
+            if let Some(k) = v["pexels_key"].as_str().map(str::trim).filter(|k| !k.is_empty() && k.len() < 200) {
+                c.pexels_key = k.to_string();
             }
             if let Some(m) = v["kie_model"].as_str().filter(|m| m.is_empty() || gemini::safe_model(m)) {
                 c.kie_model = m.to_string();
@@ -983,8 +1075,15 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
             if let Some(m) = v["image_model"].as_str().filter(|m| m.is_empty() || gemini::safe_model(m)) {
                 c.image_model = m.to_string();
             }
-            if let Some(p) = v["provider"].as_str().filter(|p| ["", "manual", "claude", "gemini", "kie"].contains(p)) {
+            if let Some(p) = v["provider"].as_str().filter(|p| ["", "manual", "claude", "gemini", "kie", "claude_cli", "gemini_cli"].contains(p)) {
                 c.provider = p.to_string();
+            }
+            let safe_cli_model = |m: &str| m.is_empty() || (m.len() < 100 && m.chars().all(|ch| ch.is_ascii_alphanumeric() || "-._:/".contains(ch)));
+            if let Some(m) = v["claude_cli_model"].as_str().map(str::trim).filter(|m| safe_cli_model(m)) {
+                c.claude_cli_model = m.to_string();
+            }
+            if let Some(m) = v["gemini_cli_model"].as_str().map(str::trim).filter(|m| safe_cli_model(m)) {
+                c.gemini_cli_model = m.to_string();
             }
             if let Some(k) = v["api_key"].as_str() {
                 let k = k.trim();
@@ -1352,6 +1451,245 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                 Err(e) => respond_json(req, 400, json!({"error": e})),
             }
         }
+        (Method::Post, "/api/yt/upload-draft") => {
+            let v = match read_json(&mut req, 256 * 1024) {
+                Ok(v) => v,
+                Err(e) => return respond_json(req, 400, json!({"error": e})),
+            };
+            let folder = v["folder"].as_str().unwrap_or("");
+            if !video::valid_name(folder) {
+                return respond_json(req, 400, json!({"error": "Invalid video folder name."}));
+            }
+            let vdir = pack::root(dir).join(folder);
+            if !vdir.is_dir() {
+                return respond_json(req, 404, json!({"error": "Video folder not found."}));
+            }
+            let vfile = match pack::safe_file(v["video_file"].as_str().unwrap_or("")) {
+                Some(f) if f.ends_with(".mp4") || f.ends_with(".mov") || f.ends_with(".m4v") => f,
+                _ => return respond_json(req, 400, json!({"error": "Pick a valid .mp4 or .mov export from 08 Premiere or 07 Upload."})),
+            };
+            let vpath = [vdir.join(video::SUBS[7]).join(&vfile), vdir.join(video::SUBS[6]).join(&vfile)]
+                .into_iter()
+                .find(|p| p.is_file());
+            let Some(vpath) = vpath else {
+                return respond_json(req, 404, json!({"error": format!("Video file not found: {vfile}")}));
+            };
+            let title = v["title"].as_str().unwrap_or("").trim();
+            if title.is_empty() {
+                return respond_json(req, 400, json!({"error": "Video title is empty."}));
+            }
+            let description = v["description"].as_str().unwrap_or("").trim();
+            let tags: Vec<String> = v["tags"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|x| x.as_str().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()))
+                .take(40)
+                .collect();
+            let privacy = match v["privacy"].as_str().unwrap_or("private") {
+                "unlisted" => "unlisted",
+                _ => "private",
+            };
+            let thumb_path = v["thumb_file"]
+                .as_str()
+                .and_then(pack::safe_file)
+                .map(|f| vdir.join(video::SUBS[5]).join(f))
+                .filter(|p| p.is_file());
+            let srt_path = if v["include_srt"].as_bool().unwrap_or(true) {
+                let p = vdir.join(video::NARR).join("subtitle.srt");
+                p.is_file().then_some(p)
+            } else {
+                None
+            };
+            let c = cfg.lock().unwrap().clone();
+            match youtube::upload_draft(&c, &vpath, title, description, &tags, privacy, thumb_path.as_deref(), srt_path.as_deref()) {
+                Ok(out) => respond_json(req, 200, out),
+                Err(e) => respond_json(req, 400, json!({"error": e})),
+            }
+        }
+        (Method::Post, "/api/fb/connect") => {
+            let v = match read_json(&mut req, 64 * 1024) {
+                Ok(v) => v,
+                Err(e) => return respond_json(req, 400, json!({"error": e})),
+            };
+            let prev = cfg.lock().unwrap().clone();
+            let token = v["token"].as_str().map(str::trim).filter(|s| !s.is_empty()).unwrap_or(&prev.fb_page_token).to_string();
+            let app_id = v["app_id"].as_str().map(str::trim).filter(|s| !s.is_empty()).unwrap_or(&prev.fb_app_id).to_string();
+            let app_secret = v["app_secret"].as_str().map(str::trim).filter(|s| !s.is_empty()).unwrap_or(&prev.fb_app_secret).to_string();
+            let page_id = v["page_id"].as_str().map(str::trim).unwrap_or("");
+            match facebook::connect(&token, &app_id, &app_secret, page_id) {
+                Ok(res) => {
+                    let mut c = cfg.lock().unwrap();
+                    c.fb_app_id = app_id;
+                    c.fb_app_secret = app_secret;
+                    c.fb_page_id = res.page_id.clone();
+                    c.fb_page_name = res.page_name.clone();
+                    c.fb_page_token = res.page_token;
+                    if let Err(e) = save_config(dir, &c) {
+                        return respond_json(req, 500, json!({"error": e}));
+                    }
+                    respond_json(req, 200, json!({
+                        "ok": true,
+                        "page_id": res.page_id,
+                        "page_name": res.page_name,
+                        "followers_count": res.followers_count,
+                        "pages": res.pages
+                    }))
+                }
+                Err(e) => respond_json(req, 400, json!({"error": e})),
+            }
+        }
+        (Method::Post, "/api/fb/disconnect") => {
+            let mut c = cfg.lock().unwrap();
+            c.fb_page_token.clear();
+            c.fb_page_token_dpapi.clear();
+            c.fb_page_id.clear();
+            c.fb_page_name.clear();
+            c.fb_app_secret.clear();
+            c.fb_app_secret_dpapi.clear();
+            c.fb_synced = 0;
+            let _ = save_config(dir, &c);
+            respond_json(req, 200, json!({"ok": true}))
+        }
+        (Method::Post, "/api/fb/media-list") => {
+            let v = read_json(&mut req, 32 * 1024).unwrap_or(Value::Null);
+            let folder = v["folder"].as_str().unwrap_or("");
+            let root = pack::root(dir);
+            let mut videos: Vec<Value> = Vec::new();
+            let mut images: Vec<Value> = Vec::new();
+            let push_dir = |out: &mut Vec<Value>, base: &Path, rel_prefix: &str, exts: &[&str], tag: &str| {
+                if let Ok(rd) = fs::read_dir(base) {
+                    let mut files: Vec<String> = rd
+                        .filter_map(|e| e.ok())
+                        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+                        .filter_map(|e| e.file_name().into_string().ok())
+                        .filter(|n| {
+                            let l = n.to_ascii_lowercase();
+                            exts.iter().any(|x| l.ends_with(x))
+                        })
+                        .collect();
+                    files.sort();
+                    for f in files.into_iter().rev().take(24) {
+                        out.push(json!({"label": format!("{tag}: {f}"), "rel": format!("{rel_prefix}/{f}")}));
+                    }
+                }
+            };
+            push_dir(&mut videos, &root.join("Shorts"), "Shorts", &[".mp4", ".mov", ".m4v"], "Shorts");
+            if !folder.is_empty() && video::valid_name(folder) {
+                let vdir = root.join(folder);
+                push_dir(&mut videos, &vdir.join(video::SUBS[7]), &format!("{folder}/{}", video::SUBS[7]), &[".mp4", ".mov", ".m4v"], "08 Premiere");
+                push_dir(&mut videos, &vdir.join(video::SUBS[3]), &format!("{folder}/{}", video::SUBS[3]), &[".mp4", ".mov", ".m4v"], "04 Clips");
+                push_dir(&mut videos, &vdir.join(video::SUBS[6]), &format!("{folder}/{}", video::SUBS[6]), &[".mp4", ".mov", ".m4v"], "07 Upload");
+                push_dir(&mut images, &vdir.join(video::SUBS[5]), &format!("{folder}/{}", video::SUBS[5]), &[".png", ".jpg", ".jpeg", ".webp"], "06 Thumbnail");
+                push_dir(&mut images, &vdir.join(video::SUBS[2]), &format!("{folder}/{}", video::SUBS[2]), &[".png", ".jpg", ".jpeg", ".webp"], "03 Images");
+            }
+            respond_json(req, 200, json!({"ok": true, "videos": videos, "images": images}))
+        }
+        (Method::Post, "/api/fb/publish") => {
+            let v = match read_json(&mut req, 25 * 1024 * 1024) {
+                Ok(v) => v,
+                Err(e) => return respond_json(req, 400, json!({"error": e})),
+            };
+            let c = cfg.lock().unwrap().clone();
+            if c.fb_page_id.is_empty() || c.fb_page_token.is_empty() {
+                return respond_json(req, 400, json!({"error": "Facebook Page is not connected. Go to Settings -> Channel to connect."}));
+            }
+            let kind = v["kind"].as_str().unwrap_or("text").trim().to_string();
+            let title = v["title"].as_str().unwrap_or("").trim().to_string();
+            let message = v["message"].as_str().unwrap_or("").trim().to_string();
+            let first_comment = v["first_comment"].as_str().unwrap_or("").trim().to_string();
+            let scheduled_unix = v["scheduled_unix"].as_i64().filter(|&x| x > 0);
+
+            let safe_rel = |rel: &str| -> Option<PathBuf> {
+                let r = rel.trim().replace('\\', "/");
+                if r.is_empty() || r.starts_with('/') || r.contains(':') || r.contains("..") {
+                    return None;
+                }
+                let mut cur = pack::root(dir);
+                for seg in r.split('/').filter(|s| !s.is_empty()) {
+                    if !video::valid_file(seg) && !video::valid_name(seg) {
+                        return None;
+                    }
+                    cur = cur.join(seg);
+                }
+                cur.is_file().then_some(cur)
+            };
+
+            let mut image_bytes = None;
+            let mut video_path = None;
+            if kind == "photo" {
+                if let Some(durl) = v["image_data_url"].as_str().filter(|s| !s.is_empty()) {
+                    match facebook::decode_data_url_image(durl) {
+                        Ok(img) => image_bytes = Some(img),
+                        Err(e) => return respond_json(req, 400, json!({"error": e})),
+                    }
+                } else if let Some(rel) = v["media_rel"].as_str().filter(|s| !s.is_empty()) {
+                    let Some(p) = safe_rel(rel) else {
+                        return respond_json(req, 400, json!({"error": "Selected image file could not be found safely."}));
+                    };
+                    let bytes = match fs::read(&p) {
+                        Ok(b) => b,
+                        Err(e) => return respond_json(req, 400, json!({"error": format!("Could not read image: {e}")})),
+                    };
+                    let fname = p.file_name().and_then(|s| s.to_str()).unwrap_or("image.png").to_string();
+                    let ct = video::image_type(&fname).unwrap_or("image/png").to_string();
+                    image_bytes = Some((bytes, fname, ct));
+                }
+            } else if kind == "reel" || kind == "video" {
+                let Some(rel) = v["media_rel"].as_str().filter(|s| !s.is_empty()) else {
+                    return respond_json(req, 400, json!({"error": "Pick an MP4 video from Shorts or the video folder."}));
+                };
+                let Some(p) = safe_rel(rel) else {
+                    return respond_json(req, 400, json!({"error": "Selected video file could not be found."}));
+                };
+                video_path = Some(p);
+            }
+
+            let preq = facebook::PublishReq {
+                kind,
+                title,
+                message,
+                first_comment,
+                scheduled_unix,
+                image_bytes,
+                video_path,
+            };
+            match facebook::publish(&c.fb_page_id, &c.fb_page_token, &preq, now() as i64) {
+                Ok(res) => respond_json(req, 200, res),
+                Err(e) => respond_json(req, 400, json!({"error": e})),
+            }
+        }
+        (Method::Post, "/api/fb/comment") => {
+            let v = match read_json(&mut req, 64 * 1024) {
+                Ok(v) => v,
+                Err(e) => return respond_json(req, 400, json!({"error": e})),
+            };
+            let c = cfg.lock().unwrap().clone();
+            if c.fb_page_token.is_empty() {
+                return respond_json(req, 400, json!({"error": "Facebook Page is not connected."}));
+            }
+            let post_id = v["post_id"].as_str().unwrap_or("");
+            let msg = v["message"].as_str().unwrap_or("");
+            match facebook::post_comment(post_id, &c.fb_page_token, msg) {
+                Ok(cid) => respond_json(req, 200, json!({"ok": true, "comment_id": cid})),
+                Err(e) => respond_json(req, 400, json!({"error": e})),
+            }
+        }
+        (Method::Post, "/api/fb/sync") => {
+            let c = cfg.lock().unwrap().clone();
+            match facebook::sync_insights(&c.fb_page_id, &c.fb_page_token) {
+                Ok(res) => {
+                    let mut c = cfg.lock().unwrap();
+                    if let Some(name) = res["page_name"].as_str().filter(|s| !s.is_empty()) {
+                        c.fb_page_name = name.to_string();
+                    }
+                    c.fb_synced = now();
+                    let _ = save_config(dir, &c);
+                    respond_json(req, 200, res)
+                }
+                Err(e) => respond_json(req, 400, json!({"error": e})),
+            }
+        }
         (Method::Post, "/api/open-folder") => {
             open_folder(&eleven::out_dir(dir));
             respond_json(req, 200, json!({"ok": true}))
@@ -1481,6 +1819,92 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
             open_folder(&lib);
             respond_json(req, 200, json!({"ok": true, "dir": lib.display().to_string()}))
         }
+        (Method::Get, "/api/edit/library-list") => {
+            respond_json(req, 200, edit::library_info(&pack::root(dir)))
+        }
+        (Method::Post, "/api/edit/sfx-generate")
+        | (Method::Post, "/api/edit/bgm-generate")
+        | (Method::Post, "/api/edit/audio-generate") => {
+            let v = match read_json(&mut req, 32 * 1024) {
+                Ok(v) => v,
+                Err(e) => return respond_json(req, 400, json!({"error": e})),
+            };
+            let raw_kind = if path == "/api/edit/bgm-generate" {
+                "bgm".to_string()
+            } else {
+                v["kind"].as_str().unwrap_or("sfx").trim().to_ascii_lowercase()
+            };
+            let kind = match raw_kind.as_str() {
+                "music" | "bgm" => "bgm",
+                "amb" | "ambience" => "ambience",
+                _ => "sfx",
+            };
+            let prompt = v["prompt"].as_str().unwrap_or("").trim();
+            if prompt.is_empty() {
+                return respond_json(req, 400, json!({"error": "Describe the audio you want to generate."}));
+            }
+            let overwrite = v["overwrite"].as_bool().unwrap_or(false);
+            let replace_file = v["replace_file"].as_str().map(str::trim).filter(|s| !s.is_empty());
+            let raw_name = v["name"].as_str().unwrap_or("").trim();
+            let slug = eleven::title_slug(if raw_name.is_empty() { prompt } else { raw_name });
+            let slug = if slug.is_empty() { format!("{kind}-{}", now()) } else { slug };
+            let c = cfg.lock().unwrap().clone();
+            let generated = match kind {
+                "bgm" => {
+                    let dur = v["duration"].as_f64().filter(|d| d.is_finite()).unwrap_or(60.0).clamp(10.0, 300.0);
+                    let instrumental = v["instrumental"].as_bool().unwrap_or(true);
+                    eleven::generate_music(&c, prompt, dur, instrumental)
+                }
+                "ambience" => {
+                    let dur = v["duration"].as_f64().filter(|d| d.is_finite()).unwrap_or(22.0).clamp(5.0, 30.0);
+                    let looping = v["loop"].as_bool().unwrap_or(true);
+                    eleven::generate_sfx(&c, prompt, Some(dur), looping)
+                }
+                _ => {
+                    let dur = v["duration"].as_f64().filter(|d| d.is_finite() && (0.5..=30.0).contains(d));
+                    let looping = v["loop"].as_bool().unwrap_or(false);
+                    eleven::generate_sfx(&c, prompt, dur, looping)
+                }
+            };
+            match generated {
+                Ok(bytes) => {
+                    let lib = edit::library(&pack::root(dir));
+                    match edit::save_library_audio(&lib, &slug, &bytes, overwrite, replace_file) {
+                        Ok(saved) => {
+                            let fname = saved.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                            let secs = edit::sound_info(&saved).map(|(s, _, _)| (s * 1000.0).round() / 1000.0);
+                            respond_json(req, 200, json!({
+                                "file": fname,
+                                "kind": kind,
+                                "path": saved.display().to_string(),
+                                "url": format!("/api/edit/library-audio/{}", video::enc(&fname)),
+                                "seconds": secs
+                            }))
+                        }
+                        Err(e) => respond_json(req, 500, json!({"error": format!("Could not save audio: {}", video::why(&e))})),
+                    }
+                }
+                Err(e) => respond_json(req, 502, json!({"error": e})),
+            }
+        }
+        (Method::Get, p) if p.starts_with("/api/edit/library-audio/") => {
+            let lib = edit::library(&pack::root(dir));
+            let name = percent_decode(&p["/api/edit/library-audio/".len()..]);
+            let lower = name.to_ascii_lowercase();
+            let ok = video::valid_file(&name) && (lower.ends_with(".mp3") || lower.ends_with(".wav") || lower.ends_with(".ogg") || lower.ends_with(".m4a"));
+            match ok.then(|| lib.join(&name)).and_then(|f| fs::read(&f).ok().map(|b| (f, b))) {
+                Some((f, bytes)) => {
+                    let ct = match f.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
+                        "wav" => "audio/wav",
+                        "ogg" => "audio/ogg",
+                        "m4a" => "audio/mp4",
+                        _ => "audio/mpeg",
+                    };
+                    respond(req, 200, ct, bytes)
+                }
+                None => respond_json(req, 404, json!({"error": "not found"})),
+            }
+        }
         (Method::Post, "/api/edit/attach-shot") => {
             let folder = query_param(req.url(), "folder").unwrap_or_default();
             let shot = query_param(req.url(), "shot").unwrap_or_default();
@@ -1549,6 +1973,54 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                 Err((code, e)) => respond_json(req, code, json!({"error": e})),
             }
         }
+        (Method::Post, "/api/edit/remove-shot") => {
+            let v = match read_json(&mut req, 32 * 1024) {
+                Ok(v) => v,
+                Err(e) => return respond_json(req, 400, json!({"error": e})),
+            };
+            let folder = v["folder"].as_str().unwrap_or("");
+            if !video::valid_name(folder) {
+                return respond_json(req, 400, json!({"error": "Invalid video folder name."}));
+            }
+            let slug: String = v["shot"].as_str().unwrap_or("").trim().replace('.', "-").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
+            let sub = v["sub"].as_str().unwrap_or("");
+            let file = v["file"].as_str().unwrap_or("");
+            let vdir = pack::root(dir).join(folder);
+            let mut removed = Vec::new();
+            if !file.is_empty() && video::valid_file(file) && [video::SUBS[2], video::SUBS[3]].contains(&sub) {
+                let sdir = vdir.join(sub);
+                let src = sdir.join(file);
+                if src.is_file() {
+                    let rem_dir = sdir.join("_removed");
+                    if let Err(e) = fs::create_dir_all(&rem_dir) {
+                        return respond_json(req, 500, json!({"error": format!("Could not create _removed: {}", video::why(&e))}));
+                    }
+                    let dst = video::free_path(&rem_dir, file, |p| p.exists());
+                    if let Err(e) = fs::rename(&src, &dst) {
+                        return respond_json(req, 500, json!({"error": format!("Could not remove {file}: {}", video::why(&e))}));
+                    }
+                    removed.push(format!("{sub}/{file}"));
+                }
+            }
+            if !slug.is_empty() && slug.len() <= 24 {
+                removed.extend(archive_shot_files(&vdir, &slug));
+            }
+            respond_json(req, 200, json!({"ok": true, "removed": removed}))
+        }
+        (Method::Post, "/api/edit/clear-stock") => {
+            let v = match read_json(&mut req, 32 * 1024) {
+                Ok(v) => v,
+                Err(e) => return respond_json(req, 400, json!({"error": e})),
+            };
+            let folder = v["folder"].as_str().unwrap_or("");
+            if !video::valid_name(folder) {
+                return respond_json(req, 400, json!({"error": "Invalid video folder name."}));
+            }
+            match stock::clear_stock_files(&pack::root(dir).join(folder)) {
+                Ok(out) => respond_json(req, 200, out),
+                Err(e) => respond_json(req, 500, json!({"error": e})),
+            }
+        }
         (Method::Post, "/api/edit/autofill-shot") => {
             let v = match read_json(&mut req, 32 * 1024) {
                 Ok(v) => v,
@@ -1566,14 +2038,36 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
             if prompt.is_empty() || prompt.len() > 6000 {
                 return respond_json(req, 400, json!({"error": "Shot prompt is empty or too long."}));
             }
-            let img_dir = pack::root(dir).join(folder).join(video::SUBS[2]);
+            let overwrite = v["overwrite"].as_bool() == Some(true);
+            let use_ref = v["use_ref"].as_bool() != Some(false);
+            let topic = v["topic"].as_str().unwrap_or("").trim();
+            let style = v["style"].as_str().unwrap_or("").trim();
+            let vdir = pack::root(dir).join(folder);
+            let img_dir = vdir.join(video::SUBS[2]);
             if let Err(e) = fs::create_dir_all(&img_dir) {
                 return respond_json(req, 500, json!({"error": format!("Could not open 03 Images: {}", video::why(&e))}));
             }
-            for ext in ["jpg", "jpeg", "png", "webp"] {
-                let candidate = format!("shot-{slug}.{ext}");
-                if img_dir.join(&candidate).is_file() {
-                    return respond_json(req, 200, json!({"file": candidate, "sub": video::SUBS[2], "cached": true}));
+            if overwrite {
+                archive_shot_files(&vdir, &slug);
+                let rf = v["replace_file"].as_str().unwrap_or("");
+                let rs = v["replace_sub"].as_str().unwrap_or("");
+                if !rf.is_empty() && video::valid_file(rf) && [video::SUBS[2], video::SUBS[3]].contains(&rs) {
+                    let sdir = vdir.join(rs);
+                    let src = sdir.join(rf);
+                    if src.is_file() {
+                        let rem_dir = sdir.join("_removed");
+                        if fs::create_dir_all(&rem_dir).is_ok() {
+                            let dst = video::free_path(&rem_dir, rf, |p| p.exists());
+                            let _ = fs::rename(&src, &dst);
+                        }
+                    }
+                }
+            } else {
+                for ext in ["jpg", "jpeg", "png", "webp"] {
+                    let candidate = format!("shot-{slug}.{ext}");
+                    if img_dir.join(&candidate).is_file() {
+                        return respond_json(req, 200, json!({"file": candidate, "sub": video::SUBS[2], "cached": true}));
+                    }
                 }
             }
             let c = cfg.lock().unwrap().clone();
@@ -1583,29 +2077,373 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
             if !has_kie && !has_gem {
                 return respond_json(req, 400, json!({"error": "Set a KIE.ai or Gemini image key in Settings to auto-fill missing shot visuals."}));
             }
-            let prefer_kie = has_kie && (prov != "gemini" || !has_gem);
+            let bible = load_visual_bible(&vdir);
+            let hero_bytes = if use_ref {
+                find_hero_ref(&vdir).and_then(|(fname, mime)| {
+                    fs::read(img_dir.join(&fname)).ok().map(|b| (b, mime))
+                })
+            } else {
+                None
+            };
+            let final_prompt = build_documentary_shot_prompt(&prompt, topic, style, bible.as_ref());
+            // When a Hero Reference image is locked and Gemini image key exists, prefer Gemini multimodal reference lock unless user explicitly forced KIE.
+            let prefer_kie = has_kie && (prov == "kie" || !has_gem);
             let (mut model, mut used_prov, mut made) = if prefer_kie {
                 let m = kie::image_model(&c);
-                (m.clone(), "kie", kie::image(&c.kie_key, &m, &prompt))
+                (m.clone(), "kie", kie::image(&c.kie_key, &m, &final_prompt))
             } else {
                 let m = gemini::image_model(&c);
-                (m.clone(), "gemini", gemini::image(&c.image_key, &m, &prompt))
+                let ref_arg = hero_bytes.as_ref().map(|(b, mime)| (b.as_slice(), *mime));
+                (m.clone(), if ref_arg.is_some() { "gemini-ref" } else { "gemini" }, gemini::image_with_ref(&c.image_key, &m, &final_prompt, ref_arg))
             };
             if made.is_err() && !prefer_kie && has_kie {
                 let m = kie::image_model(&c);
                 model = m.clone();
                 used_prov = "kie";
-                made = kie::image(&c.kie_key, &m, &prompt);
+                made = kie::image(&c.kie_key, &m, &final_prompt);
             }
             match made {
                 Ok((bytes, ext)) => {
                     let fname = format!("shot-{slug}.{ext}");
                     match write_atomic(&img_dir.join(&fname), &bytes) {
-                        Ok(()) => respond_json(req, 200, json!({"file": fname, "sub": video::SUBS[2], "provider": used_prov})),
+                        Ok(()) => respond_json(req, 200, json!({"file": fname, "sub": video::SUBS[2], "provider": used_prov, "ref_locked": hero_bytes.is_some()})),
                         Err(e) => respond_json(req, 500, json!({"error": format!("Could not save {fname}: {e}")})),
                     }
                 }
                 Err(e) => respond_json(req, 502, json!({"error": e, "model": model})),
+            }
+        }
+        (Method::Post, "/api/edit/hero-ref") => {
+            let v = match read_json(&mut req, 32 * 1024) {
+                Ok(v) => v,
+                Err(e) => return respond_json(req, 400, json!({"error": e})),
+            };
+            let folder = v["folder"].as_str().unwrap_or("");
+            if !video::valid_name(folder) {
+                return respond_json(req, 400, json!({"error": "Invalid video folder name."}));
+            }
+            let action = v["action"].as_str().unwrap_or("generate");
+            let vdir = pack::root(dir).join(folder);
+            let img_dir = vdir.join(video::SUBS[2]);
+            if let Err(e) = fs::create_dir_all(&img_dir) {
+                return respond_json(req, 500, json!({"error": format!("Could not open 03 Images: {}", video::why(&e))}));
+            }
+            let save_bible = |v: &Value, file: &str| {
+                let bible = json!({
+                    "species": v["species"].as_str().unwrap_or("").trim().chars().take(120).collect::<String>(),
+                    "appearance": v["appearance"].as_str().unwrap_or("").trim().chars().take(800).collect::<String>(),
+                    "lighting": v["lighting"].as_str().unwrap_or("").trim().chars().take(400).collect::<String>(),
+                    "palette": v["palette"].as_str().unwrap_or("").trim().chars().take(240).collect::<String>(),
+                    "file": file,
+                    "updated_at": now(),
+                });
+                let _ = write_atomic(&img_dir.join("_visual-bible.json"), bible.to_string().as_bytes());
+                bible
+            };
+            match action {
+                "clear" => {
+                    let removed = archive_hero_ref(&vdir);
+                    respond_json(req, 200, json!({"ok": true, "removed": removed}))
+                }
+                "save_bible" => {
+                    let existing = find_hero_ref(&vdir).map(|(f, _)| f).unwrap_or_default();
+                    let bible = save_bible(&v, &existing);
+                    respond_json(req, 200, json!({"ok": true, "file": existing, "bible": bible}))
+                }
+                "promote" => {
+                    let sub = v["sub"].as_str().unwrap_or("");
+                    let file = v["file"].as_str().unwrap_or("");
+                    if !video::valid_file(file) || ![video::SUBS[2], video::SUBS[3]].contains(&sub) {
+                        return respond_json(req, 400, json!({"error": "Pick an existing image file to lock as Hero Reference."}));
+                    }
+                    let src = vdir.join(sub).join(file);
+                    let Ok(bytes) = fs::read(&src) else {
+                        return respond_json(req, 404, json!({"error": format!("{file} could not be read.")}));
+                    };
+                    let (_, _, det_ext) = inspect_image_geometry(&bytes);
+                    let ext = if det_ext == "bin" { "png" } else { det_ext };
+                    archive_hero_ref(&vdir);
+                    let dst_name = format!("_hero-ref.{ext}");
+                    if let Err(e) = write_atomic(&img_dir.join(&dst_name), &bytes) {
+                        return respond_json(req, 500, json!({"error": format!("Could not save {dst_name}: {e}")}));
+                    }
+                    let mut bible = load_visual_bible(&vdir).unwrap_or_else(|| json!({}));
+                    if let Some(obj) = bible.as_object_mut() {
+                        if let Some(sp) = v["species"].as_str().filter(|s| !s.trim().is_empty()) {
+                            obj.insert("species".into(), json!(sp.trim()));
+                        }
+                        if let Some(lt) = v["lighting"].as_str().filter(|s| !s.trim().is_empty()) {
+                            obj.insert("lighting".into(), json!(lt.trim()));
+                        }
+                        obj.insert("file".into(), json!(dst_name));
+                        obj.insert("updated_at".into(), json!(now()));
+                    }
+                    let _ = write_atomic(&img_dir.join("_visual-bible.json"), bible.to_string().as_bytes());
+                    respond_json(req, 200, json!({"ok": true, "file": dst_name, "sub": video::SUBS[2], "bible": bible}))
+                }
+                _ => {
+                    let species = v["species"].as_str().unwrap_or("").trim();
+                    let appearance = v["appearance"].as_str().unwrap_or("").trim();
+                    let lighting = v["lighting"].as_str().unwrap_or("").trim();
+                    let palette = v["palette"].as_str().unwrap_or("").trim();
+                    if species.is_empty() && appearance.is_empty() {
+                        return respond_json(req, 400, json!({"error": "Enter a species or visual description for the Hero Reference."}));
+                    }
+                    let c = cfg.lock().unwrap().clone();
+                    let prov = flow::image_provider(&c);
+                    let has_kie = !c.kie_key.is_empty();
+                    let has_gem = !c.image_key.is_empty();
+                    if !has_kie && !has_gem {
+                        return respond_json(req, 400, json!({"error": "Set a KIE.ai or Gemini image key in Settings to generate a Hero Reference."}));
+                    }
+                    let prompt = format!(
+                        "16:9 widescreen paleontology character reference plate (Prehistoric Planet / BBC Earth realism), crystal-clear neutral daylight study showing full body profile and distinctive anatomy of {species}. Traits: {appearance}. Visual look: {lighting}. Color palette: {palette}. Clean natural habitat backdrop, zero text, zero labels, zero watermark.",
+                        species = if species.is_empty() { "prehistoric animal" } else { species },
+                        appearance = if appearance.is_empty() { "scientifically accurate musculoskeletal anatomy and natural skin/fur texture" } else { appearance },
+                        lighting = if lighting.is_empty() { "cinematic natural documentary daylight, sharp detail" } else { lighting },
+                        palette = if palette.is_empty() { "earthy natural documentary tones" } else { palette },
+                    );
+                    let prefer_kie = has_kie && (prov != "gemini" || !has_gem);
+                    let mut made = if prefer_kie {
+                        kie::image(&c.kie_key, &kie::image_model(&c), &prompt)
+                    } else {
+                        gemini::image(&c.image_key, &gemini::image_model(&c), &prompt)
+                    };
+                    if made.is_err() && !prefer_kie && has_kie {
+                        made = kie::image(&c.kie_key, &kie::image_model(&c), &prompt);
+                    }
+                    match made {
+                        Ok((bytes, ext)) => {
+                            archive_hero_ref(&vdir);
+                            let fname = format!("_hero-ref.{ext}");
+                            match write_atomic(&img_dir.join(&fname), &bytes) {
+                                Ok(()) => {
+                                    let bible = save_bible(&v, &fname);
+                                    respond_json(req, 200, json!({"ok": true, "file": fname, "sub": video::SUBS[2], "bible": bible}))
+                                }
+                                Err(e) => respond_json(req, 500, json!({"error": format!("Could not save {fname}: {e}")})),
+                            }
+                        }
+                        Err(e) => respond_json(req, 502, json!({"error": e})),
+                    }
+                }
+            }
+        }
+        (Method::Post, "/api/edit/audit-visuals") => {
+            let v = match read_json(&mut req, 256 * 1024) {
+                Ok(v) => v,
+                Err(e) => return respond_json(req, 400, json!({"error": e})),
+            };
+            let folder = v["folder"].as_str().unwrap_or("");
+            if !video::valid_name(folder) {
+                return respond_json(req, 400, json!({"error": "Invalid video folder name."}));
+            }
+            let topic = v["topic"].as_str().unwrap_or("").trim();
+            let use_ai = v["use_ai"].as_bool() != Some(false);
+            let shots = v["shots"].as_array().cloned().unwrap_or_default();
+            if shots.is_empty() || shots.len() > 80 {
+                return respond_json(req, 400, json!({"error": "Provide between 1 and 80 placed shots to audit."}));
+            }
+            let vdir = pack::root(dir).join(folder);
+            let c = cfg.lock().unwrap().clone();
+            let vision_key = if !c.gemini_key.is_empty() {
+                c.gemini_key.as_str()
+            } else if !c.image_key.is_empty() {
+                c.image_key.as_str()
+            } else {
+                ""
+            };
+            let vision_model = if !c.gemini_model.is_empty() {
+                c.gemini_model.clone()
+            } else {
+                "gemini-2.5-flash".to_string()
+            };
+
+            let mut results = Vec::with_capacity(shots.len());
+            let mut ai_calls = 0usize;
+            let mut flagged = 0usize;
+            for item in shots.iter().take(80) {
+                let shot = item["shot"].as_str().unwrap_or("").to_string();
+                let sub = item["sub"].as_str().unwrap_or(video::SUBS[2]);
+                let file = item["file"].as_str().unwrap_or("");
+                let prompt = item["prompt"].as_str().unwrap_or("");
+                if !video::valid_file(file) || ![video::SUBS[2], video::SUBS[3]].contains(&sub) {
+                    continue;
+                }
+                let path = vdir.join(sub).join(file);
+                let lfile = file.to_ascii_lowercase();
+                if lfile.ends_with(".mp4") || lfile.ends_with(".mov") || lfile.ends_with(".m4v") {
+                    let size = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+                    let ok = size >= 32 * 1024;
+                    if !ok {
+                        flagged += 1;
+                    }
+                    results.push(json!({
+                        "shot": shot, "file": file, "sub": sub,
+                        "width": 0, "height": 0, "score": if ok { 5 } else { 1 }, "ok": ok,
+                        "issues": if ok { json!([]) } else { json!(["Video clip file is too small or empty (< 32 KB)."]) },
+                        "fix": if ok { "" } else { "Replace or regenerate this shot clip." }
+                    }));
+                    continue;
+                }
+                let Ok(bytes) = fs::read(&path) else {
+                    flagged += 1;
+                    results.push(json!({
+                        "shot": shot, "file": file, "sub": sub,
+                        "width": 0, "height": 0, "score": 1, "ok": false,
+                        "issues": ["File missing or unreadable."],
+                        "fix": "Regenerate AI visual for this shot."
+                    }));
+                    continue;
+                };
+                let (w, h, ext) = inspect_image_geometry(&bytes);
+                let mut issues: Vec<String> = Vec::new();
+                if bytes.len() < 8 * 1024 {
+                    issues.push("Image file is suspiciously small (< 8 KB).".into());
+                }
+                if w == 0 || h == 0 || ext == "bin" {
+                    issues.push("Could not verify valid PNG/JPEG/WebP image dimensions.".into());
+                } else {
+                    if w < 1024 || h < 576 {
+                        issues.push(format!("Low resolution ({w}x{h}); target at least 1280x720."));
+                    }
+                    let ratio = w as f64 / h.max(1) as f64;
+                    if !(1.30..=2.25).contains(&ratio) {
+                        issues.push(format!("Non-16:9 aspect ratio ({w}x{h})."));
+                    }
+                }
+                let mut score: u64 = if issues.is_empty() { 4 } else { 1 };
+                let mut fix = if issues.is_empty() { String::new() } else { "Regenerate AI image at 16:9 HD.".into() };
+                if use_ai && !vision_key.is_empty() && ai_calls < 20 && ext != "bin" && bytes.len() <= 8 * 1024 * 1024 {
+                    let mime = match ext {
+                        "jpg" => "image/jpeg",
+                        "webp" => "image/webp",
+                        _ => "image/png",
+                    };
+                    if let Ok(ai_res) = gemini::audit_image(vision_key, &vision_model, &bytes, mime, topic, prompt) {
+                        ai_calls += 1;
+                        let ai_score = ai_res["score"].as_u64().unwrap_or(4).clamp(1, 5);
+                        score = if issues.is_empty() { ai_score } else { ai_score.min(2) };
+                        if let Some(arr) = ai_res["issues"].as_array() {
+                            for it in arr {
+                                if let Some(s) = it.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                                    issues.push(s.to_string());
+                                }
+                            }
+                        }
+                        if let Some(f) = ai_res["fix"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                            fix = f.to_string();
+                        }
+                    }
+                }
+                let ok = issues.is_empty() && score >= 3;
+                if !ok {
+                    flagged += 1;
+                }
+                results.push(json!({
+                    "shot": shot, "file": file, "sub": sub,
+                    "width": w, "height": h, "score": score, "ok": ok,
+                    "issues": issues, "fix": fix
+                }));
+            }
+            respond_json(req, 200, json!({
+                "ok": true,
+                "mode": if ai_calls > 0 { "vision+geometry" } else { "geometry" },
+                "ai_calls": ai_calls,
+                "checked": results.len(),
+                "flagged": flagged,
+                "results": results,
+            }))
+        }
+        (Method::Post, "/api/edit/stock-search") => {
+            let v = match read_json(&mut req, 32 * 1024) {
+                Ok(v) => v,
+                Err(e) => return respond_json(req, 400, json!({"error": e})),
+            };
+            let prompt = v["prompt"].as_str().unwrap_or("").trim();
+            let cls = stock::classify_shot(prompt);
+            let q = v["query"].as_str().map(str::trim).filter(|s| !s.is_empty()).unwrap_or(&cls.query).to_string();
+            let media = v["media"].as_str().unwrap_or("all");
+            let folder = v["folder"].as_str().unwrap_or("");
+            let exclude = if video::valid_name(folder) {
+                stock::load_used_ids(&pack::root(dir).join(folder))
+            } else {
+                std::collections::HashSet::new()
+            };
+            let px_key = cfg.lock().unwrap().pexels_key.clone();
+            match stock::search(&px_key, &q, media, &exclude) {
+                Ok(items) => respond_json(req, 200, json!({
+                    "items": items,
+                    "query": q,
+                    "broll": cls.broll,
+                    "reason": cls.reason,
+                    "has_pexels": !px_key.is_empty(),
+                })),
+                Err(e) => respond_json(req, 502, json!({"error": e, "query": q, "has_pexels": !px_key.is_empty()})),
+            }
+        }
+        (Method::Post, "/api/edit/stock-download") => {
+            let v = match read_json(&mut req, 64 * 1024) {
+                Ok(v) => v,
+                Err(e) => return respond_json(req, 400, json!({"error": e})),
+            };
+            let folder = v["folder"].as_str().unwrap_or("");
+            if !video::valid_name(folder) {
+                return respond_json(req, 400, json!({"error": "Invalid video folder name."}));
+            }
+            let slug: String = v["shot"].as_str().unwrap_or("").trim().replace('.', "-").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
+            if slug.is_empty() || slug.len() > 24 {
+                return respond_json(req, 400, json!({"error": "Invalid shot number."}));
+            }
+            let item: stock::StockItem = match serde_json::from_value(v["item"].clone()) {
+                Ok(it) => it,
+                Err(e) => return respond_json(req, 400, json!({"error": format!("Invalid stock item: {e}")})),
+            };
+            match stock::download_for_shot(&pack::root(dir).join(folder), &slug, &item) {
+                Ok(out) => respond_json(req, 200, out),
+                Err(e) => respond_json(req, 502, json!({"error": e})),
+            }
+        }
+        (Method::Post, "/api/edit/stock-autofill") => {
+            let v = match read_json(&mut req, 32 * 1024) {
+                Ok(v) => v,
+                Err(e) => return respond_json(req, 400, json!({"error": e})),
+            };
+            let folder = v["folder"].as_str().unwrap_or("");
+            if !video::valid_name(folder) {
+                return respond_json(req, 400, json!({"error": "Invalid video folder name."}));
+            }
+            let slug: String = v["shot"].as_str().unwrap_or("").trim().replace('.', "-").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
+            if slug.is_empty() || slug.len() > 24 {
+                return respond_json(req, 400, json!({"error": "Invalid shot number."}));
+            }
+            let vdir = pack::root(dir).join(folder);
+            for sub in [video::SUBS[2], video::SUBS[3]] {
+                for ext in ["jpg", "jpeg", "png", "webp", "mp4", "mov", "m4v"] {
+                    let candidate = format!("shot-{slug}.{ext}");
+                    if vdir.join(sub).join(&candidate).is_file() {
+                        return respond_json(req, 200, json!({"file": candidate, "sub": sub, "cached": true}));
+                    }
+                }
+            }
+            let prompt = v["prompt"].as_str().unwrap_or("").trim();
+            let force = v["force"].as_bool() == Some(true);
+            let cls = stock::classify_shot(prompt);
+            if !force && !cls.broll {
+                return respond_json(req, 200, json!({"skipped": true, "query": cls.query, "reason": cls.reason}));
+            }
+            let exclude = stock::load_used_ids(&vdir);
+            let px_key = cfg.lock().unwrap().pexels_key.clone();
+            let items = match stock::search(&px_key, &cls.query, "all", &exclude) {
+                Ok(list) => list,
+                Err(e) => return respond_json(req, 502, json!({"error": e, "query": cls.query})),
+            };
+            let Some(top) = stock::pick_best_autofill(&items, &cls.query) else {
+                return respond_json(req, 200, json!({"skipped": true, "query": cls.query, "reason": "no clean high-relevance stock match passed quality filter"}));
+            };
+            match stock::download_for_shot(&vdir, &slug, top) {
+                Ok(out) => respond_json(req, 200, out),
+                Err(e) => respond_json(req, 502, json!({"error": e, "query": cls.query})),
             }
         }
         (Method::Get, "/api/clip/status") => respond_json(req, 200, clip::status()),
@@ -1704,6 +2542,17 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                 Err((code, e)) => respond_json(req, code, json!({"error": e})),
             }
         }
+        (Method::Post, "/api/pack/patch-audio") => {
+            let v = match read_json(&mut req, 256 * 1024) {
+                Ok(v) => v,
+                Err(e) => return respond_json(req, 400, json!({"error": e})),
+            };
+            let c = cfg.lock().unwrap().clone();
+            match pack::patch_audio(&c, dir, &v) {
+                Ok(out) => respond_json(req, 200, out),
+                Err((code, e)) => respond_json(req, code, json!({"error": e})),
+            }
+        }
         (Method::Post, "/api/pack/finish") => {
             let v = match read_json(&mut req, 4 * 1024 * 1024) {
                 Ok(v) => v,
@@ -1741,8 +2590,13 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
         (Method::Get, "/api/backup") => {
             let c = cfg.lock().unwrap().clone();
             respond_json(req, 200, json!({
-                "app": "terra-studio", "version": 1, "created": now(),
-                "settings": {"model": c.model, "effort": c.effort, "profile": c.profile},
+                "app": "terra-studio", "version": 2, "created": now(),
+                "settings": {
+                    "model": c.model, "effort": c.effort, "profile": c.profile,
+                    "voice_provider": c.voice_provider, "eleven_model": c.eleven_model,
+                    "gemini_tts_model": c.gemini_tts_model, "gemini_tts_style": c.gemini_tts_style,
+                    "voicestudio_model": c.voicestudio_model, "pronunciations": c.pronunciations
+                },
                 "data": load_data(dir),
                 "last": load_json(&dir.join("last.json")),
             }))
@@ -1775,6 +2629,15 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                 if st["profile"].is_object() {
                     c.profile = st["profile"].clone();
                 }
+                if let Some(p) = st["pronunciations"].as_str() {
+                    c.pronunciations = p.chars().take(32_000).collect();
+                }
+                if let Some(vp) = st["voice_provider"].as_str().filter(|p| ["eleven", "voicestudio", "gemini"].contains(p)) {
+                    c.voice_provider = vp.to_string();
+                }
+                if let Some(x) = st["gemini_tts_style"].as_str() {
+                    c.gemini_tts_style = x.trim().chars().take(240).collect();
+                }
                 save_config(dir, &c)
             })();
             match result {
@@ -1798,6 +2661,21 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
             Ok(paths) => respond_json(req, 200, json!({"ok": true, "files": paths})),
             Err(e) => respond_json(req, 500, json!({"error": e})),
         },
+        (Method::Get, "/api/mcp/status") => respond_json(req, 200, mcp_status()),
+        (Method::Post, "/api/mcp/install") => {
+            let v = match read_json(&mut req, 16 * 1024) {
+                Ok(v) => v,
+                Err(e) => return respond_json(req, 400, json!({"error": e})),
+            };
+            let target = v["target"].as_str().unwrap_or("all");
+            if !["antigravity", "claude_code", "claude_desktop", "all"].contains(&target) {
+                return respond_json(req, 400, json!({"error": "Unknown MCP target."}));
+            }
+            match mcp_register(target) {
+                Ok(files) => respond_json(req, 200, json!({"ok": true, "target": target, "files": files, "status": mcp_status()})),
+                Err(e) => respond_json(req, 500, json!({"error": e})),
+            }
+        }
         (Method::Post, "/api/last") => {
             let v = match read_json(&mut req, 2 * 1024 * 1024) {
                 Ok(v) => v,
@@ -1957,6 +2835,153 @@ fn audio_in(downloads: &Path, rest: &str) -> Option<PathBuf> {
     }
 }
 
+/// Non-destructively moves any existing `shot-{slug}.*` files across `03 Images` / `04 Video clips` into `_removed/`.
+fn archive_shot_files(vdir: &Path, slug: &str) -> Vec<String> {
+    let mut moved = Vec::new();
+    for sub in [video::SUBS[2], video::SUBS[3]] {
+        let sdir = vdir.join(sub);
+        for ext in ["jpg", "jpeg", "png", "webp", "mp4", "mov", "m4v"] {
+            let fname = format!("shot-{slug}.{ext}");
+            let src = sdir.join(&fname);
+            if src.is_file() {
+                let rem_dir = sdir.join("_removed");
+                if fs::create_dir_all(&rem_dir).is_ok() {
+                    let dst = video::free_path(&rem_dir, &fname, |p| p.exists());
+                    if fs::rename(&src, &dst).is_ok() {
+                        moved.push(format!("{sub}/{fname}"));
+                    }
+                }
+            }
+        }
+    }
+    moved
+}
+
+/// Finds the episode's locked Hero Reference image in `03 Images` (`_hero-ref.{png,jpg,jpeg,webp}`).
+fn find_hero_ref(vdir: &Path) -> Option<(String, &'static str)> {
+    let img_dir = vdir.join(video::SUBS[2]);
+    for (ext, mime) in [
+        ("png", "image/png"),
+        ("jpg", "image/jpeg"),
+        ("jpeg", "image/jpeg"),
+        ("webp", "image/webp"),
+    ] {
+        let name = format!("_hero-ref.{ext}");
+        if img_dir.join(&name).is_file() {
+            return Some((name, mime));
+        }
+    }
+    None
+}
+
+fn load_visual_bible(vdir: &Path) -> Option<Value> {
+    let p = vdir.join(video::SUBS[2]).join("_visual-bible.json");
+    fs::read_to_string(p).ok().and_then(|s| serde_json::from_str(&s).ok()).filter(|v: &Value| v.is_object())
+}
+
+fn archive_hero_ref(vdir: &Path) -> Vec<String> {
+    let mut moved = Vec::new();
+    let sdir = vdir.join(video::SUBS[2]);
+    for ext in ["png", "jpg", "jpeg", "webp"] {
+        let fname = format!("_hero-ref.{ext}");
+        let src = sdir.join(&fname);
+        if src.is_file() {
+            let rem_dir = sdir.join("_removed");
+            if fs::create_dir_all(&rem_dir).is_ok() {
+                let dst = video::free_path(&rem_dir, &fname, |p| p.exists());
+                if fs::rename(&src, &dst).is_ok() {
+                    moved.push(fname);
+                }
+            }
+        }
+    }
+    moved
+}
+
+/// Pure-Rust PNG/JPEG/WebP header geometry parser returning `(width, height, ext)`.
+fn inspect_image_geometry(bytes: &[u8]) -> (u32, u32, &'static str) {
+    if bytes.len() >= 24 && bytes.starts_with(b"\x89PNG\r\n\x1a\n") && &bytes[12..16] == b"IHDR" {
+        let w = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+        let h = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+        return (w, h, "png");
+    }
+    if bytes.len() >= 30 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP" {
+        if &bytes[12..16] == b"VP8X" && bytes.len() >= 30 {
+            let w = 1 + (bytes[24] as u32 | ((bytes[25] as u32) << 8) | ((bytes[26] as u32) << 16));
+            let h = 1 + (bytes[27] as u32 | ((bytes[28] as u32) << 8) | ((bytes[29] as u32) << 16));
+            return (w, h, "webp");
+        }
+        return (1280, 720, "webp");
+    }
+    if bytes.len() >= 4 && bytes[0] == 0xFF && bytes[1] == 0xD8 {
+        let mut i = 2usize;
+        while i + 8 < bytes.len() {
+            if bytes[i] != 0xFF {
+                i += 1;
+                continue;
+            }
+            let marker = bytes[i + 1];
+            if marker == 0xD8 || marker == 0xD9 || marker == 0x00 || (0xD0..=0xD7).contains(&marker) {
+                i += 2;
+                continue;
+            }
+            if i + 4 > bytes.len() {
+                break;
+            }
+            let seg_len = u16::from_be_bytes([bytes[i + 2], bytes[i + 3]]) as usize;
+            if matches!(marker, 0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF) && i + 9 <= bytes.len() {
+                let h = u16::from_be_bytes([bytes[i + 5], bytes[i + 6]]) as u32;
+                let w = u16::from_be_bytes([bytes[i + 7], bytes[i + 8]]) as u32;
+                return (w, h, "jpg");
+            }
+            if seg_len < 2 {
+                break;
+            }
+            i += 2 + seg_len;
+        }
+        return (0, 0, "jpg");
+    }
+    (0, 0, "bin")
+}
+
+/// Wraps raw shot text/prompt into consistent 16:9 paleontology wildlife documentary art direction,
+/// anchoring creature traits and look from the episode's Visual Bible when present.
+fn build_documentary_shot_prompt(raw: &str, topic: &str, style: &str, bible: Option<&Value>) -> String {
+    let clean = raw.trim();
+    let lower = clean.to_ascii_lowercase();
+    let mut parts = Vec::new();
+    if let Some(b) = bible {
+        let sp = b["species"].as_str().unwrap_or("").trim();
+        let app = b["appearance"].as_str().unwrap_or("").trim();
+        let lt = b["lighting"].as_str().unwrap_or("").trim();
+        let pal = b["palette"].as_str().unwrap_or("").trim();
+        if !sp.is_empty() || !app.is_empty() {
+            parts.push(format!(
+                "Creature Visual Bible — Subject: {}. Consistent anatomy & markings: {}. Lighting & mood: {}. Palette: {}.",
+                if sp.is_empty() { topic } else { sp },
+                if app.is_empty() { "anatomically consistent paleontology reconstruction" } else { app },
+                if lt.is_empty() { style } else { lt },
+                if pal.is_empty() { "natural earth and documentary tones" } else { pal },
+            ));
+        }
+    }
+    if clean.len() > 220 && (lower.contains("16:9") || lower.contains("documentary") || lower.contains("cinematic")) {
+        parts.push(clean.to_string());
+        return parts.join(" ");
+    }
+    parts.push("Cinematic 16:9 widescreen paleontology wildlife documentary film still (Prehistoric Planet / BBC Earth realism), photorealistic natural lighting, atmospheric depth, sharp focus, zero text, zero watermark, no modern human objects.".to_string());
+    if !topic.is_empty() {
+        let short_topic: String = topic.chars().take(120).collect();
+        parts.push(format!("Subject context: {short_topic}."));
+    }
+    if !style.is_empty() {
+        let short_style: String = style.chars().take(240).collect();
+        parts.push(format!("Visual look: {short_style}."));
+    }
+    parts.push(format!("Scene: {clean}"));
+    parts.join(" ")
+}
+
 /// Read-only media preview path for the Editing Live Sequence Preview Player.
 /// Accepts `<video folder>/<03 Images|04 Video clips|05 Infographics>/<file>`.
 fn vmedia_path(downloads: &Path, rest: &str) -> Option<(PathBuf, &'static str)> {
@@ -2037,26 +3062,173 @@ fn claude_add_server(cfg: &Path, exe: &Path) -> Result<(), String> {
     write_atomic(cfg, text.as_bytes()).map_err(|e| format!("Could not save {}: {e}", cfg.display()))
 }
 
-fn claude_register() -> Result<Vec<String>, String> {
-    let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("TerraMCP.exe"))).filter(|f| f.exists())
-        .ok_or("TerraMCP.exe is missing next to TerraStudio.exe. Run the Terra Studio installer again.")?;
-    let dirs = claude_config_dirs();
-    // Write every place: the Store build may read its own LocalCache copy even when %APPDATA%\\Claude exists.
-    let targets: Vec<PathBuf> = dirs;
-    if targets.is_empty() {
-        return Err("Could not find where Claude Desktop keeps its settings.".into());
+fn mcp_exe_path() -> Result<PathBuf, String> {
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join("TerraMCP.exe")))
+        .filter(|f| f.exists())
+        .ok_or_else(|| "TerraMCP.exe is missing next to TerraStudio.exe. Run deploy-local.ps1 or the Terra Studio installer.".to_string())
+}
+
+fn user_home_dirs() -> Vec<PathBuf> {
+    let mut homes = Vec::new();
+    for var in ["USERPROFILE", "HOME"] {
+        if let Some(p) = std::env::var_os(var).map(PathBuf::from) {
+            if !homes.contains(&p) {
+                homes.push(p);
+            }
+        }
     }
-    let mut done = vec![];
-    for d in targets {
-        let f = d.join("claude_desktop_config.json");
-        claude_add_server(&f, &exe)?;
-        done.push(f.display().to_string());
+    homes
+}
+
+fn mcp_target_files(target: &str) -> Vec<(&'static str, PathBuf)> {
+    let mut out = Vec::new();
+    if target == "antigravity" || target == "all" {
+        for h in user_home_dirs().into_iter().take(1) {
+            out.push(("antigravity", h.join(".gemini").join("config").join("mcp_config.json")));
+        }
+    }
+    if target == "claude_code" || target == "all" {
+        for h in user_home_dirs().into_iter().take(1) {
+            out.push(("claude_code", h.join(".claude.json")));
+        }
+    }
+    if target == "claude_desktop" || target == "all" {
+        for d in claude_config_dirs() {
+            out.push(("claude_desktop", d.join("claude_desktop_config.json")));
+        }
+    }
+    out
+}
+
+fn is_mcp_configured(cfg: &Path) -> bool {
+    let Ok(txt) = fs::read_to_string(cfg) else {
+        return false;
+    };
+    let Ok(v) = serde_json::from_str::<Value>(&txt) else {
+        return false;
+    };
+    let cmd = v["mcpServers"]["terra-studio"]["command"].as_str().unwrap_or("");
+    !cmd.is_empty() && Path::new(cmd).exists()
+}
+
+fn mcp_status() -> Value {
+    let exe = mcp_exe_path().ok();
+    let agy = mcp_target_files("antigravity");
+    let cc = mcp_target_files("claude_code");
+    let cd = mcp_target_files("claude_desktop");
+    json!({
+        "has_exe": exe.is_some(),
+        "exe": exe.map(|p| p.display().to_string()).unwrap_or_default(),
+        "antigravity": {
+            "configured": agy.iter().any(|(_, p)| is_mcp_configured(p)),
+            "path": agy.first().map(|(_, p)| p.display().to_string()).unwrap_or_default(),
+        },
+        "claude_code": {
+            "configured": cc.iter().any(|(_, p)| is_mcp_configured(p)),
+            "path": cc.first().map(|(_, p)| p.display().to_string()).unwrap_or_default(),
+        },
+        "claude_desktop": {
+            "configured": cd.iter().any(|(_, p)| is_mcp_configured(p)),
+            "paths": cd.into_iter().map(|(_, p)| p.display().to_string()).collect::<Vec<_>>(),
+        },
+    })
+}
+
+fn mcp_register(target: &str) -> Result<Vec<String>, String> {
+    let exe = mcp_exe_path()?;
+    let targets = mcp_target_files(target);
+    if targets.is_empty() {
+        return Err("Could not find config directories on this PC.".into());
+    }
+    let mut done = Vec::new();
+    for (_, path) in targets {
+        claude_add_server(&path, &exe)?;
+        done.push(path.display().to_string());
     }
     Ok(done)
 }
 
-/// Moves ideas and infographic briefs from claude-inbox.json (written by TerraMCP) into Terra Studio state.
-/// Returns how many items were added. The inbox file is removed once read.
+fn claude_register() -> Result<Vec<String>, String> {
+    mcp_register("claude_desktop")
+}
+
+fn resolve_inbox_plan_id(
+    all: &mut Value,
+    requested: &str,
+    prefer_id: Option<&str>,
+    allow_new: bool,
+    new_title: &str,
+    new_date: &str,
+    new_note: &str,
+) -> Option<String> {
+    if !all.is_object() {
+        *all = json!({});
+    }
+    if !all["plans"].is_object() {
+        all["plans"] = json!({"at": now() * 1000, "data": []});
+    }
+    if !all["plans"]["data"].is_array() {
+        all["plans"]["data"] = json!([]);
+    }
+    let req = requested.trim();
+    if allow_new && (req == "new" || all["plans"]["data"].as_array().map(|a| a.is_empty()).unwrap_or(true)) {
+        let plans = all["plans"]["data"].as_array_mut().unwrap();
+        let new_id = format!("mcp{}", now());
+        let date = if new_date.len() == 10 {
+            new_date.to_string()
+        } else {
+            let today_secs = (now() + 7 * 86400) as i64;
+            format_utc_ymd(today_secs)
+        };
+        plans.push(json!({
+            "id": new_id,
+            "title": if new_title.is_empty() { "New Documentary" } else { new_title },
+            "date": date,
+            "type": "video",
+            "status": "naskah",
+            "note": new_note,
+        }));
+        all["plans"]["at"] = json!(now() * 1000);
+        return Some(new_id);
+    }
+    let plans = all["plans"]["data"].as_array().unwrap();
+    if !req.is_empty() && req != "active" {
+        if plans.iter().any(|p| p["id"].as_str() == Some(req)) {
+            return Some(req.to_string());
+        }
+    }
+    if let Some(pid) = prefer_id {
+        if !pid.is_empty() && plans.iter().any(|p| p["id"].as_str() == Some(pid)) {
+            return Some(pid.to_string());
+        }
+    }
+    plans
+        .iter()
+        .find(|p| matches!(p["status"].as_str(), Some("edit") | Some("rekam") | Some("naskah") | Some("siap")))
+        .or_else(|| plans.first())
+        .and_then(|p| p["id"].as_str())
+        .map(String::from)
+}
+
+fn format_utc_ymd(secs: i64) -> String {
+    let days = secs.div_euclid(86400);
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = mp + if mp < 10 { 3 } else { -9 };
+    let yr = y + if m <= 2 { 1 } else { 0 };
+    format!("{yr:04}-{m:02}-{d:02}")
+}
+
+/// Moves ideas, packages, outlines, scripts, SEO packs, and infographic briefs from `claude-inbox.json`
+/// (written by `TerraMCP`) into Terra Studio state (`last.json`). Returns how many items were applied.
 fn take_claude_inbox(dir: &Path, all: &mut Value) -> usize {
     let inbox = dir.join("claude-inbox.json");
     let taking = dir.join("claude-inbox.taking");
@@ -2086,16 +3258,129 @@ fn take_claude_inbox(dir: &Path, all: &mut Value) -> usize {
         all["ideas"] = json!({"at": now() * 1000, "data": {"ideas": list, "want": want}});
     }
 
+    let ts = now() * 1000;
+    let mut created_id: Option<String> = None;
+
+    // 1. Apply full video packages (topic, titles, pick, thumb, hook)
+    for pkg in got["packages"].as_array().cloned().unwrap_or_default() {
+        let req_vid = pkg["video_id"].as_str().unwrap_or("active");
+        let pick = pkg["pick"].as_str().unwrap_or("");
+        let date = pkg["date"].as_str().unwrap_or("");
+        let why = pkg["why"].as_str().unwrap_or("");
+        if let Some(id) = resolve_inbox_plan_id(all, req_vid, None, true, pick, date, why) {
+            if req_vid == "new" {
+                created_id = Some(id.clone());
+            }
+            if !all["work"].is_object() {
+                all["work"] = json!({"at": ts, "data": {}});
+            }
+            if !all["work"]["data"].is_object() {
+                all["work"]["data"] = json!({});
+            }
+            let wmap = all["work"]["data"].as_object_mut().unwrap();
+            let entry = wmap.entry(id.clone()).or_insert_with(|| json!({}));
+            if let Some(tp) = pkg["topic"].as_str().filter(|s| !s.is_empty()) {
+                entry["topic"] = json!(tp);
+            }
+            if pkg["titles"].is_array() {
+                entry["titles"] = pkg["titles"].clone();
+            }
+            if !pick.is_empty() {
+                entry["pick"] = json!(pick);
+            }
+            if let Some(th) = pkg["thumb"].as_str().filter(|s| !s.is_empty()) {
+                entry["thumb"] = json!(th);
+            }
+            if let Some(hk) = pkg["hook"].as_str().filter(|s| !s.is_empty()) {
+                entry["hook"] = json!(hk);
+            }
+            if !entry["at"].is_object() {
+                entry["at"] = json!({});
+            }
+            entry["at"]["topic"] = json!(ts);
+            entry["at"]["titles"] = json!(ts);
+            entry["at"]["hook"] = json!(ts);
+            all["work"]["at"] = json!(ts);
+            if !pick.is_empty() {
+                if let Some(plans) = all["plans"]["data"].as_array_mut() {
+                    if let Some(p) = plans.iter_mut().find(|p| p["id"].as_str() == Some(id.as_str())) {
+                        p["title"] = json!(pick);
+                        if p["status"].as_str() == Some("ide") {
+                            p["status"] = json!("naskah");
+                        }
+                    }
+                }
+                all["plans"]["at"] = json!(ts);
+            }
+            n += 1;
+        }
+    }
+
+    // 2. Apply outlines (o:{id})
+    for out in got["outlines"].as_array().cloned().unwrap_or_default() {
+        let req_vid = out["video_id"].as_str().unwrap_or("active");
+        if let Some(id) = resolve_inbox_plan_id(all, req_vid, created_id.as_deref(), false, "", "", "") {
+            let mut data = out.clone();
+            if let Some(obj) = data.as_object_mut() {
+                obj.remove("video_id");
+                obj.remove("from");
+            }
+            all[format!("o:{id}")] = json!({"at": ts, "data": data});
+            n += 1;
+        }
+    }
+
+    // 3. Apply full narration scripts (n:{id})
+    for scr in got["scripts"].as_array().cloned().unwrap_or_default() {
+        let req_vid = scr["video_id"].as_str().unwrap_or("active");
+        if let Some(id) = resolve_inbox_plan_id(all, req_vid, created_id.as_deref(), false, "", "", "") {
+            let mut data = scr.clone();
+            if let Some(obj) = data.as_object_mut() {
+                obj.remove("video_id");
+                obj.remove("from");
+                obj.insert("planId".into(), json!(id));
+            }
+            all[format!("n:{id}")] = json!({"at": ts, "data": data});
+            if let Some(plans) = all["plans"]["data"].as_array_mut() {
+                if let Some(p) = plans.iter_mut().find(|p| p["id"].as_str() == Some(id.as_str())) {
+                    if matches!(p["status"].as_str(), Some("ide") | Some("naskah")) {
+                        p["status"] = json!("rekam");
+                    }
+                }
+                all["plans"]["at"] = json!(ts);
+            }
+            n += 1;
+        }
+    }
+
+    // 4. Apply YouTube SEO packs (work.data[id].seo)
+    for seo in got["seos"].as_array().cloned().unwrap_or_default() {
+        let req_vid = seo["video_id"].as_str().unwrap_or("active");
+        if let Some(id) = resolve_inbox_plan_id(all, req_vid, created_id.as_deref(), false, "", "", "") {
+            let mut data = seo.clone();
+            if let Some(obj) = data.as_object_mut() {
+                obj.remove("video_id");
+                obj.remove("from");
+                obj.insert("at".into(), json!(ts));
+            }
+            if !all["work"].is_object() {
+                all["work"] = json!({"at": ts, "data": {}});
+            }
+            if !all["work"]["data"].is_object() {
+                all["work"]["data"] = json!({});
+            }
+            let wmap = all["work"]["data"].as_object_mut().unwrap();
+            let entry = wmap.entry(id).or_insert_with(|| json!({}));
+            entry["seo"] = data;
+            all["work"]["at"] = json!(ts);
+            n += 1;
+        }
+    }
+
+    // 5. Apply infographic briefs
     let new_briefs: Vec<Value> = got["briefs"].as_array().cloned().unwrap_or_default();
     if !new_briefs.is_empty() {
-        let plans = all["plans"]["data"].as_array().cloned().unwrap_or_default();
-        let active_id = plans
-            .iter()
-            .find(|p| matches!(p["status"].as_str(), Some("edit") | Some("rekam") | Some("naskah") | Some("siap")))
-            .or_else(|| plans.first())
-            .and_then(|p| p["id"].as_str())
-            .map(String::from);
-        if let Some(id) = active_id {
+        if let Some(id) = resolve_inbox_plan_id(all, "active", created_id.as_deref(), false, "", "", "") {
             if !all["work"].is_object() {
                 all["work"] = json!({});
             }
@@ -2105,7 +3390,7 @@ fn take_claude_inbox(dir: &Path, all: &mut Value) -> usize {
             let work_map = all["work"]["data"].as_object_mut().unwrap();
             let entry = work_map.entry(id).or_insert_with(|| json!({}));
             if !entry["briefs"].is_object() {
-                entry["briefs"] = json!({"at": now() * 1000, "list": []});
+                entry["briefs"] = json!({"at": ts, "list": []});
             }
             if !entry["briefs"]["list"].is_array() {
                 entry["briefs"]["list"] = json!([]);
@@ -2143,8 +3428,8 @@ fn take_claude_inbox(dir: &Path, all: &mut Value) -> usize {
                 n += 1;
             }
             if added_b > 0 {
-                entry["briefs"]["at"] = json!(now() * 1000);
-                all["work"]["at"] = json!(now() * 1000);
+                entry["briefs"]["at"] = json!(ts);
+                all["work"]["at"] = json!(ts);
             }
         }
     }
@@ -2214,6 +3499,22 @@ fn base64_decode(s: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
+fn base64_encode(bytes: &[u8]) -> String {
+    const TBL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity((bytes.len() + 2) / 3 * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = *chunk.get(1).unwrap_or(&0) as u32;
+        let b2 = *chunk.get(2).unwrap_or(&0) as u32;
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TBL[((n >> 18) & 63) as usize] as char);
+        out.push(TBL[((n >> 12) & 63) as usize] as char);
+        out.push(if chunk.len() > 1 { TBL[((n >> 6) & 63) as usize] as char } else { '=' });
+        out.push(if chunk.len() > 2 { TBL[(n & 63) as usize] as char } else { '=' });
+    }
+    out
+}
+
 fn query_param(url: &str, key: &str) -> Option<String> {
     url.split_once('?')?.1.split('&').find_map(|kv| {
         let (k, v) = kv.split_once('=')?;
@@ -2247,6 +3548,8 @@ fn percent_decode(s: &str) -> String {
 fn active_provider(c: &Config) -> &'static str {
     match c.provider.as_str() {
         "manual" => "",
+        "claude_cli" => "claude_cli",
+        "gemini_cli" => "gemini_cli",
         "claude" if !c.api_key.is_empty() => "claude",
         "gemini" if !c.gemini_key.is_empty() => "gemini",
         "kie" if !c.kie_key.is_empty() => "kie",
@@ -2258,11 +3561,12 @@ fn active_provider(c: &Config) -> &'static str {
 }
 
 fn generate(c: &Config, prompt: &str, test: bool) -> (u16, Value) {
-    if active_provider(c) == "gemini" {
-        return gemini::generate(c, prompt, test);
-    }
-    if active_provider(c) == "kie" {
-        return kie::generate(c, prompt, test);
+    match active_provider(c) {
+        "claude_cli" => return cli_ai::generate_claude(&c.claude_cli_model, prompt, test),
+        "gemini_cli" => return cli_ai::generate_gemini(&c.gemini_cli_model, prompt, test),
+        "gemini" => return gemini::generate(c, prompt, test),
+        "kie" => return kie::generate(c, prompt, test),
+        _ => {}
     }
     if c.api_key.is_empty() {
         return (400, json!({"error": "The API key is empty. Open Settings and paste your Anthropic API key."}));
@@ -2543,10 +3847,17 @@ mod gemini {
         })
     }
 
-    /// One 16:9 image. Google renamed the size options between API versions,
-    /// so a request the server rejects as malformed is retried in the older shape.
-    pub fn image(key: &str, model: &str, prompt: &str) -> Result<(Vec<u8>, &'static str), String> {
-        let contents = json!([{"role": "user", "parts": [{"text": prompt}]}]);
+    /// One 16:9 image, optionally guided by a Hero Reference image for creature continuity across shots.
+    pub fn image_with_ref(key: &str, model: &str, prompt: &str, ref_img: Option<(&[u8], &str)>) -> Result<(Vec<u8>, &'static str), String> {
+        let mut parts = Vec::new();
+        let final_text = if let Some((bytes, mime)) = ref_img {
+            parts.push(json!({"inlineData": {"mimeType": mime, "data": base64_encode(bytes)}}));
+            format!("{prompt}\n\nCONTINUITY INSTRUCTION: Match the exact creature anatomy, fur/skin coloration, markings, proportions, and documentary realism of the subject shown in the attached hero reference image.")
+        } else {
+            prompt.to_string()
+        };
+        parts.push(json!({"text": final_text}));
+        let contents = json!([{"role": "user", "parts": parts}]);
         let root = api_root();
         let shapes = [
             (format!("{root}/v1"), json!({"responseModalities": ["TEXT", "IMAGE"], "responseFormat": {"image": {"aspectRatio": "16:9", "imageSize": "1K"}}})),
@@ -2583,6 +3894,42 @@ mod gemini {
             });
         }
         Err(first_err.unwrap_or_else(|| "Gemini sent no image. Try again.".to_string()))
+    }
+
+    /// One 16:9 image without reference attachment.
+    pub fn image(key: &str, model: &str, prompt: &str) -> Result<(Vec<u8>, &'static str), String> {
+        image_with_ref(key, model, prompt, None)
+    }
+
+    /// Audits an episode visual against its narration prompt & wildlife documentary standards.
+    pub fn audit_image(key: &str, model: &str, bytes: &[u8], mime: &str, topic: &str, shot_prompt: &str) -> Result<Value, String> {
+        let audit_prompt = format!(
+            "Audit this paleontology documentary 16:9 visual.\nEpisode subject: {topic}\nIntended shot: {shot_prompt}\nCheck strictly for: (1) deformed anatomy (extra limbs, double heads), (2) leaked gibberish/watermarks/on-screen text, (3) irrelevant modern clutter (swans, city bridges, cars, zoo fences, park benches), (4) flat/cartoon look or clear mismatch with intended shot.\nReply ONLY with valid JSON: {{\"score\":1-5,\"ok\":true|false,\"issues\":[\"short issue max 10 words\"],\"fix\":\"short regeneration tip\"}}."
+        );
+        let resp = agent()
+            .post(&format!("{BASE}/models/{model}:generateContent"))
+            .set("x-goog-api-key", key)
+            .set("content-type", "application/json")
+            .send_json(json!({
+                "contents": [{"role": "user", "parts": [
+                    {"inlineData": {"mimeType": mime, "data": base64_encode(bytes)}},
+                    {"text": audit_prompt}
+                ]}],
+                "generationConfig": {"responseMimeType": "application/json", "temperature": 0.1, "maxOutputTokens": 300}
+            }));
+        let v: Value = match resp {
+            Ok(r) => r.into_json().map_err(|e| e.to_string())?,
+            Err(ureq::Error::Status(code, r)) => return Err(friendly(code, &r.into_string().unwrap_or_default())),
+            Err(e) => return Err(e.to_string()),
+        };
+        let txt: String = v["candidates"][0]["content"]["parts"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|p| p["thought"].as_bool() != Some(true))
+            .filter_map(|p| p["text"].as_str())
+            .collect();
+        serde_json::from_str::<Value>(&txt).map_err(|_| "Unreadable audit JSON".into())
     }
 
     pub fn generate(c: &Config, prompt: &str, test: bool) -> (u16, Value) {
@@ -2718,7 +4065,14 @@ mod eleven {
             _ if code == 402 || lower.contains("quota") || lower.contains("credits") => {
                 "The ElevenLabs character quota is used up for this period.".into()
             }
-            401 => "The ElevenLabs API key was rejected or lacks this permission. Check the key in Settings.".into(),
+            401 => {
+                if detail.is_empty() {
+                    "The ElevenLabs API key was rejected or lacks this permission. Check the key in Settings.".into()
+                } else {
+                    format!("The ElevenLabs API key was rejected or lacks this permission. Check the key in Settings. ({detail})")
+                }
+            }
+            403 => format!("ElevenLabs denied this request (your API key or plan may not include this feature): {detail}"),
             404 => "That ElevenLabs voice was not found. Choose another voice in Settings.".into(),
             429 => "ElevenLabs is busy or the request limit was reached. Try again shortly.".into(),
             _ => format!("ElevenLabs failed (code {code}): {detail}"),
@@ -2728,6 +4082,67 @@ mod eleven {
     fn get(key: &str, path: &str) -> Result<Value, String> {
         match agent().get(&format!("{}{path}", base())).set("xi-api-key", key).call() {
             Ok(r) => r.into_json().map_err(|e| friendly(0, &e.to_string())),
+            Err(ureq::Error::Status(code, r)) => Err(friendly(code, &r.into_string().unwrap_or_default())),
+            Err(e) => Err(friendly(0, &e.to_string())),
+        }
+    }
+
+    /// Generates a sound effect or ambience MP3 via ElevenLabs Sound Generation API.
+    pub fn generate_sfx(c: &Config, prompt: &str, duration_seconds: Option<f64>, looping: bool) -> Result<Vec<u8>, String> {
+        if c.eleven_key.is_empty() {
+            return Err("Add your ElevenLabs API key in Settings > Voice over to generate SFX.".into());
+        }
+        let mut body = json!({ "text": prompt.trim() });
+        if let Some(d) = duration_seconds {
+            body["duration_seconds"] = json!(d.clamp(0.5, 30.0));
+        }
+        if looping {
+            body["loop"] = json!(true);
+        }
+        match agent()
+            .post(&format!("{}/v1/sound-generation", base()))
+            .set("xi-api-key", &c.eleven_key)
+            .set("content-type", "application/json")
+            .send_json(body)
+        {
+            Ok(r) => {
+                let mut buf = Vec::new();
+                r.into_reader().take(25 * 1024 * 1024).read_to_end(&mut buf).map_err(|e| friendly(0, &e.to_string()))?;
+                if buf.is_empty() {
+                    return Err("ElevenLabs returned empty SFX audio.".into());
+                }
+                Ok(buf)
+            }
+            Err(ureq::Error::Status(code, r)) => Err(friendly(code, &r.into_string().unwrap_or_default())),
+            Err(e) => Err(friendly(0, &e.to_string())),
+        }
+    }
+
+    /// Generates an instrumental or vocal background music MP3 via ElevenLabs Music API.
+    pub fn generate_music(c: &Config, prompt: &str, duration_seconds: f64, instrumental: bool) -> Result<Vec<u8>, String> {
+        if c.eleven_key.is_empty() {
+            return Err("Add your ElevenLabs API key in Settings > Voice over to generate BGM.".into());
+        }
+        let length_ms = (duration_seconds.clamp(10.0, 300.0) * 1000.0).round() as u64;
+        let body = json!({
+            "prompt": prompt.trim(),
+            "music_length_ms": length_ms,
+            "force_instrumental": instrumental
+        });
+        match agent()
+            .post(&format!("{}/v1/music?output_format=mp3_44100_128", base()))
+            .set("xi-api-key", &c.eleven_key)
+            .set("content-type", "application/json")
+            .send_json(body)
+        {
+            Ok(r) => {
+                let mut buf = Vec::new();
+                r.into_reader().take(50 * 1024 * 1024).read_to_end(&mut buf).map_err(|e| friendly(0, &e.to_string()))?;
+                if buf.is_empty() {
+                    return Err("ElevenLabs returned empty music audio.".into());
+                }
+                Ok(buf)
+            }
             Err(ureq::Error::Status(code, r)) => Err(friendly(code, &r.into_string().unwrap_or_default())),
             Err(e) => Err(friendly(0, &e.to_string())),
         }
@@ -2841,6 +4256,63 @@ mod eleven {
             "url": format!("/api/audio/{}", video::enc(&name))}))
     }
 
+    /// Applies line-based "term = spoken" pronunciation overrides (case-insensitive, whole-word)
+    /// right before TTS synthesis so scientific/prehistoric names are pronounced accurately on take 1.
+    pub fn apply_pronunciations(text: &str, dict: &str) -> String {
+        if dict.trim().is_empty() || text.is_empty() {
+            return text.to_string();
+        }
+        let mut rules: Vec<(&str, &str)> = dict
+            .lines()
+            .filter_map(|line| {
+                let l = line.trim();
+                if l.is_empty() || l.starts_with('#') {
+                    return None;
+                }
+                let (k, v) = l.split_once("=>").or_else(|| l.split_once('='))?;
+                let (k, v) = (k.trim(), v.trim());
+                (!k.is_empty() && !v.is_empty()).then_some((k, v))
+            })
+            .collect();
+        if rules.is_empty() {
+            return text.to_string();
+        }
+        // Longest terms first so "Pachycrocuta brevirostris" matches before "Pachycrocuta".
+        rules.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
+        let mut cur = text.to_string();
+        for (term, spoken) in rules {
+            let term_lc = term.to_ascii_lowercase();
+            let cur_lc = cur.to_ascii_lowercase();
+            if cur_lc.len() != cur.len() || !cur_lc.contains(&term_lc) {
+                // Fallback for non-ASCII length mismatch: simple case-sensitive replace.
+                if cur.contains(term) {
+                    cur = cur.replace(term, spoken);
+                }
+                continue;
+            }
+            let bytes = cur.as_bytes();
+            let mut out = String::with_capacity(cur.len());
+            let mut pos = 0usize;
+            while let Some(rel) = cur_lc[pos..].find(&term_lc) {
+                let at = pos + rel;
+                let end = at + term_lc.len();
+                let left_ok = at == 0 || !bytes[at - 1].is_ascii_alphanumeric();
+                let right_ok = end == bytes.len() || !bytes[end].is_ascii_alphanumeric();
+                if left_ok && right_ok {
+                    out.push_str(&cur[pos..at]);
+                    out.push_str(spoken);
+                    pos = end;
+                } else {
+                    out.push_str(&cur[pos..at + 1]);
+                    pos = at + 1;
+                }
+            }
+            out.push_str(&cur[pos..]);
+            cur = out;
+        }
+        cur
+    }
+
     pub fn speak(c: &Config, parts: &[String], voice: &str) -> Result<Spoken, String> {
         if c.eleven_key.is_empty() {
             return Err("The ElevenLabs API key is empty. Open Settings, section Voice.".into());
@@ -2848,12 +4320,13 @@ mod eleven {
         if voice.is_empty() {
             return Err("Choose an ElevenLabs voice in Settings first.".into());
         }
-        let pieces = chunks(parts);
+        let spoken_parts: Vec<String> = parts.iter().map(|p| apply_pronunciations(p, &c.pronunciations)).collect();
+        let pieces = chunks(&spoken_parts);
         if pieces.is_empty() {
             return Err("The script is empty.".into());
         }
         let model = if c.eleven_model.is_empty() { DEFAULT_MODEL } else { c.eleven_model.as_str() };
-        let mut audio: Vec<u8> = Vec::new();
+        let mut raw_chunks: Vec<Vec<u8>> = Vec::with_capacity(pieces.len());
         for (i, text) in pieces.iter().enumerate() {
             let mut body = json!({"text": text, "model_id": model});
             if i > 0 {
@@ -2862,24 +4335,35 @@ mod eleven {
             if let Some(next) = pieces.get(i + 1) {
                 body["next_text"] = json!(next.chars().take(500).collect::<String>());
             }
-            let resp = agent()
-                .post(&format!("{}/v1/text-to-speech/{voice}?output_format=mp3_44100_128", base()))
-                .set("xi-api-key", &c.eleven_key)
-                .set("content-type", "application/json")
-                .send_json(body);
-            match resp {
-                Ok(r) => {
-                    let mut buf = Vec::new();
-                    r.into_reader().take(50 * 1024 * 1024).read_to_end(&mut buf).map_err(|e| friendly(0, &e.to_string()))?;
-                    audio.extend_from_slice(&buf);
+            let mut got = Vec::new();
+            for attempt in 0..2 {
+                let resp = agent()
+                    .post(&format!("{}/v1/text-to-speech/{voice}?output_format=mp3_44100_128", base()))
+                    .set("xi-api-key", &c.eleven_key)
+                    .set("content-type", "application/json")
+                    .send_json(body.clone());
+                match resp {
+                    Ok(r) => {
+                        let mut buf = Vec::new();
+                        r.into_reader().take(50 * 1024 * 1024).read_to_end(&mut buf).map_err(|e| friendly(0, &e.to_string()))?;
+                        let clean = strip_mp3_meta(&buf);
+                        let secs = mp3_seconds(&clean).unwrap_or(0.0);
+                        got = clean;
+                        if attempt == 0 && is_truncated(text, secs) {
+                            continue;
+                        }
+                        break;
+                    }
+                    Err(ureq::Error::Status(code, r)) => {
+                        let msg = friendly(code, &r.into_string().unwrap_or_default());
+                        return Err(if i == 0 { msg } else { format!("{msg} (stopped at part {} of {})", i + 1, pieces.len()) });
+                    }
+                    Err(e) => return Err(friendly(0, &e.to_string())),
                 }
-                Err(ureq::Error::Status(code, r)) => {
-                    let msg = friendly(code, &r.into_string().unwrap_or_default());
-                    return Err(if i == 0 { msg } else { format!("{msg} (stopped at part {} of {})", i + 1, pieces.len()) });
-                }
-                Err(e) => return Err(friendly(0, &e.to_string())),
             }
+            raw_chunks.push(got);
         }
+        let audio = join_mp3(&raw_chunks);
         let chars: usize = pieces.iter().map(|p| p.chars().count()).sum();
         Ok(Spoken { audio, chars, chunks: pieces.len() })
     }
@@ -2895,31 +4379,204 @@ mod eleven {
         pub chunks: usize,
     }
 
-    /// Length of a constant bitrate MP3, read from its first frame header.
-    pub fn mp3_seconds(b: &[u8]) -> Option<f64> {
-        mp3_seconds_len(b, b.len())
+    /// Heuristic guard against TTS engines stopping mid-paragraph on a chunk.
+    /// Normal narration is ~12-16 non-whitespace chars/sec; < 1/28s per char is clearly cut short.
+    pub fn is_truncated(text: &str, seconds: f64) -> bool {
+        let n = text.chars().filter(|c| !c.is_whitespace()).count();
+        n >= 80 && seconds < (n as f64 / 28.0)
     }
 
-    /// Same, from the start of a file and its full size, so a long file need not be read whole.
-    pub fn mp3_seconds_len(b: &[u8], total: usize) -> Option<f64> {
-        const V1: [u32; 15] = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
-        const V2: [u32; 15] = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
-        let mut i = 0;
+    /// Strips ID3v2/ID3v1 tags and Xing/Info/VBRI header frames from an MP3 buffer so
+    /// concatenated multi-chunk MP3s report their true full duration in every player and NLE.
+    pub fn strip_mp3_meta(b: &[u8]) -> Vec<u8> {
+        const V1_BR: [usize; 15] = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
+        const V2_BR: [usize; 15] = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
+        const V1_SR: [usize; 3] = [44100, 48000, 32000];
+        const V2_SR: [usize; 3] = [22050, 24000, 16000];
+        const V25_SR: [usize; 3] = [11025, 12000, 8000];
+
+        let mut start = 0usize;
         if b.len() > 10 && &b[..3] == b"ID3" {
-            i = 10 + b[6..10].iter().fold(0usize, |n, x| (n << 7) | (*x & 0x7F) as usize);
+            let sz = b[6..10].iter().fold(0usize, |n, x| (n << 7) | (*x & 0x7F) as usize);
+            if 10 + sz < b.len() {
+                start = 10 + sz;
+            }
         }
-        let stop = b.len().min(i + 65536);
-        while i + 4 <= stop {
-            if b[i] == 0xFF && b[i + 1] & 0xE0 == 0xE0 {
-                let (version, layer, rate) = ((b[i + 1] >> 3) & 3, (b[i + 1] >> 1) & 3, (b[i + 2] >> 4) as usize);
-                if layer == 1 && version != 1 && (1..15).contains(&rate) {
-                    let kbps = if version == 3 { V1[rate] } else { V2[rate] };
-                    return Some((total.max(b.len()) - i) as f64 * 8.0 / (kbps as f64 * 1000.0));
+        let mut end = b.len();
+        if end >= start + 128 && &b[end - 128..end - 125] == b"TAG" {
+            end -= 128;
+        }
+        let slice = &b[start..end];
+        let mut out = Vec::with_capacity(slice.len());
+        let mut i = 0usize;
+        let mut parsed_any = false;
+        while i + 4 <= slice.len() {
+            if slice[i] == 0xFF && (slice[i + 1] & 0xE0) == 0xE0 {
+                let version = (slice[i + 1] >> 3) & 3;
+                let layer = (slice[i + 1] >> 1) & 3;
+                let br_idx = (slice[i + 2] >> 4) as usize;
+                let sr_idx = ((slice[i + 2] >> 2) & 3) as usize;
+                let pad = ((slice[i + 2] >> 1) & 1) as usize;
+                if layer == 1 && version != 1 && (1..15).contains(&br_idx) && sr_idx < 3 {
+                    let br = if version == 3 { V1_BR[br_idx] } else { V2_BR[br_idx] } * 1000;
+                    let sr = match version {
+                        3 => V1_SR[sr_idx],
+                        2 => V2_SR[sr_idx],
+                        _ => V25_SR[sr_idx],
+                    };
+                    let coeff = if version == 3 { 144 } else { 72 };
+                    let flen = coeff * br / sr + pad;
+                    if flen >= 4 && i + flen <= slice.len() {
+                        let frame = &slice[i..i + flen];
+                        let probe = &frame[4..frame.len().min(56)];
+                        let is_meta = probe.windows(4).any(|w| w == b"Xing" || w == b"Info" || w == b"VBRI");
+                        if !is_meta {
+                            out.extend_from_slice(frame);
+                        }
+                        parsed_any = true;
+                        i += flen;
+                        continue;
+                    }
                 }
             }
             i += 1;
         }
+        if parsed_any && !out.is_empty() {
+            out
+        } else {
+            slice.to_vec()
+        }
+    }
+
+    pub fn join_mp3(chunks: &[Vec<u8>]) -> Vec<u8> {
+        let total: usize = chunks.iter().map(Vec::len).sum();
+        let mut out = Vec::with_capacity(total);
+        for c in chunks {
+            out.extend_from_slice(&strip_mp3_meta(c));
+        }
+        out
+    }
+
+    fn parse_mp3_frame(b: &[u8], i: usize) -> Option<(u32, u32, u32, usize, usize)> {
+        const V1: [u32; 15] = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
+        const V2: [u32; 15] = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
+        const SR1: [u32; 3] = [44100, 48000, 32000];
+        const SR2: [u32; 3] = [22050, 24000, 16000];
+        const SR25: [u32; 3] = [11025, 12000, 8000];
+        if i + 4 > b.len() || b[i] != 0xFF || (b[i + 1] & 0xE0) != 0xE0 {
+            return None;
+        }
+        let version = (b[i + 1] >> 3) & 3;
+        let layer = (b[i + 1] >> 1) & 3;
+        let br_idx = (b[i + 2] >> 4) as usize;
+        let sr_idx = ((b[i + 2] >> 2) & 3) as usize;
+        if layer != 1 || version == 1 || !(1..15).contains(&br_idx) || sr_idx >= 3 {
+            return None;
+        }
+        let kbps = if version == 3 { V1[br_idx] } else { V2[br_idx] };
+        let sr = match version {
+            3 => SR1[sr_idx],
+            2 => SR2[sr_idx],
+            _ => SR25[sr_idx],
+        };
+        let padding = ((b[i + 2] >> 1) & 1) as usize;
+        let ch_mode = (b[i + 3] >> 6) & 3;
+        let channels = if ch_mode == 3 { 1 } else { 2 };
+        let spf = if version == 3 { 1152usize } else { 576usize };
+        let frame_bytes = (if version == 3 { 144_000 } else { 72_000 }) * kbps as usize / sr as usize + padding;
+        Some((kbps, sr, channels, spf, frame_bytes))
+    }
+
+    fn xing_or_vbri_seconds(b: &[u8], first: usize, version: u8, channels: u32, spf: usize, sr: u32) -> Option<f64> {
+        let crc_off = if (b[first + 1] & 1) == 0 { 2 } else { 0 };
+        let side = match (version, channels) {
+            (3, 1) => 17,
+            (3, _) => 32,
+            (_, 1) => 9,
+            (_, _) => 17,
+        };
+        let xing = first + 4 + crc_off + side;
+        if xing + 12 <= b.len() && (&b[xing..xing + 4] == b"Xing" || &b[xing..xing + 4] == b"Info") {
+            let flags = u32::from_be_bytes([b[xing + 4], b[xing + 5], b[xing + 6], b[xing + 7]]);
+            if (flags & 0x01) != 0 {
+                let frames = u32::from_be_bytes([b[xing + 8], b[xing + 9], b[xing + 10], b[xing + 11]]);
+                if frames > 0 {
+                    return Some(frames as f64 * spf as f64 / sr as f64);
+                }
+            }
+        }
+        let vbri = first + 36;
+        if vbri + 18 <= b.len() && &b[vbri..vbri + 4] == b"VBRI" {
+            let frames = u32::from_be_bytes([b[vbri + 14], b[vbri + 15], b[vbri + 16], b[vbri + 17]]);
+            if frames > 0 {
+                return Some(frames as f64 * spf as f64 / sr as f64);
+            }
+        }
         None
+    }
+
+    /// Length of an MP3 in seconds (frame-accurate for full buffers, Xing/VBRI aware, CBR fallback).
+    pub fn mp3_seconds(b: &[u8]) -> Option<f64> {
+        mp3_info(b).map(|(s, _, _)| s)
+    }
+
+    /// Duration, sample rate and channels from a complete in-memory MP3.
+    pub fn mp3_info(b: &[u8]) -> Option<(f64, u32, u32)> {
+        mp3_info_len(b, b.len())
+    }
+
+    /// Duration, sample rate and channels from the start of an MP3 and its full byte length.
+    pub fn mp3_info_len(b: &[u8], total: usize) -> Option<(f64, u32, u32)> {
+        let mut i = 0;
+        if b.len() > 10 && &b[..3] == b"ID3" {
+            i = 10 + b[6..10].iter().fold(0usize, |n, x| (n << 7) | (*x & 0x7F) as usize);
+        }
+        let mut end = b.len();
+        if b.len() == total && end >= i + 128 && &b[end - 128..end - 125] == b"TAG" {
+            end -= 128;
+        }
+        let stop = end.min(i + 65536);
+        let mut first = None;
+        while i + 4 <= stop {
+            if let Some((kbps, sr, ch, spf, fbytes)) = parse_mp3_frame(&b[..end], i) {
+                first = Some((i, (b[i + 1] >> 3) & 3, kbps, sr, ch, spf, fbytes));
+                break;
+            }
+            i += 1;
+        }
+        let (fpos, fver, first_kbps, first_sr, first_ch, first_spf, _first_bytes) = first?;
+        if b.len() == total {
+            let mut pos = fpos;
+            let mut frames = 0u64;
+            let mut total_secs = 0.0f64;
+            while pos + 4 <= end {
+                if pos + 10 <= end && &b[pos..pos + 3] == b"ID3" {
+                    let skip = 10 + b[pos + 6..pos + 10].iter().fold(0usize, |n, x| (n << 7) | (*x & 0x7F) as usize);
+                    if skip >= 10 && pos + skip <= end {
+                        pos += skip;
+                        continue;
+                    }
+                }
+                if let Some((_, sr, _, spf, fbytes)) = parse_mp3_frame(&b[..end], pos) {
+                    if fbytes >= 24 && pos + fbytes <= end {
+                        frames += 1;
+                        total_secs += spf as f64 / sr as f64;
+                        pos += fbytes;
+                        continue;
+                    }
+                }
+                break;
+            }
+            if frames >= 2 {
+                return Some((total_secs, first_sr, first_ch));
+            }
+        }
+        if let Some(secs) = xing_or_vbri_seconds(&b[..end], fpos, fver, first_ch, first_spf, first_sr) {
+            return Some((secs, first_sr, first_ch));
+        }
+        let data_end = if b.len() == total { end } else { total.max(b.len()) };
+        let secs = data_end.saturating_sub(fpos) as f64 * 8.0 / (first_kbps as f64 * 1000.0);
+        Some((secs, first_sr, first_ch))
     }
 
     /// Same voice, model and chunking as speak(), through the endpoint that also returns timing.
@@ -2931,7 +4588,8 @@ mod eleven {
         if c.eleven_voice.is_empty() {
             return Err("Choose an ElevenLabs voice in Settings first.".into());
         }
-        let pieces = chunks(&[text.to_string()]);
+        let spoken_text = apply_pronunciations(text, &c.pronunciations);
+        let pieces = chunks(&[spoken_text]);
         if pieces.is_empty() {
             return Err("The script is empty.".into());
         }
@@ -2945,25 +4603,44 @@ mod eleven {
             if let Some(next) = pieces.get(i + 1) {
                 body["next_text"] = json!(next.chars().take(500).collect::<String>());
             }
-            let resp = agent()
-                .post(&format!("{}/v1/text-to-speech/{}/with-timestamps?output_format=mp3_44100_128", base(), c.eleven_voice))
-                .set("xi-api-key", &c.eleven_key)
-                .set("content-type", "application/json")
-                .send_json(body);
-            let v: Value = match resp {
-                Ok(r) => r.into_json().map_err(|e| friendly(0, &e.to_string()))?,
-                Err(ureq::Error::Status(code, r)) => {
-                    let msg = friendly(code, &r.into_string().unwrap_or_default());
-                    return Err(if i == 0 { msg } else { format!("{msg} (stopped at part {} of {})", i + 1, pieces.len()) });
+            let mut chosen: Option<(Vec<u8>, Vec<String>, Vec<f64>, Vec<f64>, f64)> = None;
+            for attempt in 0..2 {
+                let resp = agent()
+                    .post(&format!("{}/v1/text-to-speech/{}/with-timestamps?output_format=mp3_44100_128", base(), c.eleven_voice))
+                    .set("xi-api-key", &c.eleven_key)
+                    .set("content-type", "application/json")
+                    .send_json(body.clone());
+                let v: Value = match resp {
+                    Ok(r) => r.into_json().map_err(|e| friendly(0, &e.to_string()))?,
+                    Err(ureq::Error::Status(code, r)) => {
+                        let msg = friendly(code, &r.into_string().unwrap_or_default());
+                        return Err(if i == 0 { msg } else { format!("{msg} (stopped at part {} of {})", i + 1, pieces.len()) });
+                    }
+                    Err(e) => return Err(friendly(0, &e.to_string())),
+                };
+                let raw_audio = v["audio_base64"].as_str().and_then(base64_decode).filter(|a| !a.is_empty())
+                    .ok_or_else(|| "ElevenLabs sent no audio. Try again.".to_string())?;
+                let audio = strip_mp3_meta(&raw_audio);
+                let al = if v["alignment"].is_object() { &v["alignment"] } else { &v["normalized_alignment"] };
+                let times = |key: &str| -> Vec<f64> { al[key].as_array().into_iter().flatten().map(|x| x.as_f64().unwrap_or(0.0)).collect() };
+                let (starts, ends) = (times("character_start_times_seconds"), times("character_end_times_seconds"));
+                let chars: Vec<String> = al["characters"].as_array().into_iter().flatten().map(|x| x.as_str().unwrap_or("").to_string()).collect();
+                let n = chars.len().min(starts.len()).min(ends.len());
+                let spoken = ends.iter().take(n).cloned().fold(0.0, f64::max);
+                let chunk_secs = mp3_seconds(&audio).unwrap_or(spoken).max(spoken);
+                let non_ws_in = text.chars().filter(|c| !c.is_whitespace()).count();
+                let non_ws_al = chars.iter().take(n).filter(|s| !s.trim().is_empty()).count();
+                let short_align = non_ws_in >= 80 && n > 0 && (non_ws_al as f64) < (non_ws_in as f64 * 0.65);
+                let better = chosen.as_ref().is_none_or(|prev| chunk_secs > prev.4);
+                if better {
+                    chosen = Some((audio, chars, starts, ends, chunk_secs));
                 }
-                Err(e) => return Err(friendly(0, &e.to_string())),
-            };
-            let audio = v["audio_base64"].as_str().and_then(base64_decode).filter(|a| !a.is_empty())
-                .ok_or_else(|| "ElevenLabs sent no audio. Try again.".to_string())?;
-            let al = if v["alignment"].is_object() { &v["alignment"] } else { &v["normalized_alignment"] };
-            let times = |key: &str| -> Vec<f64> { al[key].as_array().into_iter().flatten().map(|x| x.as_f64().unwrap_or(0.0)).collect() };
-            let (starts, ends) = (times("character_start_times_seconds"), times("character_end_times_seconds"));
-            let chars: Vec<String> = al["characters"].as_array().into_iter().flatten().map(|x| x.as_str().unwrap_or("").to_string()).collect();
+                if attempt == 0 && (is_truncated(text, chunk_secs) || short_align) {
+                    continue;
+                }
+                break;
+            }
+            let (audio, chars, starts, ends, chunk_secs) = chosen.unwrap();
             let n = chars.len().min(starts.len()).min(ends.len());
             let offset = out.seconds;
             if i > 0 {
@@ -2975,8 +4652,7 @@ mod eleven {
             out.chars.extend(chars.into_iter().take(n));
             out.starts.extend(starts.iter().take(n).map(|t| t + offset));
             out.ends.extend(ends.iter().take(n).map(|t| t + offset));
-            let spoken = ends.iter().take(n).cloned().fold(0.0, f64::max);
-            out.seconds += mp3_seconds(&audio).unwrap_or(spoken).max(spoken);
+            out.seconds += chunk_secs;
             out.count += text.chars().count();
             out.audio.extend_from_slice(&audio);
         }
@@ -3018,6 +4694,87 @@ mod eleven {
         fn file_names_are_safe() {
             let n = file_name("Megistotherium: the Butcher / ../x");
             assert!(n.starts_with("megistotherium-the-butcher-x-") && n.ends_with(".mp3"));
+        }
+        #[test]
+        fn mp3_info_measures_vbr_frames_and_strips_id3v1() {
+            let make_frame = |hdr2: u8, len: usize| {
+                let mut f = vec![0u8; len];
+                f[0..4].copy_from_slice(&[0xFF, 0xFB, hdr2, 0x00]);
+                f
+            };
+            // Mix 128 kbps (417B), 192 kbps (626B), 256 kbps (835B) stereo 44.1 kHz MPEG1 frames + ID3v1 TAG.
+            let mut b = Vec::new();
+            b.extend(make_frame(0x90, 417));
+            b.extend(make_frame(0xB0, 626));
+            b.extend(make_frame(0xD0, 835));
+            b.extend_from_slice(b"TAG");
+            b.resize(b.len() + 125, 0);
+            let (secs, sr, ch) = mp3_info(&b).unwrap();
+            let expected = 3.0 * 1152.0 / 44100.0;
+            assert!((secs - expected).abs() < 1e-6, "got {secs}, expected {expected}");
+            assert_eq!(sr, 44100);
+            assert_eq!(ch, 2);
+        }
+        #[test]
+        fn mp3_info_reads_xing_header_frame_count() {
+            let mut f = vec![0u8; 417];
+            f[0..4].copy_from_slice(&[0xFF, 0xFB, 0x90, 0x00]);
+            f[36..40].copy_from_slice(b"Xing");
+            f[40..44].copy_from_slice(&1u32.to_be_bytes());
+            f[44..48].copy_from_slice(&100u32.to_be_bytes());
+            let (secs, sr, ch) = mp3_info(&f).unwrap();
+            let expected = 100.0 * 1152.0 / 44100.0;
+            assert!((secs - expected).abs() < 1e-6, "got {secs}, expected {expected}");
+            assert_eq!(sr, 44100);
+            assert_eq!(ch, 2);
+        }
+        #[test]
+        fn strip_mp3_meta_removes_id3_and_xing_frames() {
+            // MPEG-1 Layer III, 128 kbps, 44.1 kHz, no padding => 144 * 128000 / 44100 = 417 bytes.
+            let mut xing = vec![0u8; 417];
+            xing[0..4].copy_from_slice(&[0xFF, 0xFB, 0x90, 0x00]);
+            xing[36..40].copy_from_slice(b"Xing");
+            let mut audio_frame = vec![0xAAu8; 417];
+            audio_frame[0..4].copy_from_slice(&[0xFF, 0xFB, 0x90, 0x00]);
+            let mut chunk = b"ID3\x04\x00\x00\x00\x00\x00\x0A".to_vec();
+            chunk.extend_from_slice(&[0u8; 10]);
+            chunk.extend_from_slice(&xing);
+            chunk.extend_from_slice(&audio_frame);
+            chunk.extend_from_slice(b"TAG");
+            chunk.resize(chunk.len() + 125, 0);
+            let joined = join_mp3(&[chunk.clone(), chunk]);
+            assert_eq!(joined.len(), 417 * 2);
+            assert!(!joined.windows(4).any(|w| w == b"Xing"));
+        }
+        #[test]
+        fn truncation_guard_catches_cut_off_chunks() {
+            let para = "The giant short-faced hyena Pachycrocuta brevirostris crushed bones that no modern predator could crack in prehistoric China.";
+            assert!(is_truncated(para, 1.5));
+            assert!(!is_truncated(para, 7.5));
+            assert!(!is_truncated("Short line.", 0.2));
+        }
+        #[test]
+        fn pronunciation_dictionary_replaces_whole_words_longest_first() {
+            let dict = "# Prehistoric terms\nPachycrocuta = Packy-kro-kyoo-tah\nPachycrocuta brevirostris = Packy-kro-kyoo-tah brev-ih-ross-triss\ncat = kat\n";
+            let out = apply_pronunciations("Pachycrocuta brevirostris and Pachycrocuta hunted near a caterpillar and a cat.", dict);
+            assert_eq!(out, "Packy-kro-kyoo-tah brev-ih-ross-triss and Packy-kro-kyoo-tah hunted near a caterpillar and a kat.");
+        }
+        #[test]
+        fn friendly_preserves_detail_for_permission_and_forbidden() {
+            let msg401 = friendly(401, r#"{"detail":{"status":"missing_permissions","message":"Missing music_generation permission"}}"#);
+            assert!(msg401.contains("rejected"));
+            assert!(msg401.contains("music_generation"));
+            let msg403 = friendly(403, r#"{"detail":{"message":"Music API requires a paid plan"}}"#);
+            assert!(msg403.contains("denied"));
+            assert!(msg403.contains("paid plan"));
+        }
+        #[test]
+        fn generate_music_and_sfx_require_key() {
+            let cfg = Config::default();
+            let m = generate_music(&cfg, "dark documentary underscore", 30.0, true);
+            assert!(m.unwrap_err().contains("Settings > Voice over"));
+            let s = generate_sfx(&cfg, "cave wind", Some(10.0), true);
+            assert!(s.unwrap_err().contains("Settings > Voice over"));
         }
     }
 }
@@ -3753,17 +5510,17 @@ mod pack {
         let label = label.strip_prefix(&format!("act-{n}")).unwrap_or(&label).trim_matches('-');
         let label: String = label.chars().take(40).collect();
         let label = label.trim_matches('-');
-        let (audio, seconds, count, chunks, cue_list, ext) = if geminitts::is_active(c) {
+        let (audio, seconds, count, chunks, cue_list, ext, cues_source) = if geminitts::is_active(c) {
             let style = v["style"].as_str().unwrap_or("");
             let (act, ext) = geminitts::speak_act(c, text, style).map_err(|e| (502, e))?;
-            (act.audio, act.seconds, act.chars, act.chunks, act.cues, ext)
+            (act.audio, act.seconds, act.chars, act.chunks, act.cues, ext, act.cues_source)
         } else if voicestudio::is_active(c) {
             let act = voicestudio::speak_act(c, text).map_err(|e| (502, e))?;
-            (act.audio, act.seconds, act.chars, act.chunks, act.cues, "mp3")
+            (act.audio, act.seconds, act.chars, act.chunks, act.cues, "mp3", act.cues_source)
         } else {
             let timed = eleven::speak_timed(c, text).map_err(|e| (502, e))?;
             let cues = build_cues(&timed.chars, &timed.starts, &timed.ends);
-            (timed.audio, timed.seconds, timed.count, timed.chunks, cues, "mp3")
+            (timed.audio, timed.seconds, timed.count, timed.chunks, cues, "mp3", "exact")
         };
         let file = if label.is_empty() { format!("{prefix}.{ext}") } else { format!("{prefix}-{label}.{ext}") };
         // A renamed act would otherwise leave two files for the same act.
@@ -3783,16 +5540,120 @@ mod pack {
         }
         let path = d.join(&file);
         write_atomic(&path, &audio).map_err(|e| (500, format!("Could not save the MP3: {e}")))?;
+        let disk_secs = edit::sound_info(&path).map(|(s, _, _)| s).unwrap_or(seconds);
         let cues: Vec<Value> = cue_list
             .into_iter()
             .map(|c| json!({"start": c.start, "end": c.end, "text": c.text}))
             .collect();
         let mut out = dest.json();
-        for (k, x) in [("file", json!(file)), ("path", json!(path.display().to_string())), ("seconds", json!(round3(seconds))),
-            ("chars", json!(count)), ("chunks", json!(chunks)), ("cues", json!(cues))] {
+        for (k, x) in [("file", json!(file)), ("path", json!(path.display().to_string())), ("seconds", json!(round3(disk_secs))),
+            ("chars", json!(count)), ("chunks", json!(chunks)), ("cues", json!(cues)), ("cues_source", json!(cues_source))] {
             out[k] = x;
         }
         Ok(out)
+    }
+
+    /// Re-voices a single sentence or paragraph and splices it into an existing act audio file
+    /// at [start..end] seconds using FFmpeg, moving the previous take into "older takes".
+    pub fn patch_audio(c: &Config, app: &Path, v: &Value) -> Result<Value, Fail> {
+        let text = v["text"].as_str().unwrap_or("").trim();
+        if text.is_empty() {
+            return Err((400, "Enter the sentence or paragraph to re-voice.".into()));
+        }
+        if text.chars().count() > 6_000 {
+            return Err((400, "Patch text is too long; re-voice the act instead.".into()));
+        }
+        let file = safe_file(v["file"].as_str().unwrap_or(""))
+            .filter(|f| f.ends_with(".mp3") || f.ends_with(".wav"))
+            .ok_or_else(|| (400, "Invalid act audio file name.".into()))?;
+        let start = v["start"].as_f64().filter(|x| x.is_finite() && *x >= 0.0)
+            .ok_or_else(|| (400, "Invalid start time.".into()))?;
+        let end = v["end"].as_f64().filter(|x| x.is_finite() && *x > start)
+            .ok_or_else(|| (400, "End time must be greater than start time.".into()))?;
+        let dest = folder(app, v)?;
+        let d = dest.sub(video::NARR);
+        let orig_path = d.join(&file);
+        if !orig_path.is_file() {
+            return Err((404, format!("Act audio not found: {file}")));
+        }
+        let orig_secs = edit::sound_info(&orig_path).map(|(s, _, _)| s).unwrap_or(end);
+        let start = start.min(orig_secs);
+        let end = end.min(orig_secs);
+
+        // Synthesize ONLY the short replacement text using the active TTS provider.
+        let (patch_bytes, patch_secs, chars, patch_ext) = if geminitts::is_active(c) {
+            let style = v["style"].as_str().unwrap_or("");
+            let (act, ext) = geminitts::speak_act(c, text, style).map_err(|e| (502, e))?;
+            (act.audio, act.seconds, act.chars, ext)
+        } else if voicestudio::is_active(c) {
+            let act = voicestudio::speak_act(c, text).map_err(|e| (502, e))?;
+            (act.audio, act.seconds, act.chars, "mp3")
+        } else {
+            let timed = eleven::speak_timed(c, text).map_err(|e| (502, e))?;
+            (timed.audio, timed.seconds, timed.count, "mp3")
+        };
+
+        let tmp = std::env::temp_dir().join(format!("terra-patch-{}", now()));
+        fs::create_dir_all(&tmp).map_err(|e| (500, format!("Could not create temp dir: {e}")))?;
+        let patch_path = tmp.join(format!("patch.{patch_ext}"));
+        let out_ext = if file.ends_with(".wav") { "wav" } else { "mp3" };
+        let out_path = tmp.join(format!("patched.{out_ext}"));
+        fs::write(&patch_path, &patch_bytes).map_err(|e| (500, format!("Could not write patch audio: {e}")))?;
+
+        let has_head = start > 0.05;
+        let has_tail = orig_secs - end > 0.05;
+        let mut fc = String::new();
+        let mut concat_in = String::new();
+        let mut nseg = 0usize;
+        if has_head {
+            fc.push_str(&format!("[0:a]atrim=0:{start:.3},asetpts=PTS-STARTPTS,aresample=44100,aformat=channel_layouts=stereo[s0];"));
+            concat_in.push_str("[s0]");
+            nseg += 1;
+        }
+        fc.push_str("[1:a]aresample=44100,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS[sp];");
+        concat_in.push_str("[sp]");
+        nseg += 1;
+        if has_tail {
+            fc.push_str(&format!("[0:a]atrim=start={end:.3},asetpts=PTS-STARTPTS,aresample=44100,aformat=channel_layouts=stereo[s2];"));
+            concat_in.push_str("[s2]");
+            nseg += 1;
+        }
+        fc.push_str(&format!("{concat_in}concat=n={nseg}:v=0:a=1[out]"));
+
+        let mut cmd = clip::ffmpeg_cmd(app);
+        cmd.arg("-y").arg("-i").arg(&orig_path).arg("-i").arg(&patch_path)
+            .args(["-filter_complex", &fc, "-map", "[out]"]);
+        if out_ext == "wav" {
+            cmd.args(["-c:a", "pcm_s16le", "-ar", "44100"]);
+        } else {
+            cmd.args(["-c:a", "libmp3lame", "-b:a", "128k", "-ar", "44100"]);
+        }
+        cmd.arg(&out_path);
+        let status = cmd.output().map_err(|e| (500, format!("FFmpeg is required to patch audio: {e}")))?;
+        if !status.status.success() {
+            let err = String::from_utf8_lossy(&status.stderr);
+            let _ = fs::remove_dir_all(&tmp);
+            return Err((500, format!("FFmpeg failed to splice audio: {}", err.chars().take(240).collect::<String>())));
+        }
+        let merged = fs::read(&out_path).map_err(|e| (500, format!("Could not read patched audio: {e}")))?;
+        let _ = fs::remove_dir_all(&tmp);
+
+        // Archive previous take in "older takes" before overwriting.
+        if dest.video.is_some() {
+            let older = d.join(video::OLDER);
+            let _ = fs::create_dir_all(&older);
+            let _ = fs::copy(&orig_path, video::free_path(&older, &file, |p| p.exists()));
+        }
+        write_atomic(&orig_path, &merged).map_err(|e| (500, format!("Could not save patched audio: {e}")))?;
+        let new_secs = edit::sound_info(&orig_path).map(|(s, _, _)| s).unwrap_or((orig_secs - (end - start) + patch_secs).max(0.1));
+        let delta = new_secs - orig_secs;
+        Ok(json!({
+            "file": file,
+            "seconds": round3(new_secs),
+            "patch_seconds": round3(patch_secs),
+            "delta": round3(delta),
+            "chars": chars
+        }))
     }
 
     /// The plan thumbnail (by plan id) or a generated image (by its file name under gen/).
@@ -4264,10 +6125,7 @@ mod video {
     }
 
     fn seconds(p: &Path) -> Option<f64> {
-        let total = fs::metadata(p).ok()?.len() as usize;
-        let mut head = Vec::new();
-        fs::File::open(p).ok()?.take(70_000).read_to_end(&mut head).ok()?;
-        eleven::mp3_seconds_len(&head, total).map(|s| (s * 10.0).round() / 10.0)
+        crate::edit::sound_info(p).map(|(s, _, _)| (s * 10.0).round() / 10.0)
     }
 
     /// Every take for a video, newest first. Only the newest take in 02 Narration counts as in use.
@@ -5075,14 +6933,25 @@ mod edit {
         None
     }
 
-    /// Length, sample rate and channels of a sound file, read from its header.
+    /// Length, sample rate and channels of a sound file, read from its header or frames.
     pub fn sound_info(p: &Path) -> Option<(f64, u32, u32)> {
         let total = fs::metadata(p).ok()?.len();
-        let mut head = Vec::new();
-        fs::File::open(p).ok()?.take(70_000).read_to_end(&mut head).ok()?;
         match ext(&p.to_string_lossy()).as_str() {
-            "wav" => wav_info(&head, total),
-            "mp3" => eleven::mp3_seconds_len(&head, total as usize).map(|s| (s, 44100, 2)),
+            "wav" => {
+                let mut head = Vec::new();
+                fs::File::open(p).ok()?.take(70_000).read_to_end(&mut head).ok()?;
+                wav_info(&head, total)
+            }
+            "mp3" => {
+                if total <= 64 * 1024 * 1024 {
+                    let bytes = fs::read(p).ok()?;
+                    eleven::mp3_info(&bytes)
+                } else {
+                    let mut head = Vec::new();
+                    fs::File::open(p).ok()?.take(70_000).read_to_end(&mut head).ok()?;
+                    eleven::mp3_info_len(&head, total as usize)
+                }
+            }
             _ => None,
         }
         .filter(|(s, _, _)| s.is_finite() && *s > 0.05)
@@ -5099,6 +6968,50 @@ mod edit {
     /// Every function here takes the pack root (Downloads\Terra Studio), so tests never touch real folders.
     pub fn library(root: &Path) -> PathBuf {
         root.join(LIB)
+    }
+
+    /// Saves generated audio into Sound library; when overwriting, backs up any replaced file to `_replaced/`.
+    pub fn save_library_audio(
+        lib: &Path,
+        slug: &str,
+        bytes: &[u8],
+        overwrite: bool,
+        replace_file: Option<&str>,
+    ) -> std::io::Result<PathBuf> {
+        fs::create_dir_all(lib)?;
+        if !overwrite {
+            return video::save_new(lib, &format!("{slug}.mp3"), bytes);
+        }
+        let mut candidates: Vec<PathBuf> = Vec::new();
+        if let Some(rf) = replace_file.filter(|s| video::valid_file(s)) {
+            let p = lib.join(rf);
+            if p.is_file() {
+                candidates.push(p);
+            }
+        }
+        for ext_name in ["mp3", "wav", "ogg", "m4a", "aac", "flac"] {
+            let p = lib.join(format!("{slug}.{ext_name}"));
+            if p.is_file() && !candidates.iter().any(|x| x == &p) {
+                candidates.push(p);
+            }
+        }
+        if !candidates.is_empty() {
+            let backup = lib.join("_replaced");
+            fs::create_dir_all(&backup)?;
+            for old in candidates {
+                let Some(fname) = old.file_name().and_then(|n| n.to_str()) else {
+                    continue;
+                };
+                let dst = video::free_path(&backup, fname, |p| p.exists());
+                if fs::rename(&old, &dst).is_err() {
+                    fs::copy(&old, &dst)?;
+                    fs::remove_file(&old)?;
+                }
+            }
+        }
+        let target = lib.join(format!("{slug}.mp3"));
+        write_atomic(&target, bytes)?;
+        Ok(target)
     }
 
     pub fn video_dir(root: &Path, v: &Value) -> Result<(String, PathBuf), Fail> {
@@ -5187,16 +7100,34 @@ mod edit {
             }
         }
         let lib = library(root);
-        let sounds: Vec<Value> = video::files(&lib)
+        let sounds = library_sounds(&lib);
+        let dups = find_dup_clips(&d);
+        let all_imgs = list(video::SUBS[2]);
+        let imgs: Vec<String> = all_imgs
+            .into_iter()
+            .filter(|f| !f.starts_with("_hero-ref.") && f != "_visual-bible.json")
+            .collect();
+        let hero_file = find_hero_ref(&d).map(|(f, _)| f).unwrap_or_default();
+        let bible = load_visual_bible(&d).unwrap_or(Value::Null);
+        Ok(json!({"folder": name, "dir": d.display().to_string(), "narration": narr_files, "narration_info": narr_info, "clips": clip_files,
+            "infographics": ig_files, "clip_durations": clip_durs, "premiere": list(video::SUBS[7]), "images": imgs, "upload": list(video::SUBS[6]), "sounds": sounds,
+            "hero_ref": {"file": hero_file, "sub": video::SUBS[2], "bible": bible},
+            "dup_clips": dups, "library": lib.display().to_string(), "library_exists": lib.is_dir()}))
+    }
+
+    fn library_sounds(lib: &Path) -> Vec<Value> {
+        video::files(lib)
             .into_iter()
             .filter(|f| AUDIO_EXT.contains(&ext(f).as_str()))
             .take(400)
             .filter_map(|f| sound_info(&lib.join(&f)).map(|(s, _, _)| json!({"file": f, "seconds": (s * 1000.0).round() / 1000.0})))
-            .collect();
-        let dups = find_dup_clips(&d);
-        Ok(json!({"folder": name, "dir": d.display().to_string(), "narration": narr_files, "narration_info": narr_info, "clips": clip_files,
-            "infographics": ig_files, "clip_durations": clip_durs, "premiere": list(video::SUBS[7]), "images": list(video::SUBS[2]), "upload": list(video::SUBS[6]), "sounds": sounds,
-            "dup_clips": dups, "library": lib.display().to_string(), "library_exists": lib.is_dir()}))
+            .collect()
+    }
+
+    /// Scans the shared Sound library folder without requiring an existing video folder.
+    pub fn library_info(root: &Path) -> Value {
+        let lib = library(root);
+        json!({"sounds": library_sounds(&lib), "library": lib.display().to_string(), "library_exists": lib.is_dir()})
     }
 
     fn num(v: &Value, k: &str) -> Result<f64, Fail> {
@@ -5280,6 +7211,12 @@ mod edit {
                 out.push(Clip { media: idx, start: s, end: e, inp: frames(inp) });
             }
             out.sort_by_key(|c| c.start);
+            for i in 0..out.len().saturating_sub(1) {
+                if out[i].end > out[i + 1].start {
+                    out[i].end = out[i + 1].start;
+                }
+            }
+            out.retain(|c| c.end > c.start);
             Ok(out)
         };
         let video = vec![track("V1", true)?, track("V2", true)?, track("V3", true)?];
@@ -5660,6 +7597,92 @@ mod edit {
             assert!(cd.join("clip-1-1.mp4").is_file());
             assert!(!cd.join("clip-1-2.mp4").is_file());
             assert!(cd.join("_duplicates").join("clip-1-2.mp4").is_file());
+            let _ = fs::remove_dir_all(&root);
+        }
+
+        #[test]
+        fn sequence_paths_clamps_overlapping_v1_clips() {
+            let root = std::env::temp_dir().join(format!("terra-clamp-seq-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&root);
+            let vd = root.join("2026-11-30 Clamp");
+            fs::create_dir_all(vd.join("03 Images")).unwrap();
+            fs::write(vd.join("03 Images").join("shot-a.png"), b"PNG").unwrap();
+            fs::write(vd.join("03 Images").join("shot-b.png"), b"PNG").unwrap();
+            let v = json!({
+                "folder": "2026-11-30 Clamp",
+                "title": "Clamp",
+                "seconds": 10.0,
+                "tracks": {
+                    "V1": [
+                        {"sub": "03 Images", "file": "shot-a.png", "start": 0.0, "end": 5.0, "in": 0.0, "seconds": 5.0},
+                        {"sub": "03 Images", "file": "shot-b.png", "start": 3.0, "end": 7.0, "in": 0.0, "seconds": 4.0}
+                    ],
+                    "V2": [], "V3": [], "A1": [], "A2": [], "A3": [], "A4": []
+                },
+                "markers": []
+            });
+            let seq = sequence(&root, &vd, &v).unwrap();
+            assert_eq!(seq.video[0].len(), 2);
+            assert_eq!(seq.video[0][0].start, 0);
+            assert_eq!(seq.video[0][0].end, 90);
+            assert_eq!(seq.video[0][1].start, 90);
+            assert_eq!(seq.video[0][1].end, 210);
+            let _ = fs::remove_dir_all(&root);
+        }
+
+        #[test]
+        fn save_library_audio_backs_up_replaced_files_on_overwrite() {
+            let root = std::env::temp_dir().join(format!("terra-lib-audio-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&root);
+            let lib = library(&root);
+            fs::create_dir_all(&lib).unwrap();
+            let old_wav = lib.join("whoosh-transition.wav");
+            fs::write(&old_wav, b"OLD_WAV_BYTES").unwrap();
+
+            let saved = save_library_audio(
+                &lib,
+                "whoosh-transition",
+                b"NEW_MP3_BYTES",
+                true,
+                Some("whoosh-transition.wav"),
+            )
+            .unwrap();
+            assert_eq!(saved.file_name().and_then(|n| n.to_str()), Some("whoosh-transition.mp3"));
+            assert_eq!(fs::read(&saved).unwrap(), b"NEW_MP3_BYTES");
+            assert!(!old_wav.exists());
+            let backed_up = lib.join("_replaced").join("whoosh-transition.wav");
+            assert_eq!(fs::read(&backed_up).unwrap(), b"OLD_WAV_BYTES");
+            let _ = fs::remove_dir_all(&root);
+        }
+
+        #[test]
+        fn library_info_lists_audio_without_video_folder() {
+            let root = std::env::temp_dir().join(format!("terra-lib-info-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&root);
+            let lib = library(&root);
+            fs::create_dir_all(&lib).unwrap();
+            // Minimal valid 1-second 8kHz mono PCM WAV header + silence.
+            let mut wav = Vec::with_capacity(44 + 8000);
+            wav.extend_from_slice(b"RIFF");
+            wav.extend_from_slice(&(36u32 + 8000).to_le_bytes());
+            wav.extend_from_slice(b"WAVEfmt ");
+            wav.extend_from_slice(&16u32.to_le_bytes());
+            wav.extend_from_slice(&1u16.to_le_bytes());
+            wav.extend_from_slice(&1u16.to_le_bytes());
+            wav.extend_from_slice(&8000u32.to_le_bytes());
+            wav.extend_from_slice(&8000u32.to_le_bytes());
+            wav.extend_from_slice(&1u16.to_le_bytes());
+            wav.extend_from_slice(&8u16.to_le_bytes());
+            wav.extend_from_slice(b"data");
+            wav.extend_from_slice(&8000u32.to_le_bytes());
+            wav.resize(44 + 8000, 0);
+            fs::write(lib.join("test-growl.wav"), &wav).unwrap();
+
+            let info = library_info(&root);
+            assert_eq!(info["library_exists"], json!(true));
+            let sounds = info["sounds"].as_array().unwrap();
+            assert_eq!(sounds.len(), 1);
+            assert_eq!(sounds[0]["file"], json!("test-growl.wav"));
             let _ = fs::remove_dir_all(&root);
         }
     }
@@ -6379,6 +8402,50 @@ mod tests {
     }
 
     #[test]
+    fn claude_inbox_applies_package_outline_script_and_seo() {
+        let dir = std::env::temp_dir().join(format!("terra-inbox-full-{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let payload = json!({
+            "packages": [{
+                "video_id": "new",
+                "topic": "Amphicyon",
+                "titles": ["Amphicyon: The 1,300 lb Bear-Dog Predator"],
+                "pick": "Amphicyon: The 1,300 lb Bear-Dog Predator",
+                "thumb": "BEAR-DOG GIANT",
+                "hook": "Millions of years ago, Amphicyon ruled the Miocene plains.",
+                "why": "High scale predator fit"
+            }],
+            "outlines": [{
+                "video_id": "active",
+                "title": "Amphicyon: The 1,300 lb Bear-Dog Predator",
+                "cold_open": "Fog drifted across the Miocene savanna.",
+                "flow_style": "BBC Earth natural light 16:9",
+                "acts": [{"name": "Act 1", "words": 800, "beats": ["Fossil discovery"]}]
+            }],
+            "scripts": [{
+                "video_id": "active",
+                "title": "Amphicyon: The 1,300 lb Bear-Dog Predator",
+                "narration": [{"act": "Act 1", "text": "Amphicyon weighed up to 1,300 pounds."}]
+            }],
+            "seos": [{
+                "video_id": "active",
+                "description": "00:00 Cold Open",
+                "tags": ["amphicyon", "bear-dog"]
+            }]
+        });
+        fs::write(dir.join("claude-inbox.json"), payload.to_string()).unwrap();
+        let mut all = json!({});
+        assert_eq!(take_claude_inbox(&dir, &mut all), 4);
+        let pid = all["plans"]["data"][0]["id"].as_str().unwrap().to_string();
+        assert_eq!(all["plans"]["data"][0]["status"], "rekam");
+        assert_eq!(all["work"]["data"][&pid]["topic"], "Amphicyon");
+        assert_eq!(all["work"]["data"][&pid]["seo"]["description"], "00:00 Cold Open");
+        assert_eq!(all[format!("o:{pid}")]["data"]["flow_style"], "BBC Earth natural light 16:9");
+        assert_eq!(all[format!("n:{pid}")]["data"]["planId"], pid);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn currency_header_is_sanitised() {
         let csv = |h: &str| format!("Content,Video title,Views,{h}\nTotal,,10,5\nabc,Hi,10,5\n");
         let mut d = json!({});
@@ -6415,6 +8482,34 @@ mod tests {
         assert_eq!(base64_decode("_-8").as_deref(), Some(&[0xFF, 0xEF][..]));
         assert_eq!(base64_decode("").as_deref(), Some(&b""[..]));
         assert_eq!(base64_decode("a*b"), None);
+        assert_eq!(base64_encode(b"Man"), "TWFu");
+        assert_eq!(base64_encode(b"Ma"), "TWE=");
+    }
+
+    #[test]
+    fn inspect_image_geometry_reads_png_and_jpeg_dimensions() {
+        let mut png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, b'I', b'H', b'D', b'R'];
+        png.extend_from_slice(&1920u32.to_be_bytes());
+        png.extend_from_slice(&1080u32.to_be_bytes());
+        png.extend_from_slice(&[8, 6, 0, 0, 0]);
+        assert_eq!(inspect_image_geometry(&png), (1920, 1080, "png"));
+
+        let jpg = vec![0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x0B, 8, 0x02, 0xD0, 0x05, 0x00, 0x03, 0xFF, 0xD9];
+        assert_eq!(inspect_image_geometry(&jpg), (1280, 720, "jpg"));
+    }
+
+    #[test]
+    fn build_documentary_shot_prompt_includes_visual_bible() {
+        let bible = json!({
+            "species": "Amphicyon ingens",
+            "appearance": "massive bear-dog with slate-brown fur and scars",
+            "lighting": "misty golden dusk light",
+            "palette": "ochre and mossy slate"
+        });
+        let p = build_documentary_shot_prompt("Predator stalking across plains", "Amphicyon", "natural light", Some(&bible));
+        assert!(p.contains("Amphicyon ingens"));
+        assert!(p.contains("slate-brown fur and scars"));
+        assert!(p.contains("Predator stalking across plains"));
     }
 
     #[test]
@@ -6533,7 +8628,7 @@ mod youtube {
     use std::collections::hash_map::RandomState;
     use std::hash::{BuildHasher, Hasher};
 
-    const SCOPES: &str = "https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly https://www.googleapis.com/auth/yt-analytics-monetary.readonly";
+    const SCOPES: &str = "https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.force-ssl https://www.googleapis.com/auth/yt-analytics.readonly https://www.googleapis.com/auth/yt-analytics-monetary.readonly";
     static STATE: Mutex<String> = Mutex::new(String::new());
 
     fn agent() -> ureq::Agent {
@@ -6643,6 +8738,149 @@ mod youtube {
             &[("refresh_token", &c.yt_refresh), ("client_id", &c.yt_client_id), ("client_secret", &c.yt_secret), ("grant_type", "refresh_token")],
         )?;
         v["access_token"].as_str().map(String::from).ok_or_else(|| "Google gave no access token.".into())
+    }
+
+    fn upload_agent() -> ureq::Agent {
+        ureq::AgentBuilder::new()
+            .timeout_connect(Duration::from_secs(30))
+            .timeout_read(Duration::from_secs(600))
+            .timeout_write(Duration::from_secs(1800))
+            .try_proxy_from_env(true)
+            .build()
+    }
+
+    /// Uploads a local video file to YouTube as a Private or Unlisted draft via resumable upload,
+    /// then optionally attaches a thumbnail and English .srt caption track.
+    pub fn upload_draft(
+        c: &Config,
+        video_path: &Path,
+        title: &str,
+        description: &str,
+        tags: &[String],
+        privacy: &str,
+        thumb_path: Option<&Path>,
+        srt_path: Option<&Path>,
+    ) -> Result<Value, String> {
+        let token = access_token(c)?;
+        let len = fs::metadata(video_path).map_err(|e| format!("Could not read video file: {e}"))?.len();
+        if len == 0 {
+            return Err("The video file is empty.".into());
+        }
+        let mime = if video_path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("mov")) {
+            "video/quicktime"
+        } else {
+            "video/mp4"
+        };
+        let meta = json!({
+            "snippet": {
+                "title": title.chars().take(100).collect::<String>(),
+                "description": description.chars().take(5000).collect::<String>(),
+                "tags": tags,
+                "categoryId": "27"
+            },
+            "status": {
+                "privacyStatus": privacy,
+                "selfDeclaredMadeForKids": false
+            }
+        });
+        let init = upload_agent()
+            .post("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status")
+            .set("Authorization", &format!("Bearer {token}"))
+            .set("X-Upload-Content-Length", &len.to_string())
+            .set("X-Upload-Content-Type", mime)
+            .send_json(meta);
+        let location = match init {
+            Ok(r) => r.header("location").map(String::from)
+                .ok_or_else(|| "YouTube did not return an upload session URL.".to_string())?,
+            Err(ureq::Error::Status(403, r)) => {
+                let body = r.into_string().unwrap_or_default();
+                if body.to_lowercase().contains("insufficient") || body.to_lowercase().contains("scope") {
+                    return Err("Your YouTube connection was read-only. Go to Settings > YouTube and click Connect YouTube once to allow draft uploads.".into());
+                }
+                return Err(friendly(403, &body));
+            }
+            Err(ureq::Error::Status(code, r)) => return Err(friendly(code, &r.into_string().unwrap_or_default())),
+            Err(e) => return Err(friendly(0, &e.to_string())),
+        };
+
+        let file = fs::File::open(video_path).map_err(|e| format!("Could not open video file: {e}"))?;
+        let put = upload_agent()
+            .put(&location)
+            .set("Authorization", &format!("Bearer {token}"))
+            .set("Content-Type", mime)
+            .set("Content-Length", &len.to_string())
+            .send(file);
+        let uploaded: Value = match put {
+            Ok(r) => r.into_json().map_err(|e| format!("Invalid upload response: {e}"))?,
+            Err(ureq::Error::Status(code, r)) => return Err(friendly(code, &r.into_string().unwrap_or_default())),
+            Err(e) => return Err(friendly(0, &e.to_string())),
+        };
+        let video_id = uploaded["id"].as_str().unwrap_or("").trim().to_string();
+        if video_id.is_empty() {
+            return Err("YouTube upload finished but returned no video ID.".into());
+        }
+
+        let mut warnings: Vec<String> = Vec::new();
+        let mut thumbnail_ok = false;
+        if let Some(tp) = thumb_path {
+            if let Ok(bytes) = fs::read(tp) {
+                let tmime = if tp.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("png")) {
+                    "image/png"
+                } else {
+                    "image/jpeg"
+                };
+                match upload_agent()
+                    .post(&format!("https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId={}&uploadType=media", enc(&video_id)))
+                    .set("Authorization", &format!("Bearer {token}"))
+                    .set("Content-Type", tmime)
+                    .send_bytes(&bytes)
+                {
+                    Ok(_) => thumbnail_ok = true,
+                    Err(ureq::Error::Status(code, r)) => warnings.push(format!("Thumbnail skipped (HTTP {code}): {}", r.into_string().unwrap_or_default().chars().take(120).collect::<String>())),
+                    Err(e) => warnings.push(format!("Thumbnail skipped: {e}")),
+                }
+            }
+        }
+
+        let mut captions_ok = false;
+        if let Some(sp) = srt_path {
+            if let Ok(srt_bytes) = fs::read(sp) {
+                let boundary = format!("terra_srt_{}", now());
+                let meta_json = json!({
+                    "snippet": {
+                        "videoId": video_id,
+                        "language": "en",
+                        "name": "English",
+                        "isDraft": false
+                    }
+                })
+                .to_string();
+                let mut body = Vec::with_capacity(srt_bytes.len() + 512);
+                body.extend_from_slice(format!("--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{meta_json}\r\n--{boundary}\r\nContent-Type: application/octet-stream\r\n\r\n").as_bytes());
+                body.extend_from_slice(&srt_bytes);
+                body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+                match upload_agent()
+                    .post("https://www.googleapis.com/upload/youtube/v3/captions?uploadType=multipart&part=snippet")
+                    .set("Authorization", &format!("Bearer {token}"))
+                    .set("Content-Type", &format!("multipart/related; boundary={boundary}"))
+                    .send_bytes(&body)
+                {
+                    Ok(_) => captions_ok = true,
+                    Err(ureq::Error::Status(code, r)) => warnings.push(format!("Captions skipped (HTTP {code}): {}", r.into_string().unwrap_or_default().chars().take(120).collect::<String>())),
+                    Err(e) => warnings.push(format!("Captions skipped: {e}")),
+                }
+            }
+        }
+
+        Ok(json!({
+            "video_id": video_id,
+            "studio_url": format!("https://studio.youtube.com/video/{video_id}/edit"),
+            "watch_url": format!("https://youtu.be/{video_id}"),
+            "privacy": privacy,
+            "thumbnail_ok": thumbnail_ok,
+            "captions_ok": captions_ok,
+            "warnings": warnings
+        }))
     }
 
     /// Days since 1970-01-01 -> "YYYY-MM-DD" (proleptic Gregorian).

@@ -237,14 +237,258 @@ fn add_brief(dir: &Path, a: &Value) -> Value {
     }
 }
 
+fn pick_plan<'a>(plans: &'a [Value], requested_id: &str) -> Option<&'a Value> {
+    let req = requested_id.trim();
+    if !req.is_empty() && req != "active" {
+        if let Some(found) = plans.iter().find(|p| p["id"].as_str() == Some(req)) {
+            return Some(found);
+        }
+    }
+    plans
+        .iter()
+        .find(|p| matches!(p["status"].as_str(), Some("edit") | Some("rekam") | Some("naskah") | Some("siap")))
+        .or_else(|| plans.first())
+}
+
+fn write_inbox(dir: &Path, updater: impl FnOnce(&mut Value)) -> Result<(), String> {
+    let _ = fs::create_dir_all(dir);
+    let path = dir.join("claude-inbox.json");
+    let mut inbox = load(&path);
+    if !inbox.is_object() {
+        inbox = json!({});
+    }
+    updater(&mut inbox);
+    let tmp = path.with_extension("tmp");
+    fs::write(&tmp, inbox.to_string())
+        .and_then(|_| fs::rename(&tmp, &path))
+        .map_err(|e| format!("Could not save claude-inbox.json: {e}"))
+}
+
+fn video_project(dir: &Path, args: &Value) -> Value {
+    let last = load(&dir.join("last.json"));
+    let plans = last["plans"]["data"].as_array().cloned().unwrap_or_default();
+    let req_id = args["video_id"].as_str().unwrap_or("");
+    let include_script = args["include_full_script"].as_bool().unwrap_or(false);
+    let Some(p) = pick_plan(&plans, req_id) else {
+        return json!({"error": "No planned or in-progress video found in Terra Studio."});
+    };
+    let id = p["id"].as_str().unwrap_or("");
+    let w = &last["work"]["data"][id];
+    let outline = &last[format!("o:{id}")]["data"];
+    let narr = &last[format!("n:{id}")]["data"];
+    let script_info = if narr.is_null() {
+        Value::Null
+    } else {
+        let acts: Vec<Value> = narr["narration"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|a| {
+                let txt = a["text"].as_str().unwrap_or("");
+                let wc = txt.split_whitespace().count();
+                if include_script {
+                    json!({"act": a["act"], "words": wc, "text": txt})
+                } else {
+                    json!({"act": a["act"], "words": wc})
+                }
+            })
+            .collect();
+        let total_words: usize = acts.iter().map(|a| a["words"].as_u64().unwrap_or(0) as usize).sum();
+        json!({"title": narr["title"], "word_count": total_words, "acts": acts})
+    };
+    json!({
+        "plan": {
+            "id": id,
+            "title": p["title"],
+            "date": p["date"],
+            "status": p["status"],
+            "note": p["note"],
+        },
+        "work": {
+            "topic": w["topic"],
+            "titles": w["titles"],
+            "pick": w["pick"],
+            "thumb": w["thumb"],
+            "hook": w["hook"],
+            "folder": w["folder"],
+            "briefs_count": w["briefs"]["list"].as_array().map(|a| a.len()).unwrap_or(0),
+            "seo": w["seo"],
+            "pack_done": w["pack"]["done"].is_boolean() || w["pack"]["done"].is_number(),
+        },
+        "outline": outline,
+        "script": script_info,
+    })
+}
+
+fn save_package_inbox(dir: &Path, a: &Value) -> Value {
+    let topic = a["topic"].as_str().unwrap_or("").trim().chars().take(120).collect::<String>();
+    if topic.is_empty() {
+        return json!({"error": "topic is required."});
+    }
+    let titles: Vec<String> = a["titles"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|v| v.as_str().map(|s| s.trim().chars().take(120).collect::<String>()))
+        .filter(|s| !s.is_empty())
+        .take(8)
+        .collect();
+    let pick = a["pick"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.chars().take(120).collect::<String>())
+        .or_else(|| titles.first().cloned())
+        .unwrap_or_else(|| topic.clone());
+    let video_id = a["video_id"].as_str().unwrap_or("active").trim().to_string();
+    let pkg = json!({
+        "video_id": video_id,
+        "topic": topic,
+        "titles": if titles.is_empty() { json!([pick]) } else { json!(titles) },
+        "pick": pick,
+        "thumb": a["thumb"].as_str().unwrap_or("").trim().to_ascii_uppercase().chars().take(60).collect::<String>(),
+        "hook": a["hook"].as_str().unwrap_or("").trim().chars().take(2500).collect::<String>(),
+        "date": a["date"].as_str().unwrap_or("").trim().chars().take(20).collect::<String>(),
+        "why": a["why"].as_str().unwrap_or("").trim().chars().take(400).collect::<String>(),
+        "from": "mcp",
+    });
+    match write_inbox(dir, |inbox| {
+        if !inbox["packages"].is_array() {
+            inbox["packages"] = json!([]);
+        }
+        inbox["packages"].as_array_mut().unwrap().push(pkg);
+    }) {
+        Ok(()) => json!({"ok": true, "note": "Video package queued for Terra Studio. Click 'Sync inbox now' or refocus Terra Studio to apply."}),
+        Err(e) => json!({"error": e}),
+    }
+}
+
+fn save_outline_inbox(dir: &Path, a: &Value) -> Value {
+    let acts = a["acts"].as_array().cloned().unwrap_or_default();
+    if acts.is_empty() {
+        return json!({"error": "acts array is required and cannot be empty."});
+    }
+    let clean_acts: Vec<Value> = acts
+        .into_iter()
+        .take(10)
+        .map(|x| {
+            json!({
+                "name": x["name"].as_str().unwrap_or("Act").trim().chars().take(120).collect::<String>(),
+                "words": x["words"].as_u64().unwrap_or(800).clamp(100, 3000),
+                "beats": x["beats"].as_array().cloned().unwrap_or_default().into_iter().filter_map(|b| b.as_str().map(|s| s.trim().chars().take(400).collect::<String>())).filter(|s| !s.is_empty()).take(12).collect::<Vec<_>>(),
+                "open_loop": x["open_loop"].as_str().unwrap_or("").trim().chars().take(400).collect::<String>(),
+                "cta": x["cta"].as_str().unwrap_or("").trim().chars().take(300).collect::<String>(),
+                "flow_prompts": x["flow_prompts"].as_array().cloned().unwrap_or_default().into_iter().filter_map(|p| p.as_str().map(|s| s.trim().chars().take(800).collect::<String>())).filter(|s| !s.is_empty()).take(10).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    let outline = json!({
+        "video_id": a["video_id"].as_str().unwrap_or("active").trim(),
+        "title": a["title"].as_str().unwrap_or("").trim().chars().take(160).collect::<String>(),
+        "cold_open": a["cold_open"].as_str().unwrap_or("").trim().chars().take(1500).collect::<String>(),
+        "flow_style": a["flow_style"].as_str().unwrap_or("").trim().chars().take(500).collect::<String>(),
+        "acts": clean_acts,
+        "visuals": a["visuals"].as_array().cloned().unwrap_or_default().into_iter().filter_map(|v| v.as_str().map(|s| s.trim().chars().take(240).collect::<String>())).filter(|s| !s.is_empty()).take(40).collect::<Vec<_>>(),
+        "fact_check": a["fact_check"].as_array().cloned().unwrap_or_default().into_iter().filter_map(|v| v.as_str().map(|s| s.trim().chars().take(400).collect::<String>())).filter(|s| !s.is_empty()).take(30).collect::<Vec<_>>(),
+        "from": "mcp",
+    });
+    match write_inbox(dir, |inbox| {
+        if !inbox["outlines"].is_array() {
+            inbox["outlines"] = json!([]);
+        }
+        inbox["outlines"].as_array_mut().unwrap().push(outline);
+    }) {
+        Ok(()) => json!({"ok": true, "note": "Outline queued for Terra Studio. Click 'Sync inbox now' or refocus Terra Studio to apply."}),
+        Err(e) => json!({"error": e}),
+    }
+}
+
+fn save_script_inbox(dir: &Path, a: &Value) -> Value {
+    let raw = a["narration"].as_array().cloned().unwrap_or_default();
+    let narration: Vec<Value> = raw
+        .into_iter()
+        .take(12)
+        .filter_map(|x| {
+            let act = x["act"].as_str().unwrap_or("").trim().chars().take(120).collect::<String>();
+            let text = x["text"].as_str().unwrap_or("").trim().chars().take(25_000).collect::<String>();
+            if text.is_empty() {
+                None
+            } else {
+                Some(json!({"act": if act.is_empty() { "Act".to_string() } else { act }, "text": text}))
+            }
+        })
+        .collect();
+    if narration.is_empty() {
+        return json!({"error": "narration array must contain at least one act with non-empty text."});
+    }
+    let words: usize = narration
+        .iter()
+        .map(|n| n["text"].as_str().unwrap_or("").split_whitespace().count())
+        .sum();
+    let script = json!({
+        "video_id": a["video_id"].as_str().unwrap_or("active").trim(),
+        "title": a["title"].as_str().unwrap_or("").trim().chars().take(160).collect::<String>(),
+        "narration": narration,
+        "from": "mcp",
+    });
+    match write_inbox(dir, |inbox| {
+        if !inbox["scripts"].is_array() {
+            inbox["scripts"] = json!([]);
+        }
+        inbox["scripts"].as_array_mut().unwrap().push(script);
+    }) {
+        Ok(()) => json!({
+            "ok": true,
+            "word_count": words,
+            "estimated_minutes": (words as f64 / 140.0 * 10.0).round() / 10.0,
+            "note": "Full narration script queued for Terra Studio. Click 'Sync inbox now' or refocus Terra Studio to apply."
+        }),
+        Err(e) => json!({"error": e}),
+    }
+}
+
+fn save_seo_inbox(dir: &Path, a: &Value) -> Value {
+    let desc = a["description"].as_str().unwrap_or("").trim().to_string();
+    let titles = a["titles"].as_array().cloned().unwrap_or_default();
+    if desc.is_empty() && titles.is_empty() {
+        return json!({"error": "At least titles or description is required."});
+    }
+    let seo = json!({
+        "video_id": a["video_id"].as_str().unwrap_or("active").trim(),
+        "keywords": a["keywords"],
+        "titles": titles,
+        "description": desc.chars().take(8000).collect::<String>(),
+        "hashtags": a["hashtags"].as_array().cloned().unwrap_or_default().into_iter().filter_map(|v| v.as_str().map(|s| s.trim().chars().take(80).collect::<String>())).filter(|s| !s.is_empty()).take(10).collect::<Vec<_>>(),
+        "tags": a["tags"].as_array().cloned().unwrap_or_default().into_iter().filter_map(|v| v.as_str().map(|s| s.trim().chars().take(100).collect::<String>())).filter(|s| !s.is_empty()).take(30).collect::<Vec<_>>(),
+        "pinned_comment": a["pinned_comment"].as_str().unwrap_or("").trim().chars().take(1000).collect::<String>(),
+        "community_post": a["community_post"].as_str().unwrap_or("").trim().chars().take(1500).collect::<String>(),
+        "from": "mcp",
+    });
+    match write_inbox(dir, |inbox| {
+        if !inbox["seos"].is_array() {
+            inbox["seos"] = json!([]);
+        }
+        inbox["seos"].as_array_mut().unwrap().push(seo);
+    }) {
+        Ok(()) => json!({"ok": true, "note": "YouTube SEO pack queued for Terra Studio. Click 'Sync inbox now' or refocus Terra Studio to apply."}),
+        Err(e) => json!({"error": e}),
+    }
+}
+
 fn tools() -> Value {
     let none = json!({"type": "object", "properties": {}});
     json!([
         {"name": "get_channel_overview", "description": "Channel numbers from Terra Studio: totals, views in the last 30 days vs the 30 before, top 10 long videos by views and the 8 newest, with CTR, average view minutes and percent watched.", "inputSchema": none, "annotations": {"readOnlyHint": true}},
         {"name": "list_videos", "description": "Every published long video (2 minutes or more) with date, length, views, CTR, impressions, average view minutes and percent watched, newest first.", "inputSchema": none, "annotations": {"readOnlyHint": true}},
         {"name": "get_calendar", "description": "Videos planned or in progress in Terra Studio's calendar, with date and status (idea, script, voice over, editing, ready, published).", "inputSchema": none, "annotations": {"readOnlyHint": true}},
-        {"name": "get_ideas", "description": "The idea list saved in Terra Studio's Ideas tab, plus ideas from Claude that wait for the app to take them in.", "inputSchema": none, "annotations": {"readOnlyHint": true}},
+        {"name": "get_ideas", "description": "The idea list saved in Terra Studio's Ideas tab, plus ideas from Claude/Antigravity that wait for the app to take them in.", "inputSchema": none, "annotations": {"readOnlyHint": true}},
         {"name": "get_active_video", "description": "Inspect the active in-progress video in Terra Studio (title, folder, locked thumbnail text, infographic briefs, edit pack status).", "inputSchema": none, "annotations": {"readOnlyHint": true}},
+        {"name": "get_video_project", "description": "Inspect full project state for a planned video (topic, chosen title, hook, outline, SEO, and word counts or full script acts).", "inputSchema": {"type": "object", "properties": {
+            "video_id": {"type": "string", "description": "Plan ID or 'active' (default)"},
+            "include_full_script": {"type": "boolean", "description": "Set true to include full narration act text (default false)"}
+        }}, "annotations": {"readOnlyHint": true}},
         {"name": "check_animal", "description": "Check whether the channel already has a published video or a calendar entry about an animal (genus or common name). Use this before suggesting any topic.", "inputSchema": {"type": "object", "properties": {"name": {"type": "string", "description": "Genus or common name, e.g. Smilodon or giant lion"}}, "required": ["name"]}, "annotations": {"readOnlyHint": true}},
         {"name": "get_channel_rules", "description": "The channel's fixed house rules: topics, titles, thumbnails, scripts of 3,000 to 5,000 words in 5 acts, the pre-upload checklist and the CTR rule. Read these before suggesting topics or writing anything.", "inputSchema": none, "annotations": {"readOnlyHint": true}},
         {"name": "add_idea", "description": "Send one approved video idea to Terra Studio's Ideas tab. Only call this after the owner agreed to the idea, and after check_animal says the animal is new.", "inputSchema": {"type": "object", "properties": {
@@ -258,6 +502,50 @@ fn tools() -> Value {
             "threat": {"type": "boolean", "description": "True only if the evidence supports a danger to humans or our ancestors"},
             "size": {"type": "boolean", "description": "True if the title states a size, weight or record"}
         }, "required": ["title", "subject", "mammal", "predator", "threat", "size"]}},
+        {"name": "save_video_package", "description": "Save a video topic, 5 title options, picked title, 2-4 word thumbnail overlay, and 60s cold-open hook into Terra Studio (updates active video or creates a new calendar entry when video_id is 'new').", "inputSchema": {"type": "object", "properties": {
+            "video_id": {"type": "string", "description": "Target plan ID, 'active' (default), or 'new' to create a new calendar entry"},
+            "topic": {"type": "string", "description": "Animal / documentary subject"},
+            "titles": {"type": "array", "items": {"type": "string"}, "description": "Up to 5 candidate titles under 60 chars"},
+            "pick": {"type": "string", "description": "Chosen main title (defaults to titles[0])"},
+            "thumb": {"type": "string", "description": "2-4 word UPPERCASE thumbnail text overlay"},
+            "hook": {"type": "string", "description": "120-160 word opening 60s cold-open narration"},
+            "date": {"type": "string", "description": "Optional YYYY-MM-DD schedule date when video_id is 'new'"},
+            "why": {"type": "string", "description": "Optional calendar note on why the topic fits"}
+        }, "required": ["topic"]}},
+        {"name": "save_outline", "description": "Save a multi-act documentary outline (cold open, flow_style, act beats, open loops, and 16:9 Google Flow prompts) into Terra Studio.", "inputSchema": {"type": "object", "properties": {
+            "video_id": {"type": "string", "description": "Target plan ID or 'active' (default)"},
+            "title": {"type": "string"},
+            "cold_open": {"type": "string"},
+            "flow_style": {"type": "string", "description": "One consistent visual lighting/camera style sentence for all shots"},
+            "acts": {"type": "array", "items": {"type": "object", "properties": {
+                "name": {"type": "string"},
+                "words": {"type": "integer"},
+                "beats": {"type": "array", "items": {"type": "string"}},
+                "open_loop": {"type": "string"},
+                "cta": {"type": "string"},
+                "flow_prompts": {"type": "array", "items": {"type": "string"}}
+            }, "required": ["name", "words", "beats"]}},
+            "visuals": {"type": "array", "items": {"type": "string"}},
+            "fact_check": {"type": "array", "items": {"type": "string"}}
+        }, "required": ["acts"]}},
+        {"name": "save_script", "description": "Save the full voice-over narration script (array of acts matching the outline) straight into Terra Studio's Full script & Voice over steps.", "inputSchema": {"type": "object", "properties": {
+            "video_id": {"type": "string", "description": "Target plan ID or 'active' (default)"},
+            "title": {"type": "string"},
+            "narration": {"type": "array", "items": {"type": "object", "properties": {
+                "act": {"type": "string"},
+                "text": {"type": "string"}
+            }, "required": ["act", "text"]}}
+        }, "required": ["narration"]}},
+        {"name": "save_seo", "description": "Save YouTube SEO metadata (keywords, 5 titles, description with chapters, hashtags, tags, pinned comment, release post) into Terra Studio.", "inputSchema": {"type": "object", "properties": {
+            "video_id": {"type": "string", "description": "Target plan ID or 'active' (default)"},
+            "keywords": {"type": "object", "properties": {"primary": {"type": "string"}, "secondary": {"type": "array", "items": {"type": "string"}}}},
+            "titles": {"type": "array", "items": {"type": "object", "properties": {"text": {"type": "string"}, "angle": {"type": "string"}}}},
+            "description": {"type": "string"},
+            "hashtags": {"type": "array", "items": {"type": "string"}},
+            "tags": {"type": "array", "items": {"type": "string"}},
+            "pinned_comment": {"type": "string"},
+            "community_post": {"type": "string"}
+        }}},
         {"name": "add_infographic_brief", "description": "Queue a data infographic or KineticText quote overlay brief for the active video in Terra Studio.", "inputSchema": {"type": "object", "properties": {
             "kind": {"type": "string", "description": "One of: size, number, map, timeline, chart, quote"},
             "title": {"type": "string", "description": "Short headline or emphasis phrase"},
@@ -275,9 +563,14 @@ fn call(dir: &Path, name: &str, args: &Value) -> Result<String, String> {
         "get_calendar" => calendar(dir),
         "get_ideas" => ideas(dir),
         "get_active_video" => active_video(dir),
+        "get_video_project" => video_project(dir, args),
         "check_animal" => check_animal(dir, args["name"].as_str().unwrap_or("")),
         "get_channel_rules" => return Ok(RULES.to_string()),
         "add_idea" => add_idea(dir, args),
+        "save_video_package" => save_package_inbox(dir, args),
+        "save_outline" => save_outline_inbox(dir, args),
+        "save_script" => save_script_inbox(dir, args),
+        "save_seo" => save_seo_inbox(dir, args),
         "add_infographic_brief" => add_brief(dir, args),
         _ => return Err(format!("Unknown tool: {name}")),
     };
@@ -297,7 +590,7 @@ fn reply(id: &Value, msg: &str, dir: &Path) -> Option<Value> {
             "protocolVersion": req["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"),
             "capabilities": {"tools": {}},
             "serverInfo": {"name": "terra-studio", "version": VERSION},
-            "instructions": "Terra Studio channel data and tools. Read get_channel_rules first. Before suggesting a topic, call check_animal. Use add_idea only after the owner approves an idea."
+            "instructions": "Terra Studio documentary workspace & analytics bridge. Read get_channel_rules first, check check_animal before pitching topics, inspect existing work with get_video_project, and save full episodes directly via save_video_package -> save_outline -> save_script -> save_seo / add_infographic_brief."
         }),
         "ping" => json!({}),
         "tools/list" => json!({"tools": tools()}),
@@ -351,8 +644,23 @@ mod tests {
         assert!(add_idea(&dir, &json!({"title":"Epicyon","subject":"Epicyon","mammal":true,"predator":true,"threat":false,"size":true}))["ok"].as_bool().unwrap());
         assert_eq!(load(&dir.join("claude-inbox.json"))["ideas"].as_array().unwrap().len(), 1);
         let r = reply(&Value::Null, r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#, &dir).unwrap();
-        assert_eq!(r["result"]["tools"].as_array().unwrap().len(), 9);
+        assert_eq!(r["result"]["tools"].as_array().unwrap().len(), 14);
         assert!(reply(&Value::Null, r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#, &dir).is_none());
+
+        let proj = video_project(&dir, &json!({"video_id":"v1"}));
+        assert_eq!(proj["plan"]["title"], "Megacerops: Titan of the Plains");
+        assert!(save_package_inbox(&dir, &json!({"video_id":"v1","topic":"Megacerops","titles":["Megacerops: Titan of the Plains"],"thumb":"HORNED TITAN","hook":"Before horses ruled..."}))["ok"].as_bool().unwrap());
+        assert!(save_outline_inbox(&dir, &json!({"video_id":"v1","title":"Megacerops","cold_open":"Fog rolled.","acts":[{"name":"Act 1","words":800,"beats":["Beat A"]}] }))["ok"].as_bool().unwrap());
+        let scr = save_script_inbox(&dir, &json!({"video_id":"v1","title":"Megacerops","narration":[{"act":"Act 1","text":"Heavy footsteps echoed across the Oligocene plain."}]}));
+        assert!(scr["ok"].as_bool().unwrap());
+        assert_eq!(scr["word_count"], 7);
+        assert!(save_seo_inbox(&dir, &json!({"video_id":"v1","description":"00:00 Intro","tags":["megacerops"]}))["ok"].as_bool().unwrap());
+
+        let inbox = load(&dir.join("claude-inbox.json"));
+        assert_eq!(inbox["packages"].as_array().unwrap().len(), 1);
+        assert_eq!(inbox["outlines"].as_array().unwrap().len(), 1);
+        assert_eq!(inbox["scripts"].as_array().unwrap().len(), 1);
+        assert_eq!(inbox["seos"].as_array().unwrap().len(), 1);
         let _ = fs::remove_dir_all(&dir);
     }
 }
