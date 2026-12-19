@@ -120,15 +120,81 @@ pub fn find_gemini_cli() -> Option<GeminiRunner> {
     None
 }
 
+/// Locates the Antigravity CLI (`agy`) executable without spawning any subprocess.
+pub fn find_antigravity_cli() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        let mut candidates = Vec::new();
+        if let Some(home) = std::env::var_os("USERPROFILE") {
+            let h = PathBuf::from(home);
+            candidates.push(h.join(".local").join("bin").join("agy.exe"));
+            candidates.push(h.join(".antigravity").join("bin").join("agy.exe"));
+        }
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            let l = PathBuf::from(local);
+            candidates.push(l.join("Programs").join("antigravity-cli").join("agy.exe"));
+            candidates.push(l.join("Programs").join("antigravity").join("bin").join("agy.exe"));
+            candidates.push(l.join("Programs").join("antigravity").join("resources").join("bin").join("agy.exe"));
+            candidates.push(l.join("antigravity").join("agy.exe"));
+        }
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            candidates.push(PathBuf::from(appdata).join("npm").join("agy.cmd"));
+        }
+        for p in candidates {
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+        if let Some(p) = find_in_path(&["agy.exe", "agy.cmd"]) {
+            return Some(p);
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        if let Some(home) = std::env::var_os("HOME") {
+            let p = PathBuf::from(home).join(".local").join("bin").join("agy");
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+        if let Some(p) = find_in_path(&["agy"]) {
+            return Some(p);
+        }
+    }
+    None
+}
+
 pub fn status() -> Value {
+    let agy = find_antigravity_cli();
     let claude = find_claude_cli();
     let gemini = find_gemini_cli();
     json!({
+        "has_antigravity_cli": agy.is_some(),
+        "antigravity_cli_path": agy.map(|p| p.display().to_string()).unwrap_or_default(),
         "has_claude_cli": claude.is_some(),
         "claude_cli_path": claude.map(|p| p.display().to_string()).unwrap_or_default(),
         "has_gemini_cli": gemini.is_some(),
         "gemini_cli_path": gemini.map(|g| g.display_path()).unwrap_or_default(),
     })
+}
+
+pub fn antigravity_args(model: &str, test: bool) -> Vec<String> {
+    let mut args = vec![
+        "-p".to_string(),
+        "Follow the instructions provided on stdin and reply only with the requested output.".to_string(),
+        "--output-format".to_string(),
+        "text".to_string(),
+    ];
+    let m = model.trim();
+    if !m.is_empty() {
+        args.push("--model".to_string());
+        args.push(m.to_string());
+    }
+    if test {
+        args.push("--effort".to_string());
+        args.push("low".to_string());
+    }
+    args
 }
 
 pub fn claude_args(model: &str, test: bool) -> Vec<String> {
@@ -140,6 +206,8 @@ pub fn claude_args(model: &str, test: bool) -> Vec<String> {
         "--setting-sources".to_string(),
         "user".to_string(),
         "--strict-mcp-config".to_string(),
+        "--tools".to_string(),
+        String::new(),
     ];
     let m = model.trim();
     if !m.is_empty() {
@@ -191,7 +259,21 @@ pub fn strip_ansi(s: &str) -> String {
 pub fn friendly_cli_error(provider: &str, raw_out: &str, raw_err: &str, status_code: Option<i32>) -> String {
     let combined = format!("{}\n{}", strip_ansi(raw_err), strip_ansi(raw_out));
     let lower = combined.to_ascii_lowercase();
-    if provider == "gemini_cli" {
+    if provider == "antigravity_cli" {
+        if lower.contains("not logged in")
+            || lower.contains("unauthenticated")
+            || lower.contains("sign in")
+            || lower.contains("login")
+            || lower.contains("authenticate")
+            || lower.contains("unauthorized")
+            || lower.contains("credentials")
+        {
+            return "Antigravity CLI is installed, but not signed in yet. Open Terminal, run 'agy' once to sign in with Google, then click Test connection again.".into();
+        }
+    } else if provider == "gemini_cli" {
+        if lower.contains("ineligibletiererror") || lower.contains("no longer supported for gemini code assist") {
+            return "Google discontinued personal Google login in Gemini CLI (IneligibleTierError). Switch AI connection to Antigravity CLI (agy) to use your Google/Antigravity account, or use Gemini API (free key from Google AI Studio).".into();
+        }
         if lower.contains("please set an auth method") || lower.contains("gemini_api_key") || lower.contains("google_genai_use_gca") {
             return "Gemini CLI is installed, but not signed in yet. Open Terminal, run 'gemini' once to sign in with your Google account, then click Test connection again.".into();
         }
@@ -211,9 +293,13 @@ pub fn friendly_cli_error(provider: &str, raw_out: &str, raw_err: &str, status_c
         .collect::<Vec<_>>()
         .join(" ");
     if detail.is_empty() {
+        let name = match provider {
+            "antigravity_cli" => "Antigravity CLI",
+            "gemini_cli" => "Gemini CLI",
+            _ => "Claude CLI",
+        };
         format!(
-            "{} exited{} without returning any output.",
-            if provider == "gemini_cli" { "Gemini CLI" } else { "Claude CLI" },
+            "{name} exited{} without returning any output.",
             status_code.map(|c| format!(" with code {c}")).unwrap_or_default()
         )
     } else {
@@ -221,7 +307,16 @@ pub fn friendly_cli_error(provider: &str, raw_out: &str, raw_err: &str, status_c
     }
 }
 
-fn run_piped(exe: &Path, pre_args: &[&str], args: &[String], prompt: &str, timeout_secs: u64, label: &str) -> Result<String, (u16, String)> {
+fn run_piped(
+    exe: &Path,
+    pre_args: &[&str],
+    args: &[String],
+    prompt: &str,
+    timeout_secs: u64,
+    label: &str,
+    provider_id: &str,
+    extra_env: &[(&str, &str)],
+) -> Result<String, (u16, String)> {
     let mut cmd = Command::new(exe);
     cmd.args(pre_args)
         .args(args)
@@ -229,6 +324,9 @@ fn run_piped(exe: &Path, pre_args: &[&str], args: &[String], prompt: &str, timeo
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    for (k, v) in extra_env {
+        cmd.env(k, v);
+    }
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
 
@@ -271,6 +369,18 @@ fn run_piped(exe: &Path, pre_args: &[&str], args: &[String], prompt: &str, timeo
                 if start.elapsed() >= deadline {
                     let _ = child.kill();
                     let _ = child.wait();
+                    if provider_id == "claude_cli" {
+                        if let Some(base) = std::env::var("ANTHROPIC_BASE_URL")
+                            .ok()
+                            .map(|s| s.trim().to_string())
+                            .filter(|s| !s.is_empty())
+                        {
+                            break Err((
+                                504,
+                                format!("Claude CLI timed out after {timeout_secs}s (ANTHROPIC_BASE_URL={base} is set in your Windows environment and may be retrying a 503/unavailable default model; try setting Model override e.g. 'sonnet', or remove ANTHROPIC_BASE_URL to use your own Claude login)."),
+                            ));
+                        }
+                    }
                     break Err((504, format!("{label} timed out after {timeout_secs}s.")));
                 }
                 thread::sleep(Duration::from_millis(60));
@@ -288,7 +398,6 @@ fn run_piped(exe: &Path, pre_args: &[&str], args: &[String], prompt: &str, timeo
     let status = exit_status?;
 
     let clean = strip_ansi(&raw_out).trim().to_string();
-    let provider_id = if label.contains("Gemini") { "gemini_cli" } else { "claude_cli" };
     if !status.success() || clean.is_empty() {
         return Err((502, friendly_cli_error(provider_id, &clean, &raw_err, status.code())));
     }
@@ -300,6 +409,33 @@ fn run_piped(exe: &Path, pre_args: &[&str], args: &[String], prompt: &str, timeo
     Ok(clean)
 }
 
+pub fn generate_antigravity(model_override: &str, prompt: &str, test: bool) -> (u16, Value) {
+    if prompt.trim().is_empty() {
+        return (400, json!({"error": "The request is empty."}));
+    }
+    let Some(exe) = find_antigravity_cli() else {
+        return (400, json!({"error": "Antigravity CLI (agy) was not found on this PC. Install it in PowerShell with: irm https://antigravity.google/cli/install.ps1 | iex, then run 'agy' once to sign in with Google."}));
+    };
+    let args = antigravity_args(model_override, test);
+    let timeout = if test { 90 } else { 360 };
+    match run_piped(
+        &exe,
+        &[],
+        &args,
+        prompt,
+        timeout,
+        "Antigravity CLI",
+        "antigravity_cli",
+        &[("AGY_CLI_NONINTERACTIVE_HEADLESS", "true")],
+    ) {
+        Ok(text) => {
+            let m = if model_override.trim().is_empty() { "Antigravity CLI (default)" } else { model_override.trim() };
+            (200, json!({"text": text, "model": m, "provider": "antigravity_cli", "usage": {}}))
+        }
+        Err((code, msg)) => (code, json!({"error": msg})),
+    }
+}
+
 pub fn generate_claude(model_override: &str, prompt: &str, test: bool) -> (u16, Value) {
     if prompt.trim().is_empty() {
         return (400, json!({"error": "The request is empty."}));
@@ -309,7 +445,7 @@ pub fn generate_claude(model_override: &str, prompt: &str, test: bool) -> (u16, 
     };
     let args = claude_args(model_override, test);
     let timeout = if test { 90 } else { 360 };
-    match run_piped(&exe, &[], &args, prompt, timeout, "Claude CLI") {
+    match run_piped(&exe, &[], &args, prompt, timeout, "Claude CLI", "claude_cli", &[]) {
         Ok(text) => {
             let m = if model_override.trim().is_empty() { "Claude CLI (default)" } else { model_override.trim() };
             (200, json!({"text": text, "model": m, "provider": "claude_cli", "usage": {}}))
@@ -330,9 +466,9 @@ pub fn generate_gemini(model_override: &str, prompt: &str, test: bool) -> (u16, 
     let res = match &runner {
         GeminiRunner::NodeScript { node, script } => {
             let s = script.to_string_lossy().into_owned();
-            run_piped(node, &[s.as_str()], &args, prompt, timeout, "Gemini CLI")
+            run_piped(node, &[s.as_str()], &args, prompt, timeout, "Gemini CLI", "gemini_cli", &[])
         }
-        GeminiRunner::Command(cmd) => run_piped(cmd, &[], &args, prompt, timeout, "Gemini CLI"),
+        GeminiRunner::Command(cmd) => run_piped(cmd, &[], &args, prompt, timeout, "Gemini CLI", "gemini_cli", &[]),
     };
     match res {
         Ok(text) => {
@@ -348,12 +484,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn antigravity_args_sets_print_text_optional_model_and_test_effort() {
+        let a1 = antigravity_args("", false);
+        assert_eq!(a1[0], "-p");
+        assert!(!a1[1].is_empty());
+        assert!(a1.windows(2).any(|w| w == ["--output-format", "text"]));
+        assert!(!a1.contains(&"--model".to_string()));
+        assert!(!a1.contains(&"--effort".to_string()));
+
+        let a2 = antigravity_args("gemini-4-hydrogen", true);
+        assert!(a2.windows(2).any(|w| w == ["--model", "gemini-4-hydrogen"]));
+        assert!(a2.windows(2).any(|w| w == ["--effort", "low"]));
+    }
+
+    #[test]
     fn claude_args_omits_model_when_empty_and_sets_low_effort_on_test() {
         let def_args = claude_args("", false);
         assert!(!def_args.contains(&"--model".to_string()));
         assert!(!def_args.contains(&"--effort".to_string()));
         assert!(def_args.contains(&"-p".to_string()));
         assert!(def_args.contains(&"--strict-mcp-config".to_string()));
+        assert!(def_args.windows(2).any(|w| w == ["--tools", ""]));
 
         let custom = claude_args("sonnet", true);
         assert!(custom.windows(2).any(|w| w == ["--model", "sonnet"]));
@@ -369,6 +520,15 @@ mod tests {
 
         let a2 = gemini_args("gemini-2.5-pro");
         assert!(a2.windows(2).any(|w| w == ["-m", "gemini-2.5-pro"]));
+    }
+
+    #[test]
+    fn friendly_cli_error_guides_antigravity_and_gemini_ineligible_tier() {
+        let agy = friendly_cli_error("antigravity_cli", "", "Error: unauthenticated, please sign in", Some(1));
+        assert!(agy.contains("run 'agy' once"));
+
+        let gem_old = friendly_cli_error("gemini_cli", "", "Error authenticating: IneligibleTierError: This client is no longer supported for Gemini Code Assist", Some(1));
+        assert!(gem_old.contains("Antigravity CLI (agy)"));
     }
 
     #[test]

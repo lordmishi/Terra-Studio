@@ -49,8 +49,10 @@ struct Config {
     api_key: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     api_key_dpapi: String,
-    /// "claude", "gemini", "kie", "claude_cli", "gemini_cli", "manual", or "".
+    /// "claude", "gemini", "kie", "antigravity_cli", "claude_cli", "gemini_cli", "manual", or "".
     provider: String,
+    #[serde(default)]
+    antigravity_cli_model: String,
     #[serde(default)]
     claude_cli_model: String,
     #[serde(default)]
@@ -145,6 +147,7 @@ impl Default for Config {
             api_key: String::new(),
             api_key_dpapi: String::new(),
             provider: String::new(),
+            antigravity_cli_model: String::new(),
             claude_cli_model: String::new(),
             gemini_cli_model: String::new(),
             gemini_key: String::new(),
@@ -928,6 +931,7 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                     "thumb_dir": eleven::out_dir(dir).display().to_string(),
                     "provider": active_provider(&c),
                     "provider_choice": c.provider,
+                    "antigravity_cli_model": c.antigravity_cli_model,
                     "claude_cli_model": c.claude_cli_model,
                     "gemini_cli_model": c.gemini_cli_model,
                     "cli_ai": cli_ai::status(),
@@ -1084,10 +1088,13 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
             if let Some(m) = v["image_model"].as_str().filter(|m| m.is_empty() || gemini::safe_model(m)) {
                 c.image_model = m.to_string();
             }
-            if let Some(p) = v["provider"].as_str().filter(|p| ["", "manual", "claude", "gemini", "kie", "claude_cli", "gemini_cli"].contains(p)) {
+            if let Some(p) = v["provider"].as_str().filter(|p| ["", "manual", "claude", "gemini", "kie", "antigravity_cli", "claude_cli", "gemini_cli"].contains(p)) {
                 c.provider = p.to_string();
             }
             let safe_cli_model = |m: &str| m.is_empty() || (m.len() < 100 && m.chars().all(|ch| ch.is_ascii_alphanumeric() || "-._:/".contains(ch)));
+            if let Some(m) = v["antigravity_cli_model"].as_str().map(str::trim).filter(|m| safe_cli_model(m)) {
+                c.antigravity_cli_model = m.to_string();
+            }
             if let Some(m) = v["claude_cli_model"].as_str().map(str::trim).filter(|m| safe_cli_model(m)) {
                 c.claude_cli_model = m.to_string();
             }
@@ -3985,6 +3992,7 @@ fn percent_decode(s: &str) -> String {
 fn active_provider(c: &Config) -> &'static str {
     match c.provider.as_str() {
         "manual" => "",
+        "antigravity_cli" => "antigravity_cli",
         "claude_cli" => "claude_cli",
         "gemini_cli" => "gemini_cli",
         "claude" if !c.api_key.is_empty() => "claude",
@@ -3999,6 +4007,7 @@ fn active_provider(c: &Config) -> &'static str {
 
 fn generate(c: &Config, prompt: &str, test: bool) -> (u16, Value) {
     match active_provider(c) {
+        "antigravity_cli" => return cli_ai::generate_antigravity(&c.antigravity_cli_model, prompt, test),
         "claude_cli" => return cli_ai::generate_claude(&c.claude_cli_model, prompt, test),
         "gemini_cli" => return cli_ai::generate_gemini(&c.gemini_cli_model, prompt, test),
         "gemini" => return gemini::generate(c, prompt, test),

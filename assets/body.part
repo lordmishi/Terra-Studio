@@ -899,6 +899,7 @@
         <h2>AI connection</h2>
         <label for="cfg-provider">How to use AI
           <select id="cfg-provider">
+            <option value="antigravity_cli">Antigravity CLI (uses your Google / Antigravity login, no API cost)</option>
             <option value="claude_cli">Claude CLI (uses your Claude Code login, no API cost)</option>
             <option value="gemini_cli">Gemini CLI (uses your Google login, no API cost)</option>
             <option value="manual">Copy-paste to claude.ai (uses your subscription, no cost)</option>
@@ -908,6 +909,12 @@
           </select>
         </label>
         <p class="hint" id="prov-hint"></p>
+        <div id="grp-agy-cli" class="grp" hidden>
+          <p class="note" id="cfg-acli-st">Checking Antigravity CLI…</p>
+          <label for="cfg-acli-model">Model override (optional)<input id="cfg-acli-model" autocomplete="off" placeholder="Leave empty to use Antigravity CLI default (recommended)"></label>
+          <div class="chips"><button class="btn ghost sm" type="button" id="cfg-acli-copy">Copy Windows install command</button></div>
+          <p class="note">Runs headless prompts via local <code>agy</code> using your Google / Antigravity login with zero extra API billing. Install in PowerShell with <code>irm https://antigravity.google/cli/install.ps1 | iex</code>, run <code>agy</code> once to sign in, then click <strong>Test connection</strong>.</p>
+        </div>
         <div id="grp-claude-cli" class="grp" hidden>
           <p class="note" id="cfg-ccli-st">Checking Claude CLI…</p>
           <label for="cfg-ccli-model">Model override (optional)<input id="cfg-ccli-model" autocomplete="off" placeholder="Leave empty to use Claude CLI default (recommended)"></label>
@@ -1520,16 +1527,16 @@ async function kieBalance(){const el=$("#cfg-kbal");if(!el||!CFG.has_kie){if(el)
   const j=await api("/api/kie/credits");el.textContent=j.error?"The balance could not be read. "+j.error:"Balance: "+kieBalText(j)+", checked "+new Date().toLocaleTimeString("en-US",{hour:"2-digit",minute:"2-digit"})+".";return j}
 const kieBalText=j=>`${(Math.round(j.credits*10)/10).toLocaleString("en-US")} credits, about $${(+j.usd).toFixed(2)}`;
 // One label for every button that calls the text AI.
-function costTag(u,k){if(runCopy(k))return "";if(CFG.provider==="claude_cli")return " (Claude CLI)";if(CFG.provider==="gemini_cli")return " (Gemini CLI)";if(CFG.provider==="gemini")return " (free with Gemini)";
+function costTag(u,k){if(runCopy(k))return "";if(CFG.provider==="antigravity_cli")return " (Antigravity CLI)";if(CFG.provider==="claude_cli")return " (Claude CLI)";if(CFG.provider==="gemini_cli")return " (Gemini CLI)";if(CFG.provider==="gemini")return " (free with Gemini)";
   if(CFG.provider==="kie"){const x=costRp(CFG.kie_model,u,"kie")/KURS;return ` (${x<.005?"":"about "}${usdS(x)})`}
   return ` (about Rp${nf(Math.max(1,Math.round(costRp(CFG.model,u,CFG.provider)/10)*10))})`}
 /* Run with: each AI button runs with the AI set in Settings, or by copy and paste with claude.ai.
    The last choice is kept per button; the default is Settings. */
 const RUN_EST={thumbtx:[1800,400],upcheck:[13000,900],post:[1200,300],pics:[2500,1500],ideas:[2600,2000],auto:[9000,6000],titles:[1400,300],hook:[1800,700],script:[8000,5200],full:[7000,4200],check:[1500,200],ig:[4500,1400],gen:[1500,900],thumb:[1300,900],seo:[2000,1700],shorts:[1500,1100],ai:[5000,1800]};
 const RUN_MANY={auto:"In copy mode, Make script in 1 click takes 3 pastes: the topic, the outline, then the script.",script:"In copy mode this takes 2 pastes: the outline, then the script."};
-const provName=()=>({kie:"KIE.ai",claude:"Claude API",gemini:"Gemini API",claude_cli:"Claude CLI",gemini_cli:"Gemini CLI"})[CFG.provider]||"AI";
+const provName=()=>({kie:"KIE.ai",claude:"Claude API",gemini:"Gemini API",antigravity_cli:"Antigravity CLI",claude_cli:"Claude CLI",gemini_cli:"Gemini CLI"})[CFG.provider]||"AI";
 const runCopy=k=>!CFG.provider||!!k&&store.get("run-"+k,"app")==="copy";
-const runCost=k=>{if(CFG.provider==="claude_cli")return "Claude subscription / CLI";if(CFG.provider==="gemini_cli")return "Google / Gemini CLI";const [i,o]=RUN_EST[k]||[2000,800],c=CFG.provider==="gemini"?"free":costTag({input_tokens:i,output_tokens:o}).trim().slice(1,-1);return (k==="auto"||k==="script"?"up to ":"")+c};
+const runCost=k=>{if(CFG.provider==="antigravity_cli")return "Antigravity / Google CLI";if(CFG.provider==="claude_cli")return "Claude subscription / CLI";if(CFG.provider==="gemini_cli")return "Google / Gemini CLI";const [i,o]=RUN_EST[k]||[2000,800],c=CFG.provider==="gemini"?"free":costTag({input_tokens:i,output_tokens:o}).trim().slice(1,-1);return (k==="auto"||k==="script"?"up to ":"")+c};
 const lc1=t=>/^[A-Z][a-z]/.test(t)?t.charAt(0).toLowerCase()+t.slice(1):t;
 const runTxt=(k,t,many)=>runCopy(k)?`Copy prompt${many?"s":""} and ${lc1(t)}`:t;
 let RUNN=0;
@@ -1572,11 +1579,11 @@ async function ask(statusEl,btn,prompt,key,label,copy){
   const vid=mkId(),mine=()=>mkId()===vid||!statusEl.closest?.("#p-make");
   try{
     const j=await api("/api/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:channelContext()+"\n\n"+prompt+"\n\nReturn ONLY valid JSON, no markdown fences, no text before or after."})});
-    const isCli=j.provider==="claude_cli"||j.provider==="gemini_cli",kie=j.provider==="kie",rp=(isCli||kie)?0:costRp(j.model,j.usage,j.provider),kc=kie?kieCost(j):0;if(rp)addSpent(rp).catch(()=>{});if(kc)addKie(kc,"text").catch(()=>{});
+    const isCli=j.provider==="antigravity_cli"||j.provider==="claude_cli"||j.provider==="gemini_cli",kie=j.provider==="kie",rp=(isCli||kie)?0:costRp(j.model,j.usage,j.provider),kc=kie?kieCost(j):0;if(rp)addSpent(rp).catch(()=>{});if(kc)addKie(kc,"text").catch(()=>{});
     if(j.error)throw j;
     const data=parseJSON(j.text);
     if(!data)throw{error:"AI answer could not be read as valid JSON. Press the button once more."};
-    if(mine())statusEl.textContent="Done, "+new Date().toLocaleTimeString("en-US",{hour:"2-digit",minute:"2-digit"})+(j.provider==="claude_cli"?", via Claude CLI":j.provider==="gemini_cli"?", via Gemini CLI":j.provider==="gemini"?", via Gemini":kie?`, via KIE.ai${kc?", cost about "+kieTxt(kc):""}`:rp?`, cost about Rp${nf(Math.max(1,Math.round(rp)))}`:"")+", result saved";
+    if(mine())statusEl.textContent="Done, "+new Date().toLocaleTimeString("en-US",{hour:"2-digit",minute:"2-digit"})+(j.provider==="antigravity_cli"?", via Antigravity CLI":j.provider==="claude_cli"?", via Claude CLI":j.provider==="gemini_cli"?", via Gemini CLI":j.provider==="gemini"?", via Gemini":kie?`, via KIE.ai${kc?", cost about "+kieTxt(kc):""}`:rp?`, cost about Rp${nf(Math.max(1,Math.round(rp)))}`:"")+", result saved";
     if(key)remember(key,data).catch(()=>{});
     return data;
   }catch(e){if(mine()){statusEl.className="status err";statusEl.textContent=e.error||("Failed: "+(e.message||"try again."))}return null}
@@ -2927,9 +2934,11 @@ async function loadConfig(){CFG=await api("/api/config");if(CFG.error){CFG={prof
   $("#cfg-provider").value=CFG.provider_choice&&CFG.provider_choice!==""?CFG.provider_choice:(CFG.provider||"manual");showProv();
   $("#cfg-gkey-hint").textContent=CFG.has_gemini?"Saved: key ending in "+CFG.gemini_hint+". Leave the field empty to keep using this key.":"No Gemini key saved yet.";
   if(CFG.gemini_model&&![...$("#cfg-gmodel").options].some(o=>o.value===CFG.gemini_model))$("#cfg-gmodel").insertAdjacentHTML("beforeend",`<option value="${esc(CFG.gemini_model)}">${esc(CFG.gemini_model)}</option>`);$("#cfg-gmodel").value=CFG.gemini_model||"";$("#cfg-dir").textContent=CFG.dir||"";
+  if($("#cfg-acli-model"))$("#cfg-acli-model").value=CFG.antigravity_cli_model||"";
   if($("#cfg-ccli-model"))$("#cfg-ccli-model").value=CFG.claude_cli_model||"";
   if($("#cfg-gcli-model"))$("#cfg-gcli-model").value=CFG.gemini_cli_model||"";
   const cli=CFG.cli_ai||{};
+  if($("#cfg-acli-st"))$("#cfg-acli-st").textContent=cli.has_antigravity_cli?`Detected Antigravity CLI: ${cli.antigravity_cli_path}`:`Antigravity CLI (agy) not found on this PC yet. Click "Copy Windows install command", run it in PowerShell, then run 'agy' once to sign in.`;
   if($("#cfg-ccli-st"))$("#cfg-ccli-st").textContent=cli.has_claude_cli?`Detected Claude CLI: ${cli.claude_cli_path}`:"Claude CLI not found on this PC (install @anthropic-ai/claude-code and run 'claude auth login').";
   if($("#cfg-gcli-st"))$("#cfg-gcli-st").textContent=cli.has_gemini_cli?`Detected Gemini CLI: ${cli.gemini_cli_path}`:"Gemini CLI not found on this PC (install @google/gemini-cli and run 'gemini' to sign in).";
   mcpRefresh();voiceFields();kieFields();imgFields();stockFields();ytFields();fbFields();runPaint();if(lastNarr&&$("#o-scriptfull"))renderScriptFull(lastNarr);
@@ -2938,15 +2947,16 @@ async function loadConfig(){CFG=await api("/api/config");if(CFG.error){CFG={prof
 function readProfile(){const p={};PROFILE_FIELDS.forEach(([k,id])=>p[k]=$(id).value.trim());return p}
 async function saveConfig(extra,st){const body={model:$("#cfg-model").value,effort:$("#cfg-effort").value,profile:readProfile(),...extra};const j=await api("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
   if(j.error){st.className="status err";st.textContent=j.error;return false}st.className="status";st.textContent="Saved.";await loadConfig();return true}
-const PROV_HINT={claude_cli:"Runs straight inside the app using your local Claude Code login (no extra API credit).",gemini_cli:"Runs straight inside the app using local Gemini CLI & your Google login (no extra API credit).",manual:"Each AI button prepares a prompt to copy into claude.ai. Free because it uses your subscription, but it needs copy and paste.",gemini:"Results appear straight in the app. Uses a free API key from Google AI Studio.",claude:"Results appear straight in the app at the best quality. Billed by Anthropic per use, separate from your claude.ai subscription.",kie:"Results appear straight in the app, written by Claude through KIE.ai. One key pays for scripts and thumbnails as you use them."};
-function showProv(){const v=$("#cfg-provider").value;$("#prov-hint").textContent=PROV_HINT[v]||"";$("#grp-claude-cli").hidden=v!=="claude_cli";$("#grp-gemini-cli").hidden=v!=="gemini_cli";$("#grp-gemini").hidden=v!=="gemini";$("#grp-claude").hidden=v!=="claude";$("#grp-kie").hidden=v!=="kie"}
+const PROV_HINT={antigravity_cli:"Runs straight inside the app using local Antigravity CLI (agy) & your Google / Antigravity login (no extra API credit).",claude_cli:"Runs straight inside the app using your local Claude Code login (no extra API credit).",gemini_cli:"Runs straight inside the app using local Gemini CLI & your Google login (no extra API credit).",manual:"Each AI button prepares a prompt to copy into claude.ai. Free because it uses your subscription, but it needs copy and paste.",gemini:"Results appear straight in the app. Uses a free API key from Google AI Studio.",claude:"Results appear straight in the app at the best quality. Billed by Anthropic per use, separate from your claude.ai subscription.",kie:"Results appear straight in the app, written by Claude through KIE.ai. One key pays for scripts and thumbnails as you use them."};
+function showProv(){const v=$("#cfg-provider").value;$("#prov-hint").textContent=PROV_HINT[v]||"";$("#grp-agy-cli").hidden=v!=="antigravity_cli";$("#grp-claude-cli").hidden=v!=="claude_cli";$("#grp-gemini-cli").hidden=v!=="gemini_cli";$("#grp-gemini").hidden=v!=="gemini";$("#grp-claude").hidden=v!=="claude";$("#grp-kie").hidden=v!=="kie"}
 $("#cfg-provider").addEventListener("change",showProv);
+$("#cfg-acli-copy")?.addEventListener("click",async e=>{const b=e.currentTarget,cmd="irm https://antigravity.google/cli/install.ps1 | iex";try{await navigator.clipboard.writeText(cmd);b.textContent="Copied install command"}catch{const st=$("#s-key");st.className="status";st.textContent=cmd;b.textContent="See command below"}setTimeout(()=>{b.textContent="Copy Windows install command"},1800)});
 const kieKeyOk=k=>/^\S{8,199}$/.test(k);
 function kieFields(){const saved=CFG.has_kie?"Saved: key ending in "+CFG.kie_hint+". Leave the field empty to keep using this key.":"No KIE.ai key saved yet.";
   $("#cfg-kkey-hint").textContent=saved;$("#cfg-ikkey-hint").textContent=CFG.has_kie?saved+" It is the same key as under AI connection.":saved;
   const s=$("#cfg-kmodel");if(CFG.kie_model&&![...s.options].some(o=>o.value===CFG.kie_model))s.insertAdjacentHTML("beforeend",`<option value="${esc(CFG.kie_model)}">${esc(CFG.kie_model)}</option>`);s.value=CFG.kie_model||"claude-sonnet-5-5";
   $("#cfg-kspent").textContent=kieSpentText();$("#cfg-kcheck").disabled=$("#cfg-kclear").disabled=!CFG.has_kie;if(!CFG.has_kie)$("#cfg-kbal").textContent=""}
-function keyFields(st){const k=$("#cfg-key").value.trim(),g=$("#cfg-gkey").value.trim(),q=$("#cfg-kkey").value.trim(),x={provider:$("#cfg-provider").value,gemini_model:$("#cfg-gmodel").value,kie_model:$("#cfg-kmodel").value,claude_cli_model:$("#cfg-ccli-model")?.value.trim()||"",gemini_cli_model:$("#cfg-gcli-model")?.value.trim()||""};
+function keyFields(st){const k=$("#cfg-key").value.trim(),g=$("#cfg-gkey").value.trim(),q=$("#cfg-kkey").value.trim(),x={provider:$("#cfg-provider").value,gemini_model:$("#cfg-gmodel").value,kie_model:$("#cfg-kmodel").value,antigravity_cli_model:$("#cfg-acli-model")?.value.trim()||"",claude_cli_model:$("#cfg-ccli-model")?.value.trim()||"",gemini_cli_model:$("#cfg-gcli-model")?.value.trim()||""};
   if(q){if(!kieKeyOk(q)){st.className="status err";st.textContent="The KIE.ai key does not look right. Copy it again from kie.ai/api-key.";return null}x.kie_key=q}
   if(k){if(!k.startsWith("sk-ant-")){st.className="status err";st.textContent="A Claude API key starts with sk-ant-. Check the key you pasted.";return null}x.api_key=k}
   if(g){if(!/^[A-Za-z0-9_\-]{20,}$/.test(g)){st.className="status err";st.textContent="The Gemini API key does not look right. Copy it again from AI Studio.";return null}x.gemini_key=g}
@@ -2959,7 +2969,7 @@ $("#f-key").addEventListener("submit",async e=>{e.preventDefault();const st=$("#
 $("#cfg-test").addEventListener("click",async e=>{const st=$("#s-key"),btn=e.currentTarget,x=keyFields(st);if(!x)return;if(!await saveConfig(x,st))return;$("#cfg-key").value="";$("#cfg-gkey").value="";$("#cfg-kkey").value="";
   if(x.provider==="kie"&&!CFG.has_kie){st.className="status err";st.textContent="Paste the KIE.ai API key first.";return}
   if(!CFG.provider){st.className="status";st.textContent="Copy-paste mode is on. There is no connection to test.";return}
-  st.className="status";st.textContent=CFG.provider==="claude_cli"?"Testing Claude CLI connection…":CFG.provider==="gemini_cli"?"Testing Gemini CLI connection…":"Testing…";btn.disabled=true;
+  st.className="status";st.textContent=CFG.provider==="antigravity_cli"?"Testing Antigravity CLI connection…":CFG.provider==="claude_cli"?"Testing Claude CLI connection…":CFG.provider==="gemini_cli"?"Testing Gemini CLI connection…":"Testing…";btn.disabled=true;
   let bal="";
   // The balance call is free, so a bad key or an empty balance is caught before anything is spent.
   if(CFG.provider==="kie"){const t=await api("/api/kie/test",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
@@ -2967,7 +2977,7 @@ $("#cfg-test").addEventListener("click",async e=>{const st=$("#s-key"),btn=e.cur
     bal=" Balance: "+kieBalText(t)+".";$("#cfg-kbal").textContent="Balance: "+kieBalText(t)+".";
     if(!(t.credits>0)){btn.disabled=false;st.className="status err";st.textContent="The key works, but the balance is 0 credits. Top up at kie.ai, then test again.";return}}
   const j=await api("/api/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:"Reply with exactly: OK",test:true})});btn.disabled=false;
-  const isCli=j.provider==="claude_cli"||j.provider==="gemini_cli",kie=j.provider==="kie",rp=(isCli||kie)?0:costRp(j.model,j.usage,j.provider),kc=kie?kieCost(j):0;if(rp)addSpent(rp).catch(()=>{});if(kc)addKie(kc,"text").catch(()=>{});
+  const isCli=j.provider==="antigravity_cli"||j.provider==="claude_cli"||j.provider==="gemini_cli",kie=j.provider==="kie",rp=(isCli||kie)?0:costRp(j.model,j.usage,j.provider),kc=kie?kieCost(j):0;if(rp)addSpent(rp).catch(()=>{});if(kc)addKie(kc,"text").catch(()=>{});
   if(j.error){st.className="status err";st.textContent=(bal?"The key works, but the test message failed. ":"")+j.error}else{st.className="status";st.textContent="Connected to "+(j.model||"AI")+(kie?" through KIE.ai.":".")+bal}});
 $("#cfg-kcheck").addEventListener("click",async e=>{const b=e.currentTarget;b.disabled=true;$("#cfg-kbal").textContent="Reading the balance…";await kieBalance();b.disabled=!CFG.has_kie});
 $("#cfg-kclear").addEventListener("click",async()=>{if(await saveConfig({clear_kie:true,provider:$("#cfg-provider").value==="kie"?"manual":$("#cfg-provider").value,...(CFG.image_provider==="kie"?{image_provider:"gemini"}:{})},$("#s-key")))$("#s-key").textContent="KIE.ai key removed."});
