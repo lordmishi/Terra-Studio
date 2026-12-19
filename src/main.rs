@@ -49,7 +49,7 @@ struct Config {
     api_key: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     api_key_dpapi: String,
-    /// "claude", "gemini", "kie", "antigravity_cli", "claude_cli", "gemini_cli", "manual", or "".
+    /// "claude", "gemini", "antigravity_cli", "claude_cli", "gemini_cli", "manual", or "".
     provider: String,
     #[serde(default)]
     antigravity_cli_model: String,
@@ -90,21 +90,14 @@ struct Config {
     /// Line-based "term = phonetic" pronunciation rules applied before sending text to any TTS engine.
     #[serde(default)]
     pronunciations: String,
-    /// KIE.ai: one prepaid key for Claude text, images and video clips.
-    #[serde(skip_serializing_if = "String::is_empty")]
-    kie_key: String,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    kie_key_dpapi: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pexels_key: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pexels_key_dpapi: String,
-    kie_model: String,
-    /// "gemini" (default), "kie", or "flow": who makes thumbnail images.
+    /// "gemini" (default) or "flow": who makes thumbnail images.
     image_provider: String,
-    /// "kie" (default) or "flow": who makes video clips from Flow prompts.
+    /// "flow": built-in Google Flow makes video clips from Flow prompts.
     clip_provider: String,
-    kie_image_model: String,
     /// YouTube (Google OAuth "Desktop app" client the user creates in Google Cloud).
     yt_client_id: String,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -171,14 +164,10 @@ impl Default for Config {
             gemini_tts_model: String::new(),
             gemini_tts_style: String::new(),
             pronunciations: String::new(),
-            kie_key: String::new(),
-            kie_key_dpapi: String::new(),
             pexels_key: String::new(),
             pexels_key_dpapi: String::new(),
-            kie_model: String::new(),
             image_provider: String::new(),
             clip_provider: String::new(),
-            kie_image_model: String::new(),
             yt_client_id: String::new(),
             yt_secret: String::new(),
             yt_secret_dpapi: String::new(),
@@ -231,7 +220,7 @@ fn load_config(dir: &Path) -> Config {
         .unwrap_or_default();
     // A key still in plaintext comes from an older version or a failed encryption.
     let had_plain = !c.api_key.is_empty() || !c.gemini_key.is_empty() || !c.image_key.is_empty() || !c.eleven_key.is_empty()
-        || !c.kie_key.is_empty() || !c.pexels_key.is_empty() || !c.yt_secret.is_empty() || !c.yt_refresh.is_empty()
+        || !c.pexels_key.is_empty() || !c.yt_secret.is_empty() || !c.yt_refresh.is_empty()
         || !c.fb_app_secret.is_empty() || !c.fb_page_token.is_empty();
     let open = |enc: &str| from_hex(enc).and_then(|b| secret::unprotect(&b)).unwrap_or_default();
     if !c.api_key_dpapi.is_empty() {
@@ -245,9 +234,6 @@ fn load_config(dir: &Path) -> Config {
     }
     if !c.eleven_key_dpapi.is_empty() {
         c.eleven_key = open(&c.eleven_key_dpapi);
-    }
-    if !c.kie_key_dpapi.is_empty() {
-        c.kie_key = open(&c.kie_key_dpapi);
     }
     if !c.pexels_key_dpapi.is_empty() {
         c.pexels_key = open(&c.pexels_key_dpapi);
@@ -277,7 +263,6 @@ fn save_config(dir: &Path, c: &Config) -> Result<(), String> {
     disk.gemini_key_dpapi.clear();
     disk.image_key_dpapi.clear();
     disk.eleven_key_dpapi.clear();
-    disk.kie_key_dpapi.clear();
     disk.pexels_key_dpapi.clear();
     disk.yt_secret_dpapi.clear();
     disk.yt_refresh_dpapi.clear();
@@ -311,12 +296,6 @@ fn save_config(dir: &Path, c: &Config) -> Result<(), String> {
         if let Some(enc) = secret::protect(c.eleven_key.as_bytes()) {
             disk.eleven_key_dpapi = to_hex(&enc);
             disk.eleven_key.clear();
-        }
-    }
-    if !c.kie_key.is_empty() {
-        if let Some(enc) = secret::protect(c.kie_key.as_bytes()) {
-            disk.kie_key_dpapi = to_hex(&enc);
-            disk.kie_key.clear();
         }
     }
     if !c.pexels_key.is_empty() {
@@ -951,14 +930,10 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                     "gemini_tts_style": c.gemini_tts_style,
                     "pronunciations": c.pronunciations,
                     "audio_dir": eleven::out_dir(dir).display().to_string(),
-                    "has_kie": !c.kie_key.is_empty(),
-                    "kie_hint": c.kie_key.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect::<String>(),
                     "has_pexels": !c.pexels_key.is_empty(),
                     "pexels_hint": c.pexels_key.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect::<String>(),
-                    "kie_model": kie::text_model(&c),
                     "image_provider": flow::image_provider(&c),
                     "clip_provider": flow::clip_provider(&c),
-                    "kie_image_model": kie::image_model(&c),
                     "pack_dir": pack::root(dir).display().to_string(),
                     "yt_client_id": c.yt_client_id,
                     "has_yt_secret": !c.yt_secret.is_empty(),
@@ -1046,28 +1021,16 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
             if let Some(x) = v["voicestudio_model"].as_str().map(str::trim).filter(|x| x.is_empty() || safe_id(x)) {
                 c.voicestudio_model = x.to_string();
             }
-            if v["clear_kie"].as_bool() == Some(true) {
-                c.kie_key.clear();
-            }
-            if let Some(k) = v["kie_key"].as_str().map(str::trim).filter(|k| !k.is_empty() && k.len() < 200) {
-                c.kie_key = k.to_string();
-            }
             if v["clear_pexels"].as_bool() == Some(true) {
                 c.pexels_key.clear();
             }
             if let Some(k) = v["pexels_key"].as_str().map(str::trim).filter(|k| !k.is_empty() && k.len() < 200) {
                 c.pexels_key = k.to_string();
             }
-            if let Some(m) = v["kie_model"].as_str().filter(|m| m.is_empty() || gemini::safe_model(m)) {
-                c.kie_model = m.to_string();
-            }
-            if let Some(m) = v["kie_image_model"].as_str().filter(|m| m.is_empty() || gemini::safe_model(m)) {
-                c.kie_image_model = m.to_string();
-            }
-            if let Some(p) = v["image_provider"].as_str().filter(|p| ["gemini", "kie", "flow"].contains(p)) {
+            if let Some(p) = v["image_provider"].as_str().filter(|p| ["gemini", "flow"].contains(p)) {
                 c.image_provider = p.to_string();
             }
-            if let Some(p) = v["clip_provider"].as_str().filter(|p| ["kie", "flow"].contains(p)) {
+            if let Some(p) = v["clip_provider"].as_str().filter(|p| ["flow"].contains(p)) {
                 c.clip_provider = p.to_string();
             }
             if v["clear_gemini"].as_bool() == Some(true) {
@@ -1088,7 +1051,7 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
             if let Some(m) = v["image_model"].as_str().filter(|m| m.is_empty() || gemini::safe_model(m)) {
                 c.image_model = m.to_string();
             }
-            if let Some(p) = v["provider"].as_str().filter(|p| ["", "manual", "claude", "gemini", "kie", "antigravity_cli", "claude_cli", "gemini_cli"].contains(p)) {
+            if let Some(p) = v["provider"].as_str().filter(|p| ["", "manual", "claude", "gemini", "antigravity_cli", "claude_cli", "gemini_cli"].contains(p)) {
                 c.provider = p.to_string();
             }
             let safe_cli_model = |m: &str| m.is_empty() || (m.len() < 100 && m.chars().all(|ch| ch.is_ascii_alphanumeric() || "-._:/".contains(ch)));
@@ -1194,15 +1157,11 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                     Err((code, e)) => respond_json(req, code, json!({"error": e})),
                 };
             }
-            let via_kie = prov == "kie";
-            if via_kie && c.kie_key.is_empty() {
-                return respond_json(req, 400, json!({"error": "The KIE.ai key is not set. Open Settings, section KIE.ai."}));
+            if c.image_key.is_empty() {
+                return respond_json(req, 400, json!({"error": "The Gemini key for images is not set. Open Settings, section Thumbnail images (or choose Google Flow)."}));
             }
-            if !via_kie && c.image_key.is_empty() {
-                return respond_json(req, 400, json!({"error": "The Gemini key for images is not set. Open Settings, section Thumbnail images."}));
-            }
-            let model = if via_kie { kie::image_model(&c) } else { gemini::image_model(&c) };
-            let made = if via_kie { kie::image(&c.kie_key, &model, &prompt) } else { gemini::image(&c.image_key, &model, &prompt) };
+            let model = gemini::image_model(&c);
+            let made = gemini::image(&c.image_key, &model, &prompt);
             match made {
                 Ok((bytes, ext)) => {
                     let gdir = dir.join("gen");
@@ -1212,7 +1171,7 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                     }
                     let name = format!("{stem}-{slot}.{ext}");
                     match fs::write(gdir.join(&name), &bytes) {
-                        Ok(()) => respond_json(req, 200, json!({"file": name, "v": now(), "model": model, "provider": if via_kie { "kie" } else { "gemini" }})),
+                        Ok(()) => respond_json(req, 200, json!({"file": name, "v": now(), "model": model, "provider": "gemini"})),
                         Err(e) => respond_json(req, 500, json!({"error": format!("Could not save the image: {e}")})),
                     }
                 }
@@ -2173,11 +2132,8 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                 }
             }
             let c = cfg.lock().unwrap().clone();
-            let prov = flow::image_provider(&c);
-            let has_kie = !c.kie_key.is_empty();
-            let has_gem = !c.image_key.is_empty();
-            if !has_kie && !has_gem {
-                return respond_json(req, 400, json!({"error": "Set a KIE.ai or Gemini image key in Settings to auto-fill missing shot visuals."}));
+            if c.image_key.is_empty() {
+                return respond_json(req, 400, json!({"error": "Set a Gemini image key in Settings (or use Google Flow) to auto-fill missing shot visuals."}));
             }
             let ref_slot = normalize_bible_slot(v["ref_slot"].as_str().unwrap_or("primary"));
             let raw_bible = load_visual_bible(&vdir);
@@ -2201,22 +2157,10 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                 Vec::new()
             };
             let final_prompt = build_documentary_shot_prompt(&prompt, topic, style, combined_bible.as_ref());
-            // When Hero Reference image(s) are locked and Gemini image key exists, prefer Gemini multimodal reference lock unless user explicitly forced KIE.
-            let prefer_kie = has_kie && (prov == "kie" || !has_gem);
-            let (mut model, mut used_prov, mut made) = if prefer_kie {
-                let m = kie::image_model(&c);
-                (m.clone(), "kie", kie::image(&c.kie_key, &m, &final_prompt))
-            } else {
-                let m = gemini::image_model(&c);
-                let ref_slices: Vec<(&[u8], &str)> = hero_refs.iter().map(|(b, mime)| (b.as_slice(), *mime)).collect();
-                (m.clone(), if !ref_slices.is_empty() { "gemini-ref" } else { "gemini" }, gemini::image_with_refs(&c.image_key, &m, &final_prompt, &ref_slices))
-            };
-            if made.is_err() && !prefer_kie && has_kie {
-                let m = kie::image_model(&c);
-                model = m.clone();
-                used_prov = "kie";
-                made = kie::image(&c.kie_key, &m, &final_prompt);
-            }
+            let model = gemini::image_model(&c);
+            let ref_slices: Vec<(&[u8], &str)> = hero_refs.iter().map(|(b, mime)| (b.as_slice(), *mime)).collect();
+            let used_prov = if !ref_slices.is_empty() { "gemini-ref" } else { "gemini" };
+            let made = gemini::image_with_refs(&c.image_key, &model, &final_prompt, &ref_slices);
             match made {
                 Ok((bytes, ext)) => {
                     let fname = format!("shot-{slug}.{ext}");
@@ -2229,7 +2173,7 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
             }
         }
         (Method::Post, "/api/edit/animate-shot") => {
-            let v = match read_json(&mut req, 32 * 1024) {
+            let v = match read_json(&mut req, 128 * 1024) {
                 Ok(v) => v,
                 Err(e) => return respond_json(req, 400, json!({"error": e})),
             };
@@ -2237,71 +2181,60 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
             if !video::valid_name(folder) {
                 return respond_json(req, 400, json!({"error": "Invalid video folder name."}));
             }
-            let slug: String = v["shot"].as_str().unwrap_or("").trim().replace('.', "-").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
-            if slug.is_empty() || slug.len() > 24 {
-                return respond_json(req, 400, json!({"error": "Invalid shot number."}));
-            }
-            let c = cfg.lock().unwrap().clone();
-            if c.kie_key.is_empty() {
-                return respond_json(req, 400, json!({"error": "Set a KIE.ai API key in Settings to animate shots with Veo 3.1 Image-to-Video."}));
-            }
             let vdir = pack::root(dir).join(folder);
-            let clip_dir = vdir.join(video::SUBS[3]);
-            if let Err(e) = fs::create_dir_all(&clip_dir) {
-                return respond_json(req, 500, json!({"error": format!("Could not open 04 Video clips: {}", video::why(&e))}));
-            }
-            let raw_prompt = v["prompt"].as_str().unwrap_or("").trim();
             let topic = v["topic"].as_str().unwrap_or("").trim();
             let style = v["style"].as_str().unwrap_or("").trim();
             let bible = load_visual_bible(&vdir);
-            let base_prompt = if raw_prompt.is_empty() {
-                format!("{topic} in natural habitat")
-            } else {
-                raw_prompt.to_string()
+            let build_motion = |raw_prompt: &str| {
+                let base_prompt = if raw_prompt.trim().is_empty() {
+                    format!("{topic} in natural habitat")
+                } else {
+                    raw_prompt.trim().to_string()
+                };
+                format!(
+                    "Subtle cinematic paleontology wildlife documentary camera motion, natural breathing, atmospheric dust/mist drift, smooth slow tracking shot, zero morphing artifacts, zero text. {}",
+                    build_documentary_shot_prompt(&base_prompt, topic, style, bible.as_ref())
+                )
             };
-            let motion_prompt = format!(
-                "Subtle cinematic paleontology wildlife documentary camera motion, natural breathing, atmospheric dust/mist drift, smooth slow tracking shot, zero morphing artifacts, zero text. {}",
-                build_documentary_shot_prompt(&base_prompt, topic, style, bible.as_ref())
-            );
-            let src_file = v["file"].as_str().unwrap_or("");
-            let src_sub = v["sub"].as_str().unwrap_or(video::SUBS[2]);
-            let src_bytes = if !src_file.is_empty() && video::valid_file(src_file) && [video::SUBS[2], video::SUBS[3]].contains(&src_sub) {
-                let p = vdir.join(src_sub).join(src_file);
-                fs::read(&p).ok().and_then(|b| {
-                    let (_, _, ext) = inspect_image_geometry(&b);
-                    let mime = match ext {
-                        "png" => "image/png",
-                        "jpg" => "image/jpeg",
-                        "webp" => "image/webp",
-                        _ => return None,
-                    };
-                    Some((b, format!("shot-{slug}.{ext}"), mime))
-                })
-            } else {
-                None
-            };
-            let made = if let Some((bytes, fname, mime)) = src_bytes {
-                kie::animate_image(&c.kie_key, &bytes, &fname, mime, &motion_prompt)
-            } else {
-                kie::clip(&c.kie_key, &motion_prompt).map(|(b, cr)| (b, cr, "veo3-t2v"))
-            };
-            match made {
-                Ok((mp4, credits, mode)) => {
-                    let out_name = format!("clip-{slug}.mp4");
-                    let out_path = clip_dir.join(&out_name);
-                    if out_path.is_file() {
-                        let rem = clip_dir.join("_removed");
-                        if fs::create_dir_all(&rem).is_ok() {
-                            let dst = video::free_path(&rem, &out_name, |p| p.exists());
-                            let _ = fs::rename(&out_path, &dst);
-                        }
+            let mut flow_items: Vec<Value> = Vec::new();
+            if let Some(arr) = v["items"].as_array() {
+                for item in arr.iter().take(40) {
+                    let s_id = item["shot"].as_str().unwrap_or("").trim();
+                    let slug: String = s_id.replace('.', "-").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
+                    if slug.is_empty() || slug.len() > 24 {
+                        continue;
                     }
-                    match write_atomic(&out_path, &mp4) {
-                        Ok(()) => respond_json(req, 200, json!({"ok": true, "file": out_name, "sub": video::SUBS[3], "mode": mode, "credits": credits})),
-                        Err(e) => respond_json(req, 500, json!({"error": format!("Could not save {out_name}: {e}")})),
-                    }
+                    let motion_prompt = build_motion(item["prompt"].as_str().unwrap_or(""));
+                    flow_items.push(json!({
+                        "id": s_id,
+                        "kind": "clip",
+                        "label": format!("Shot {s_id} -> 04 Video clips"),
+                        "prompt": motion_prompt,
+                        "folder": folder,
+                    }));
                 }
-                Err(e) => respond_json(req, 502, json!({"error": e})),
+            } else {
+                let s_id = v["shot"].as_str().unwrap_or("").trim();
+                let slug: String = s_id.replace('.', "-").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
+                if slug.is_empty() || slug.len() > 24 {
+                    return respond_json(req, 400, json!({"error": "Invalid shot number."}));
+                }
+                let motion_prompt = build_motion(v["prompt"].as_str().unwrap_or(""));
+                flow_items.push(json!({
+                    "id": s_id,
+                    "kind": "clip",
+                    "label": format!("Shot {s_id} -> 04 Video clips"),
+                    "prompt": motion_prompt,
+                    "folder": folder,
+                }));
+            }
+            if flow_items.is_empty() {
+                return respond_json(req, 400, json!({"error": "No valid shots to send to Google Flow."}));
+            }
+            let count = flow_items.len();
+            match flow::send(dir, &json!({"kind": "clip", "folder": folder, "items": flow_items})) {
+                Ok(st) => respond_json(req, 200, json!({"ok": true, "flow": true, "mode": "google-flow", "count": count, "status": st})),
+                Err((code, e)) => respond_json(req, code, json!({"error": e})),
             }
         }
         (Method::Post, "/api/thumb/critique") => {
@@ -2486,11 +2419,8 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                         return respond_json(req, 400, json!({"error": "Enter a species or visual description for the Hero Reference."}));
                     }
                     let c = cfg.lock().unwrap().clone();
-                    let prov = flow::image_provider(&c);
-                    let has_kie = !c.kie_key.is_empty();
-                    let has_gem = !c.image_key.is_empty();
-                    if !has_kie && !has_gem {
-                        return respond_json(req, 400, json!({"error": "Set a KIE.ai or Gemini image key in Settings to generate a Hero Reference."}));
+                    if c.image_key.is_empty() {
+                        return respond_json(req, 400, json!({"error": "Set a Gemini image key in Settings (or upload a reference image) to generate a Hero Reference."}));
                     }
                     let prompt = if slot == "environment" {
                         format!(
@@ -2509,15 +2439,7 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                             palette = if palette.is_empty() { "earthy natural documentary tones" } else { palette },
                         )
                     };
-                    let prefer_kie = has_kie && (prov != "gemini" || !has_gem);
-                    let mut made = if prefer_kie {
-                        kie::image(&c.kie_key, &kie::image_model(&c), &prompt)
-                    } else {
-                        gemini::image(&c.image_key, &gemini::image_model(&c), &prompt)
-                    };
-                    if made.is_err() && !prefer_kie && has_kie {
-                        made = kie::image(&c.kie_key, &kie::image_model(&c), &prompt);
-                    }
+                    let made = gemini::image(&c.image_key, &gemini::image_model(&c), &prompt);
                     match made {
                         Ok((bytes, ext)) => {
                             archive_hero_ref_slot(&vdir, slot);
@@ -2846,54 +2768,6 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
             Some(b) => respond(req, 200, "image/png", b),
             None => respond_json(req, 404, json!({"error": "This preview is gone."})),
         },
-        (Method::Post, "/api/kie/test") => {
-            let v = match read_json(&mut req, 64 * 1024) {
-                Ok(v) => v,
-                Err(e) => return respond_json(req, 400, json!({"error": e})),
-            };
-            let key = v["key"].as_str().map(str::trim).filter(|k| !k.is_empty() && k.len() < 200).map(String::from)
-                .unwrap_or_else(|| cfg.lock().unwrap().kie_key.clone());
-            if key.is_empty() {
-                return respond_json(req, 400, json!({"error": "The KIE.ai key is empty."}));
-            }
-            // Reading the balance is free and proves the key works.
-            match kie::credits(&key) {
-                Ok(n) => respond_json(req, 200, json!({"ok": true, "credits": n, "usd": kie::usd(n)})),
-                Err(e) => respond_json(req, 502, json!({"ok": false, "error": e})),
-            }
-        }
-        (Method::Get, "/api/kie/credits") => {
-            let key = cfg.lock().unwrap().kie_key.clone();
-            if key.is_empty() {
-                return respond_json(req, 400, json!({"error": "The KIE.ai key is empty."}));
-            }
-            match kie::credits(&key) {
-                Ok(n) => respond_json(req, 200, json!({"credits": n, "usd": kie::usd(n)})),
-                Err(e) => respond_json(req, 502, json!({"error": e})),
-            }
-        }
-        (Method::Post, "/api/kie/clip") => {
-            let v = match read_json(&mut req, 64 * 1024) {
-                Ok(v) => v,
-                Err(e) => return respond_json(req, 400, json!({"error": e})),
-            };
-            let c = cfg.lock().unwrap().clone();
-            match pack::clip(&c, dir, &v) {
-                Ok(out) => respond_json(req, 200, out),
-                Err((code, e)) => respond_json(req, code, json!({"error": e})),
-            }
-        }
-        (Method::Post, "/api/kie/fetch-clip") => {
-            let v = match read_json(&mut req, 64 * 1024) {
-                Ok(v) => v,
-                Err(e) => return respond_json(req, 400, json!({"error": e})),
-            };
-            let c = cfg.lock().unwrap().clone();
-            match pack::fetch_clip(&c, dir, &v) {
-                Ok(out) => respond_json(req, 200, out),
-                Err((code, e)) => respond_json(req, code, json!({"error": e})),
-            }
-        }
         (Method::Post, "/api/pack/voice") => {
             let v = match read_json(&mut req, 512 * 1024) {
                 Ok(v) => v,
@@ -3997,10 +3871,8 @@ fn active_provider(c: &Config) -> &'static str {
         "gemini_cli" => "gemini_cli",
         "claude" if !c.api_key.is_empty() => "claude",
         "gemini" if !c.gemini_key.is_empty() => "gemini",
-        "kie" if !c.kie_key.is_empty() => "kie",
         _ if !c.api_key.is_empty() => "claude",
         _ if !c.gemini_key.is_empty() => "gemini",
-        _ if !c.kie_key.is_empty() => "kie",
         _ => "",
     }
 }
@@ -4011,7 +3883,6 @@ fn generate(c: &Config, prompt: &str, test: bool) -> (u16, Value) {
         "claude_cli" => return cli_ai::generate_claude(&c.claude_cli_model, prompt, test),
         "gemini_cli" => return cli_ai::generate_gemini(&c.gemini_cli_model, prompt, test),
         "gemini" => return gemini::generate(c, prompt, test),
-        "kie" => return kie::generate(c, prompt, test),
         _ => {}
     }
     if c.api_key.is_empty() {
@@ -4177,7 +4048,7 @@ mod gemini {
             .set("x-goog-api-key", key)
             .call();
         let v: Value = match resp {
-            Ok(r) => r.into_json().map_err(|_| (502, "KIE.ai sent a reply this app could not read. Try again.".to_string()))?,
+            Ok(r) => r.into_json().map_err(|_| (502, "Gemini sent a reply this app could not read. Try again.".to_string()))?,
             Err(ureq::Error::Status(code, r)) => return Err((code, r.into_string().unwrap_or_default())),
             Err(e) => return Err((0, e.to_string())),
         };
@@ -5262,535 +5133,6 @@ mod eleven {
     }
 }
 
-// KIE.ai: Claude text, images and video clips through one prepaid key
-
-mod kie {
-    use super::*;
-    pub const TEXT_DEFAULT: &str = "claude-sonnet-5-5";
-    pub const IMAGE_DEFAULT: &str = "nano-banana-2";
-
-    /// Development builds can point KIE calls at a local stand-in server.
-    fn base() -> String {
-        #[cfg(debug_assertions)]
-        if let Ok(b) = std::env::var("TERRA_KIE_BASE") {
-            return b;
-        }
-        "https://api.kie.ai".to_string()
-    }
-
-    fn agent() -> ureq::Agent {
-        ureq::AgentBuilder::new()
-            .try_proxy_from_env(true)
-            .timeout_connect(Duration::from_secs(20))
-            .timeout_read(Duration::from_secs(600))
-            .build()
-    }
-
-    /// Short read timeout so a stalled poll cannot outlast the task time limit.
-    fn poll_agent() -> ureq::Agent {
-        ureq::AgentBuilder::new()
-            .try_proxy_from_env(true)
-            .timeout_connect(Duration::from_secs(20))
-            .timeout_read(Duration::from_secs(30))
-            .redirects(0)
-            .build()
-    }
-
-    pub fn text_model(c: &Config) -> String {
-        if c.kie_model.is_empty() { TEXT_DEFAULT.to_string() } else { c.kie_model.clone() }
-    }
-
-    pub fn image_model(c: &Config) -> String {
-        if c.kie_image_model.is_empty() { IMAGE_DEFAULT.to_string() } else { c.kie_image_model.clone() }
-    }
-
-    /// KIE's published rate: one credit is about half a US cent.
-    pub fn usd(credits: f64) -> f64 {
-        (credits * 0.5).round() / 100.0
-    }
-
-    pub fn friendly(code: u16, msg: &str) -> String {
-        let msg: String = msg.chars().take(300).collect();
-        let said = said(&msg);
-        match code {
-            0 => format!("Could not reach KIE.ai. Check your internet connection. ({msg})"),
-            401 => format!("The KIE.ai key was rejected. Check the key in Settings.{said}"),
-            402 => format!("The KIE.ai credit has run out. Top up at kie.ai, then try again.{said}"),
-            404 => format!("KIE.ai does not know this model. Check the model name in Settings.{said}"),
-            408 => format!("KIE.ai took too long to answer. Try again.{said}"),
-            422 => format!("KIE.ai did not accept the request. Original message: {msg}"),
-            429 => format!("Too many requests to KIE.ai. Wait a moment, then try again.{said}"),
-            455 => format!("KIE.ai is under maintenance. Try again later.{said}"),
-            501 => format!("KIE.ai could not make this. Try again, or change the wording. Original message: {msg}"),
-            502 if msg.starts_with("KIE.ai sent a reply") => msg,
-            500..=599 => format!("KIE.ai's servers are busy. Try again in a little while.{said}"),
-            _ => format!("The KIE.ai request failed (code {code}). Original message: {msg}"),
-        }
-    }
-
-    /// KIE's own words, trimmed, for the end of a friendly sentence. Long tokens are cut out
-    /// because some replies echo the key back.
-    fn said(msg: &str) -> String {
-        let t = msg.trim();
-        if t.is_empty() || t.starts_with('<') {
-            return String::new();
-        }
-        let clean: Vec<String> = t
-            .split_whitespace()
-            .map(|w| {
-                let run = w.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').count();
-                if run >= 20 { "[hidden]".to_string() } else { w.to_string() }
-            })
-            .collect();
-        let mut s: String = clean.join(" ").chars().take(160).collect();
-        if s.chars().count() == 160 {
-            s.push('…');
-        }
-        format!(" KIE.ai said: \"{s}\"")
-    }
-
-    /// The error inside a reply body, if any. KIE answers HTTP 200 with its own
-    /// "code" on many failures, and the Claude route can answer in Anthropic's error shape.
-    fn body_error(v: &Value, http: u16) -> Option<(u16, String)> {
-        let code = v["code"].as_u64().or_else(|| v["code"].as_str().and_then(|s| s.parse().ok()));
-        if let Some(code) = code.filter(|c| *c != 200) {
-            let msg = v["msg"].as_str().or(v["message"].as_str()).unwrap_or("");
-            return Some((code.min(999) as u16, msg.to_string()));
-        }
-        if !v["error"].is_null() {
-            let msg = v["error"]["message"].as_str().or(v["error"].as_str()).unwrap_or("");
-            return Some((if http == 200 { 500 } else { http }, msg.to_string()));
-        }
-        None
-    }
-
-    fn send(req: ureq::Request, key: &str, body: Option<Value>) -> Result<Value, (u16, String)> {
-        let req = req.set("Authorization", &format!("Bearer {key}"));
-        let resp = match body {
-            Some(b) => req.set("content-type", "application/json").send_json(b),
-            None => req.call(),
-        };
-        match resp {
-            Ok(r) => {
-                let v: Value = r.into_json().map_err(|e| (0, e.to_string()))?;
-                match body_error(&v, 200) {
-                    Some(e) => Err(e),
-                    None => Ok(v),
-                }
-            }
-            Err(ureq::Error::Status(code, r)) => {
-                let text = r.into_string().unwrap_or_default();
-                let parsed = serde_json::from_str::<Value>(&text).ok().and_then(|v| body_error(&v, code));
-                Err(parsed.unwrap_or((code, text)))
-            }
-            Err(e) => Err((0, e.to_string())),
-        }
-    }
-
-    /// Remaining credits on the account. Free, so it doubles as the key test.
-    pub fn credits(key: &str) -> Result<f64, String> {
-        let v = send(agent().get(&format!("{}/api/v1/chat/credit", base())), key, None).map_err(|(c, m)| friendly(c, &m))?;
-        v["data"].as_f64().ok_or_else(|| "KIE.ai sent no credit balance. Try again.".to_string())
-    }
-
-    pub fn generate(c: &Config, prompt: &str, test: bool) -> (u16, Value) {
-        if c.kie_key.is_empty() {
-            return (400, json!({"error": "The KIE.ai key is empty. Open Settings and paste your KIE.ai key."}));
-        }
-        if prompt.trim().is_empty() {
-            return (400, json!({"error": "The request is empty."}));
-        }
-        let model = text_model(c);
-        // KIE streams by default and stops at 4,096 tokens unless told otherwise.
-        let body = json!({
-            "model": model,
-            "max_tokens": if test { 256 } else { 16000 },
-            "stream": false,
-            "messages": [{"role": "user", "content": [{"type": "text", "text": prompt}]}],
-        });
-        let resp = match send(agent().post(&format!("{}/claude/v1/messages", base())), &c.kie_key, Some(body)) {
-            Ok(v) => v,
-            Err((code, msg)) => return (502, json!({"error": friendly(code, &msg), "provider": "kie"})),
-        };
-        let stop = resp["stop_reason"].as_str().unwrap_or("");
-        let text: String = resp["content"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|b| b["type"] == "text")
-            .filter_map(|b| b["text"].as_str())
-            .collect();
-        let model = resp["model"].as_str().map(String::from).unwrap_or(model);
-        let credits = resp["credits_consumed"].clone();
-        if stop == "refusal" {
-            return (422, json!({"error": "Claude declined this request. Change the topic or the wording, then try again.",
-                "provider": "kie", "model": model, "usage": usage(&resp), "credits": credits}));
-        }
-        if text.trim().is_empty() {
-            let why = if stop == "max_tokens" {
-                "The answer was cut off before it finished. Try again."
-            } else {
-                "KIE.ai sent no answer. Try again."
-            };
-            return (502, json!({"error": why, "provider": "kie", "model": model, "usage": usage(&resp), "credits": credits}));
-        }
-        (200, json!({"text": text, "provider": "kie", "model": model, "stop_reason": stop, "usage": usage(&resp), "credits": credits}))
-    }
-
-    /// The first result URL of a finished task record.
-    #[cfg(test)]
-    pub fn result_url(data: &Value) -> Option<String> {
-        result_url_kind(data, false)
-    }
-
-    fn is_video_url(s: &str) -> bool {
-        let p = s.split('?').next().unwrap_or("").to_ascii_lowercase();
-        [".mp4", ".mov", ".webm", ".m4v"].iter().any(|e| p.ends_with(e))
-    }
-
-    pub fn result_url_kind(data: &Value, prefer_video: bool) -> Option<String> {
-        // resultJson is JSON inside a string; an object is accepted too in case KIE changes it.
-        let parsed = match &data["resultJson"] {
-            Value::String(s) => serde_json::from_str::<Value>(s).unwrap_or(Value::Null),
-            other => other.clone(),
-        };
-        if prefer_video {
-            for k in ["videoUrls", "resultUrls", "originUrls"] {
-                if let Some(arr) = parsed[k].as_array() {
-                    if let Some(u) = arr.iter().filter_map(|x| x.as_str()).find(|u| u.starts_with("http") && is_video_url(u)) {
-                        return Some(u.to_string());
-                    }
-                }
-            }
-            let mut found = None;
-            find_url_matching(&parsed, is_video_url, &mut found);
-            if found.is_none() {
-                find_url_matching(&data["response"], is_video_url, &mut found);
-            }
-            if found.is_none() {
-                find_url_matching(data, is_video_url, &mut found);
-            }
-            if found.is_some() {
-                return found;
-            }
-        }
-        for k in ["resultUrls", "originUrls", "videoUrls", "imageUrls"] {
-            if let Some(u) = parsed[k][0].as_str().filter(|u| u.starts_with("http")) {
-                return Some(u.to_string());
-            }
-        }
-        // Some models put the file elsewhere in the record; any https file link will do.
-        let mut found = None;
-        find_url(&parsed, &mut found);
-        if found.is_none() {
-            find_url(&data["response"], &mut found);
-        }
-        found
-    }
-
-    fn find_url(v: &Value, out: &mut Option<String>) {
-        find_url_matching(v, |s| [".mp4", ".mov", ".webm", ".jpg", ".jpeg", ".png", ".webp"].iter().any(|e| s.split('?').next().unwrap_or("").to_lowercase().ends_with(e)), out);
-    }
-
-    fn find_url_matching(v: &Value, pred: fn(&str) -> bool, out: &mut Option<String>) {
-        if out.is_some() {
-            return;
-        }
-        match v {
-            Value::String(s) if s.starts_with("https://") && pred(s) => {
-                *out = Some(s.clone())
-            }
-            Value::String(s) if s.trim_start().starts_with('{') || s.trim_start().starts_with('[') => {
-                if let Ok(inner) = serde_json::from_str::<Value>(s) {
-                    find_url_matching(&inner, pred, out)
-                }
-            }
-            Value::Array(a) => a.iter().for_each(|x| find_url_matching(x, pred, out)),
-            Value::Object(o) => o.values().for_each(|x| find_url_matching(x, pred, out)),
-            _ => {}
-        }
-    }
-
-    /// Tasks that may already be paid for but gave no file (no link yet, or too slow). Asking again for the
-    /// same model and input picks the task up instead of paying for a new one.
-    static OPEN: Mutex<Vec<(u64, String, u64)>> = Mutex::new(Vec::new());
-
-    fn task_key(model: &str, input: &Value) -> u64 {
-        use std::hash::{Hash, Hasher};
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        (model, input.to_string()).hash(&mut h);
-        h.finish()
-    }
-
-    fn open_task(k: u64, id: Option<&str>) {
-        let mut g = OPEN.lock().unwrap_or_else(|e| e.into_inner());
-        g.retain(|(key, _, at)| *key != k && now() < at + 86_400);
-        if let Some(id) = id {
-            g.push((k, id.to_string(), now()));
-        }
-    }
-
-    /// Creates a task (or resumes an unfinished one), waits for it and returns the first result URL with the credits it used.
-    fn run_task(key: &str, model: &str, input: Value, max_secs: u64, what: &str) -> Result<(String, Value), String> {
-        let tk = task_key(model, &input);
-        let resumed = OPEN.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _, at)| *k == tk && now() < at + 86_400).map(|(_, id, _)| id.clone());
-        let id = match resumed {
-            Some(id) => id,
-            None => {
-                let made = send(poll_agent().post(&format!("{}/api/v1/jobs/createTask", base())), key, Some(json!({"model": model, "input": input})))
-                    .map_err(|(c, m)| friendly(c, &m))?;
-                made["data"]["taskId"].as_str().filter(|s| !s.is_empty() && s.len() < 200 && s.chars().all(|ch| ch.is_ascii_alphanumeric() || "-_".contains(ch)))
-                    .ok_or_else(|| "KIE.ai did not start the task. Try again.".to_string())?
-                    .to_string()
-            }
-        };
-        let r = poll_task(key, &id, max_secs, what);
-        match &r {
-            Ok(_) if what != "clip" => open_task(tk, None),
-            Ok(_) => open_task(tk, Some(&id)),
-            Err((true, _)) => open_task(tk, Some(&id)),
-            Err((false, _)) => open_task(tk, None),
-        }
-        r.map_err(|(_, e)| e)
-    }
-
-    /// Err((true, _)) means the task may still deliver, so a retry should look it up again.
-    fn poll_task(key: &str, id: &str, max_secs: u64, what: &str) -> Result<(String, Value), (bool, String)> {
-        let started = std::time::Instant::now();
-        let mut wait = 2000u64;
-        let mut misses = 0;
-        let mut empty = 0;
-        loop {
-            std::thread::sleep(Duration::from_millis(wait));
-            wait = (wait + 500).min(5000);
-            match send(poll_agent().get(&format!("{}/api/v1/jobs/recordInfo?taskId={id}", base())), key, None) {
-                Ok(v) => {
-                    misses = 0;
-                    let d = &v["data"];
-                    match d["state"].as_str().unwrap_or("") {
-                        "success" => {
-                            if let Some(u) = result_url_kind(d, what == "clip") {
-                                return Ok((u, d["creditsConsumed"].clone()));
-                            }
-                            // The finished record can arrive a moment before its file link, so look a few more times.
-                            empty += 1;
-                            if empty > 8 {
-                                return Err((true, format!("KIE.ai says the {what} is finished but sent no file link yet. Try again: the app asks for this same {what} again, so it is not paid twice.")));
-                            }
-                        }
-                        "fail" => {
-                            let why: String = d["failMsg"].as_str().unwrap_or("").chars().take(300).collect();
-                            return Err((false, if why.is_empty() {
-                                format!("KIE.ai could not make this {what}. Try again, or change the wording.")
-                            } else {
-                                format!("KIE.ai could not make this {what}. Original message: {why}")
-                            }));
-                        }
-                        _ => {}
-                    }
-                }
-                // A new task can be unknown for a moment, and one dropped poll should not lose a paid task.
-                Err((code, msg)) => {
-                    misses += 1;
-                    if !matches!(code, 0 | 404 | 422 | 429 | 500..=599) || misses > 5 {
-                        return Err((code == 0 || code >= 500, friendly(code, &msg)));
-                    }
-                }
-            }
-            if started.elapsed().as_secs() >= max_secs {
-                return Err((true, format!("KIE.ai did not finish the {what} within {} minutes. Try again in a little while: the app picks up the same {what}, so it is not paid twice.", max_secs / 60)));
-            }
-        }
-    }
-
-    /// Result files live on another host, so the key is not sent with the download.
-    fn download(url: &str, limit: u64) -> Result<Vec<u8>, String> {
-        let trusted = |u: &str| {
-            u.starts_with("https://")
-                || (cfg!(debug_assertions) && u.strip_prefix("http://127.0.0.1:").is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit())))
-        };
-        // Redirects are followed by hand so every hop is checked, not only the first URL.
-        let dl = ureq::AgentBuilder::new().try_proxy_from_env(true).timeout_connect(Duration::from_secs(20))
-            .timeout_read(Duration::from_secs(120)).redirects(0).build();
-        let mut cur = url.to_string();
-        let mut hops = 0;
-        let resp = loop {
-            if !trusted(&cur) {
-                return Err("KIE.ai sent a download address this app does not trust.".into());
-            }
-            match dl.get(&cur).call() {
-                Ok(r) if (300..400).contains(&r.status()) && hops < 5 => {
-                    cur = r.header("location").unwrap_or("").to_string();
-                    hops += 1;
-                }
-                Ok(r) if (300..400).contains(&r.status()) => return Err("KIE.ai sent a download address this app does not trust.".into()),
-                Ok(r) => break r,
-                Err(ureq::Error::Status(code, _)) => return Err(format!("Could not download the result from KIE.ai (code {code}). Try again.")),
-                Err(e) => return Err(friendly(0, &e.to_string())),
-            }
-        };
-        let mut buf = Vec::new();
-        resp.into_reader().take(limit + 1).read_to_end(&mut buf).map_err(|e| friendly(0, &e.to_string()))?;
-        if buf.len() as u64 > limit {
-            return Err("The file from KIE.ai is too large.".into());
-        }
-        Ok(buf)
-    }
-
-    /// One 16:9 image at 1K, about 8 credits with nano-banana-2.
-    pub fn image(key: &str, model: &str, prompt: &str) -> Result<(Vec<u8>, &'static str), String> {
-        let input = json!({"prompt": prompt, "aspect_ratio": "16:9", "resolution": "1K", "output_format": "jpg"});
-        let (url, _) = run_task(key, model, input, 240, "image")?;
-        let bytes = download(&url, 25 * 1024 * 1024)?;
-        let ext = match bytes.get(..12) {
-            Some([0xFF, 0xD8, 0xFF, ..]) => "jpg",
-            Some(h) if h.starts_with(b"\x89PNG") => "png",
-            Some(h) if h.starts_with(b"RIFF") && &h[8..12] == b"WEBP" => "webp",
-            _ => return Err("KIE.ai sent a file that is not an image. Click Redo.".into()),
-        };
-        Ok((bytes, ext))
-    }
-
-    fn download_video(url: &str) -> Result<Vec<u8>, String> {
-        let bytes = download(url, 300 * 1024 * 1024)?;
-        let is_mp4 = bytes.get(4..8).is_some_and(|b| matches!(b, b"ftyp" | b"moov" | b"mdat" | b"wide" | b"free"));
-        let is_webm = bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]);
-        if !is_mp4 && !is_webm {
-            let head: String = bytes.iter().take(4).map(|b| format!("{b:02X}")).collect();
-            return Err(format!("KIE.ai sent a file that is not an MP4 video (header {head}, {} bytes). Try again.", bytes.len()));
-        }
-        Ok(bytes)
-    }
-
-    /// Fetch an already-created KIE.ai video task by taskId without paying credits again.
-    pub fn fetch_clip(key: &str, task_id: &str) -> Result<(Vec<u8>, Value), String> {
-        let id = task_id.trim();
-        if id.is_empty() || id.len() > 200 || !id.chars().all(|c| c.is_ascii_alphanumeric() || "-_".contains(c)) {
-            return Err("Invalid KIE.ai Task ID.".into());
-        }
-        let (url, credits) = poll_task(key, id, 60, "clip").map_err(|(_, e)| e)?;
-        let bytes = download_video(&url)?;
-        Ok((bytes, credits))
-    }
-
-    /// Uploads a local image via KIE file upload API so Veo I2V can animate it as the first frame.
-    pub fn upload_image_base64(key: &str, bytes: &[u8], filename: &str, mime: &str) -> Result<String, String> {
-        let body = json!({
-            "base64Data": format!("data:{mime};base64,{}", base64_encode(bytes)),
-            "uploadPath": "terra-studio",
-            "fileName": filename,
-        });
-        let resp = agent()
-            .post("https://kieai.redpandaai.co/api/file-base64-upload")
-            .set("Authorization", &format!("Bearer {key}"))
-            .set("content-type", "application/json")
-            .send_json(body);
-        let v: Value = match resp {
-            Ok(r) => r.into_json().map_err(|e| friendly(0, &e.to_string()))?,
-            Err(ureq::Error::Status(code, r)) => return Err(friendly(code, &r.into_string().unwrap_or_default())),
-            Err(e) => return Err(friendly(0, &e.to_string())),
-        };
-        for ptr in ["/data/downloadUrl", "/data/fileUrl", "/data/url", "/downloadUrl", "/fileUrl", "/url"] {
-            if let Some(u) = v.pointer(ptr).and_then(|x| x.as_str()).filter(|s| s.starts_with("https://")) {
-                return Ok(u.to_string());
-            }
-        }
-        Err("KIE.ai image upload did not return a download URL.".into())
-    }
-
-    /// Animates a static shot plate into an 8s 1080p MP4 via Veo 3.1 Lite Image-to-Video (gracefully falls back to T2V if upload fails).
-    pub fn animate_image(key: &str, bytes: &[u8], filename: &str, mime: &str, prompt: &str) -> Result<(Vec<u8>, Value, &'static str), String> {
-        if let Ok(img_url) = upload_image_base64(key, bytes, filename, mime) {
-            let input = json!({
-                "prompt": prompt,
-                "model": "veo3_lite",
-                "duration": 8,
-                "aspect_ratio": "16:9",
-                "resolution": "1080p",
-                "generation_type": "FIRST_AND_LAST_FRAMES_2_VIDEO",
-                "imageUrls": [img_url],
-            });
-            let tk = task_key("veo-3-1", &input);
-            if let Ok((url, credits)) = run_task(key, "veo-3-1", input, 600, "clip") {
-                if let Ok(mp4) = download_video(&url) {
-                    open_task(tk, None);
-                    return Ok((mp4, credits, "veo3-i2v"));
-                }
-            }
-        }
-        clip(key, prompt).map(|(mp4, credits)| (mp4, credits, "veo3-t2v"))
-    }
-
-    /// One 8 second 1080p clip with Veo 3.1 Lite, about 35 credits.
-    pub fn clip(key: &str, prompt: &str) -> Result<(Vec<u8>, Value), String> {
-        let input = json!({"prompt": prompt, "model": "veo3_lite", "duration": 8, "aspect_ratio": "16:9",
-            "resolution": "1080p", "generation_type": "TEXT_2_VIDEO"});
-        let tk = task_key("veo-3-1", &input);
-        let (url, credits) = run_task(key, "veo-3-1", input, 600, "clip")?;
-        match download_video(&url) {
-            Ok(bytes) => {
-                open_task(tk, None);
-                Ok((bytes, credits))
-            }
-            Err(e) => Err(e),
-        }
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-        #[test]
-        fn body_codes_become_plain_messages() {
-            assert_eq!(body_error(&json!({"code": 200, "msg": "success", "data": 5}), 200), None);
-            assert_eq!(body_error(&json!({"code": 402, "msg": "Insufficient credits"}), 200), Some((402, "Insufficient credits".into())));
-            assert_eq!(body_error(&json!({"code": "401", "msg": "bad"}), 200), Some((401, "bad".into())));
-            assert_eq!(body_error(&json!({"type": "error", "error": {"type": "x", "message": "boom"}}), 400), Some((400, "boom".into())));
-            assert_eq!(body_error(&json!({"content": [], "usage": {}}), 200), None);
-            assert!(friendly(401, "").contains("rejected"));
-            assert!(friendly(402, "").contains("Top up"));
-            assert!(friendly(429, "").contains("Wait"));
-            assert!(friendly(455, "").contains("maintenance"));
-            assert!(friendly(501, "nsfw").contains("nsfw"));
-            let m = friendly(401, "You do not have access permissions");
-            assert!(m.contains("rejected") && m.ends_with("KIE.ai said: \"You do not have access permissions\""));
-            let k = friendly(401, "Invalid key 3f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c");
-            assert!(k.contains("[hidden]") && !k.contains("3f9a8b7c6d5e"));
-            assert_eq!(friendly(401, "  "), "The KIE.ai key was rejected. Check the key in Settings.");
-        }
-        #[test]
-        fn result_json_is_a_string() {
-            let d = json!({"state": "success", "resultJson": "{\"resultUrls\":[\"https://x.example/a.jpg\"],\"resultObject\":null}"});
-            assert_eq!(result_url(&d).as_deref(), Some("https://x.example/a.jpg"));
-            assert_eq!(result_url(&json!({"resultJson": {"resultUrls": ["https://y/b.png"]}})).as_deref(), Some("https://y/b.png"));
-            assert_eq!(result_url(&json!({"resultJson": "{\"resultUrls\":[]}"})), None);
-            assert_eq!(result_url(&json!({"resultJson": "{\"resultUrls\":[],\"originUrls\":[\"https://z/c.mp4\"]}"})).as_deref(), Some("https://z/c.mp4"));
-            assert_eq!(result_url(&json!({"resultJson": "", "response": {"resultUrls": ["https://z/d.mp4"]}})).as_deref(), Some("https://z/d.mp4"));
-            assert_eq!(result_url(&json!({"resultJson": {"result": {"video": {"url": "https://z/e.mp4?sig=1"}}}})).as_deref(), Some("https://z/e.mp4?sig=1"));
-            assert_eq!(result_url(&json!({"resultJson": "not json"})), None);
-        }
-        #[test]
-        fn defaults_and_dollars() {
-            let mut c = Config::default();
-            assert_eq!(text_model(&c), "claude-sonnet-5-5");
-            assert_eq!(image_model(&c), "nano-banana-2");
-            assert_eq!(flow::image_provider(&c), "gemini");
-            c.image_provider = "flow".into();
-            assert_eq!(flow::image_provider(&c), "flow");
-            c.image_provider = "kie".into();
-            assert_eq!(flow::image_provider(&c), "kie");
-            assert_eq!(active_provider(&c), "");
-            c.kie_key = "k".into();
-            assert_eq!(active_provider(&c), "kie");
-            c.api_key = "a".into();
-            assert_eq!(active_provider(&c), "claude");
-            c.provider = "kie".into();
-            assert_eq!(active_provider(&c), "kie");
-            assert_eq!(usd(1840.0), 9.2);
-            assert_eq!(usd(8.0), 0.04);
-        }
-    }
-}
-
 // Edit pack: one folder per video with voice over per act, subtitles, text files and the thumbnail
 
 mod pack {
@@ -6259,51 +5601,6 @@ mod pack {
         out["paths"] = json!(paths);
         out["thumbnail"] = thumbnail;
         Ok(out)
-    }
-
-    /// One Veo clip saved into the pack folder. Spends KIE credits.
-    pub fn fetch_clip(c: &Config, app: &Path, v: &Value) -> Result<Value, Fail> {
-        if c.kie_key.is_empty() {
-            return Err((400, "The KIE.ai key is not set. Open Settings, section KIE.ai.".into()));
-        }
-        let task_id = v["taskId"].as_str().unwrap_or("").trim();
-        let dest = folder(app, v)?;
-        let label: String = file_slug(v["name"].as_str().unwrap_or(""), "clip").chars().take(40).collect();
-        let file = format!("clip-{}.mp4", label.trim_matches('-'));
-        let (bytes, credits) = kie::fetch_clip(&c.kie_key, task_id).map_err(|e| (502, e))?;
-        save_clip_bytes(&dest, &file, &bytes, credits)
-    }
-
-    fn save_clip_bytes(dest: &pack::Dest, file: &str, bytes: &[u8], credits: Value) -> Result<Value, Fail> {
-        let cd = dest.sub(video::SUBS[3]);
-        let path = if dest.video.is_some() {
-            video::save_new(&cd, file, bytes).map_err(|e| (500, format!("Could not save the clip: {}", video::why(&e))))?
-        } else {
-            let p = cd.join(file);
-            write_atomic(&p, bytes).map_err(|e| (500, format!("Could not save the clip: {e}")))?;
-            p
-        };
-        let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| file.to_string());
-        let mut out = dest.json();
-        for (k, x) in [("file", json!(file)), ("path", json!(path.display().to_string())), ("bytes", json!(bytes.len())), ("credits", credits)] {
-            out[k] = x;
-        }
-        Ok(out)
-    }
-
-    pub fn clip(c: &Config, app: &Path, v: &Value) -> Result<Value, Fail> {
-        if c.kie_key.is_empty() {
-            return Err((400, "The KIE.ai key is not set. Open Settings, section KIE.ai.".into()));
-        }
-        let prompt = v["prompt"].as_str().unwrap_or("").trim();
-        if prompt.is_empty() || prompt.chars().count() > 4000 {
-            return Err((400, "The clip prompt is empty or too long.".into()));
-        }
-        let dest = folder(app, v)?;
-        let label: String = file_slug(v["name"].as_str().unwrap_or(""), "clip").chars().take(40).collect();
-        let file = format!("clip-{}.mp4", label.trim_matches('-'));
-        let (bytes, credits) = kie::clip(&c.kie_key, prompt).map_err(|e| (502, e))?;
-        save_clip_bytes(&dest, &file, &bytes, credits)
     }
 
     #[cfg(test)]
@@ -9078,17 +8375,6 @@ mod tests {
         assert!(combined["species"].as_str().unwrap_or("").contains("Enhydriodon"));
         assert!(combined["species"].as_str().unwrap_or("").contains("Early hominin"));
         assert!(combined["appearance"].as_str().unwrap_or("").contains("Co-subject"));
-    }
-
-    #[test]
-    fn kie_key_survives_save_and_load() {
-        let dir = std::env::temp_dir().join(format!("ts-kie-{}-{}", now(), std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        let c = Config { kie_key: "kie-secret".into(), image_provider: "kie".into(), ..Default::default() };
-        save_config(&dir, &c).unwrap();
-        let back = load_config(&dir);
-        assert_eq!((back.kie_key.as_str(), back.image_provider.as_str()), ("kie-secret", "kie"));
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

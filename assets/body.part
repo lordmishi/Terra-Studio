@@ -40,7 +40,7 @@
 <div class="wrap">
   <div class="banner" id="banner-save" role="alert" hidden><span id="banner-save-t"></span></div>
   <div class="banner" id="banner-key" hidden>
-    <span><strong>Copy-paste mode to claude.ai.</strong> To get AI results straight in the app at no cost, choose Gemini in Settings and paste a free API key from Google. Or use one paid KIE.ai key for scripts and thumbnails.</span> <button type="button" class="btn ghost" data-goto="settings">Open Settings</button><button type="button" class="btn ghost" id="banner-close">Close</button>
+    <span><strong>Copy-paste mode to claude.ai.</strong> To get AI results straight in the app at no cost, choose Antigravity CLI or Gemini in Settings.</span> <button type="button" class="btn ghost" data-goto="settings">Open Settings</button><button type="button" class="btn ghost" id="banner-close">Close</button>
   </div>
 
   <!-- HOME: unified board + 7-day + month views on white canvas, Views Overview + Top Videos below -->
@@ -286,7 +286,7 @@
       </label>
       <label class="cbx" for="script-auto"><input type="checkbox" id="script-auto" checked> Write the full narration and make the voice over straight away</label>
       <label class="cbx" for="script-fix"><input type="checkbox" id="script-fix" aria-describedby="script-fix-note" checked> Fix weak parts before voice over</label>
-      <p class="note" id="script-fix-note">The script check runs on your PC for free. Every place it flags is then rewritten by AI and checked again, at most 2 tries per place and 10 short rewrites in all, before the voice over is made. With a Claude or KIE.ai key each one costs about Rp100 to 250. With Gemini it is free. In copy-paste mode nothing is rewritten for you; Fix all in the Script check step walks you through it.</p>
+      <p class="note" id="script-fix-note">The script check runs on your PC for free. Every place it flags is then rewritten by AI and checked again, at most 2 tries per place and 10 short rewrites in all, before the voice over is made. With Claude API each one costs about Rp100 to 250. With Antigravity CLI or Gemini it is free. In copy-paste mode nothing is rewritten for you; Fix all in the Script check step walks you through it.</p>
       <div data-runw="script"></div>
       <button class="btn" type="submit" data-run="script" data-runcopy="Copy prompts and make full script">Make full script</button>
       <div class="status" id="s-script" role="status"></div>
@@ -317,7 +317,7 @@
           <div class="vd-tool" data-tool="thumb" hidden>
       <div class="box" id="mk-gen">
         <h4>Finished thumbnails</h4>
-        <p class="sub">One click: AI writes 3 concepts, Google Flow, Gemini, or KIE.ai draws them, the app puts the text on top. Pick one and save it.</p>
+        <p class="sub">One click: AI writes 3 concepts, Google Flow or Gemini draws them, the app puts the text on top. Pick one and save it.</p>
         <div class="mk-auto" style="margin-top:12px">
           <div><b id="gen-h">Make 3 thumbnails with Gemini</b><span id="gen-p"></span></div>
           <div class="chips"><button type="button" class="btn ghost" id="gen-flow" hidden>Open Google Flow</button><button type="button" class="btn ghost" id="gen-flow-all" hidden>Send all 3 to Flow</button><button type="button" class="btn" id="gen-go" data-run="gen">Make 3 thumbnails</button></div>
@@ -905,7 +905,6 @@
             <option value="manual">Copy-paste to claude.ai (uses your subscription, no cost)</option>
             <option value="gemini">Gemini API (free quota key from Google AI Studio)</option>
             <option value="claude">Claude API (paid key, per-use billing)</option>
-            <option value="kie">KIE.ai (one key, pay as you go)</option>
           </select>
         </label>
         <p class="hint" id="prov-hint"></p>
@@ -950,24 +949,6 @@
           <p class="note" id="cfg-spent"></p>
           <div class="chips"><button class="btn ghost" type="button" id="cfg-clear">Remove Claude key</button></div>
         </div>
-        <div id="grp-kie" class="grp">
-          <details class="fold"><summary>How to set up a KIE.ai key</summary><ol class="steps"><li>Open <a href="https://kie.ai" target="_blank" rel="noopener">kie.ai</a>, sign in and top up credit. A few dollars is enough to start.</li><li>Open <a href="https://kie.ai/api-key" target="_blank" rel="noopener">kie.ai/api-key</a>, create a key, then copy it.</li><li>Paste it below, click Save, then Test connection.</li></ol></details>
-          <label for="cfg-kkey">KIE.ai API key<input id="cfg-kkey" type="password" autocomplete="off" placeholder="Paste the key from kie.ai/api-key"></label>
-          <p class="note" id="cfg-kkey-hint"></p>
-          <label for="cfg-kmodel">Model
-            <select id="cfg-kmodel">
-              <option value="claude-sonnet-5-5">Claude Sonnet 5.5: suggested</option>
-              <option value="claude-haiku-5-5">Claude Haiku 5.5: cheaper</option>
-              <option value="claude-opus-5-5">Claude Opus 5.5: best results, costs more</option>
-            </select>
-          </label>
-          <p class="note" id="cfg-kbal" role="status"></p>
-          <p class="note" id="cfg-kspent"></p>
-          <div class="chips"><button class="btn ghost" type="button" id="cfg-kcheck">Check balance (free)</button><button class="btn ghost" type="button" id="cfg-kclear">Remove KIE.ai key</button></div>
-          <p class="note">Test connection reads your balance, then sends one short message. That costs less than 1 credit. One credit is about $0.005.</p>
-          <p class="note">Voice over stays on your own ElevenLabs key. KIE.ai only lists stock voices, not the voice your channel uses.</p>
-          <p class="note">KIE.ai is a reseller. Its prices and models can change. These details come from its documentation, so run Test connection once after you paste the key.</p>
-        </div>
         <div class="chips"><button class="btn" type="submit">Save</button><button class="btn ghost" type="button" id="cfg-test">Test connection</button></div>
         <div class="status" id="s-key" role="status"></div>
       </form>
@@ -979,7 +960,6 @@
           <select id="cfg-iprov">
             <option value="flow">Google Flow (built into Terra Studio, free with your Google account)</option>
             <option value="gemini">Gemini (uses your Google Cloud credit)</option>
-            <option value="kie">KIE.ai, Nano Banana 2 (about $0.04 per image)</option>
           </select>
         </label>
         <div id="grp-iflow" class="grp">
@@ -1007,11 +987,6 @@
           </label>
           <div class="chips"><button class="btn ghost" type="button" id="cfg-iclear">Remove image key</button></div>
           <p class="note">Prices are estimates from Google's price list as of November 2026. Google Cloud credit is used first; the $5 balance is only charged once that month's credit runs out.</p>
-        </div>
-        <div id="grp-ikie" class="grp">
-          <p class="note">No Google billing setup is needed. Each image is about 8 KIE.ai credits ($0.04) at 1K size, from KIE.ai's price list. The app downloads each image at once, because KIE.ai deletes its copy after 14 days.</p>
-          <label for="cfg-ikkey">KIE.ai API key<input id="cfg-ikkey" type="password" autocomplete="off" placeholder="Paste the key from kie.ai/api-key"></label>
-          <p class="note" id="cfg-ikkey-hint"></p>
         </div>
         <div class="chips"><button class="btn" type="submit">Save</button><button class="btn ghost" type="button" id="cfg-itest">Test image</button></div>
         <p class="note" id="cfg-ispent"></p>
@@ -1406,7 +1381,7 @@
   </dialog>
 
   <input type="file" id="file-import" accept=".zip,.csv" multiple hidden>
-  <footer>Each AI button runs with the AI you set in Settings (Gemini, Claude API or KIE.ai) or by copy and paste with claude.ai. The app remembers your choice per button.</footer>
+  <footer>Each AI button runs with the AI you set in Settings (Antigravity CLI, Claude CLI, Gemini, or Claude API) or by copy and paste with claude.ai. The app remembers your choice per button.</footer>
 </div>
   </main>
 </div>
@@ -1513,28 +1488,14 @@ async function remember(key,data,at){LAST[key]={at:at||Date.now(),data};const j=
   const bn=$("#banner-save");if(j?.error){$("#banner-save-t").textContent=`Your latest work could not be saved (${j.error}). It is kept only until the app is closed, so keep the app open and try the step again.`;bn.hidden=false;bn.dataset.key=key}else if(bn&&bn.dataset.key===key)bn.hidden=true;return j}
 function spentText(){const s=LAST._spent?.data;const m=new Date().toISOString().slice(0,7);return s&&s.month===m?`Estimated AI cost this month: Rp${nf(Math.round(s.rp))} of ${s.n} runs.`:"No AI cost this month yet."}
 async function addSpent(rp){const m=new Date().toISOString().slice(0,7);let s=LAST._spent?.data;if(!s||s.month!==m)s={month:m,rp:0,n:0};s.rp+=rp;s.n+=1;await remember("_spent",s);const el=$("#cfg-spent");if(el)el.textContent=spentText()}
-/* KIE.ai bills in credits. The backend's count is used when it sends one, else an estimate from Claude list prices. */
-const KIE_USD=.005,KIE_IMG=8,KIE_CLIP=35;
-const usdS=x=>x<.005?"under $0.01":"$"+x.toFixed(2);
-const kieTxt=c=>`${c<10?(Math.round(c*10)/10).toLocaleString("en-US"):nf(c)} credit${c===1?"":"s"} (${usdS(c*KIE_USD)})`;
-const kieCost=j=>typeof j.credits==="number"?j.credits:costRp(j.model,j.usage,"kie")/KURS/KIE_USD;
-const kieMonth=()=>{const s=LAST._kie?.data,m=new Date().toISOString().slice(0,7);return s&&s.month===m?s:{month:m,credits:0,text:0,image:0,clip:0}};
-function kieSpentText(){const s=kieMonth(),part=(n,w)=>n?`${n} ${w}${n>1?"s":""}`:"",list=[part(s.text,"text run"),part(s.image,"image"),part(s.clip,"clip")].filter(Boolean);
-  return list.length?`KIE.ai this month: about ${kieTxt(s.credits)} for ${list.join(", ")}.`:"No KIE.ai cost this month yet."}
-let kieBalT=0;
-async function addKie(credits,kind){const s={...kieMonth()};s.credits+=credits;s[kind]=(s[kind]||0)+1;await remember("_kie",s);const el=$("#cfg-kspent");if(el)el.textContent=kieSpentText();clearTimeout(kieBalT);kieBalT=setTimeout(kieBalance,1500)}
-async function kieBalance(){const el=$("#cfg-kbal");if(!el||!CFG.has_kie){if(el)el.textContent="";return null}
-  const j=await api("/api/kie/credits");el.textContent=j.error?"The balance could not be read. "+j.error:"Balance: "+kieBalText(j)+", checked "+new Date().toLocaleTimeString("en-US",{hour:"2-digit",minute:"2-digit"})+".";return j}
-const kieBalText=j=>`${(Math.round(j.credits*10)/10).toLocaleString("en-US")} credits, about $${(+j.usd).toFixed(2)}`;
 // One label for every button that calls the text AI.
 function costTag(u,k){if(runCopy(k))return "";if(CFG.provider==="antigravity_cli")return " (Antigravity CLI)";if(CFG.provider==="claude_cli")return " (Claude CLI)";if(CFG.provider==="gemini_cli")return " (Gemini CLI)";if(CFG.provider==="gemini")return " (free with Gemini)";
-  if(CFG.provider==="kie"){const x=costRp(CFG.kie_model,u,"kie")/KURS;return ` (${x<.005?"":"about "}${usdS(x)})`}
   return ` (about Rp${nf(Math.max(1,Math.round(costRp(CFG.model,u,CFG.provider)/10)*10))})`}
 /* Run with: each AI button runs with the AI set in Settings, or by copy and paste with claude.ai.
    The last choice is kept per button; the default is Settings. */
 const RUN_EST={thumbtx:[1800,400],upcheck:[13000,900],post:[1200,300],pics:[2500,1500],ideas:[2600,2000],auto:[9000,6000],titles:[1400,300],hook:[1800,700],script:[8000,5200],full:[7000,4200],check:[1500,200],ig:[4500,1400],gen:[1500,900],thumb:[1300,900],seo:[2000,1700],shorts:[1500,1100],ai:[5000,1800]};
 const RUN_MANY={auto:"In copy mode, Make script in 1 click takes 3 pastes: the topic, the outline, then the script.",script:"In copy mode this takes 2 pastes: the outline, then the script."};
-const provName=()=>({kie:"KIE.ai",claude:"Claude API",gemini:"Gemini API",antigravity_cli:"Antigravity CLI",claude_cli:"Claude CLI",gemini_cli:"Gemini CLI"})[CFG.provider]||"AI";
+const provName=()=>({claude:"Claude API",gemini:"Gemini API",antigravity_cli:"Antigravity CLI",claude_cli:"Claude CLI",gemini_cli:"Gemini CLI"})[CFG.provider]||"AI";
 const runCopy=k=>!CFG.provider||!!k&&store.get("run-"+k,"app")==="copy";
 const runCost=k=>{if(CFG.provider==="antigravity_cli")return "Antigravity / Google CLI";if(CFG.provider==="claude_cli")return "Claude subscription / CLI";if(CFG.provider==="gemini_cli")return "Google / Gemini CLI";const [i,o]=RUN_EST[k]||[2000,800],c=CFG.provider==="gemini"?"free":costTag({input_tokens:i,output_tokens:o}).trim().slice(1,-1);return (k==="auto"||k==="script"?"up to ":"")+c};
 const lc1=t=>/^[A-Z][a-z]/.test(t)?t.charAt(0).toLowerCase()+t.slice(1):t;
@@ -1579,11 +1540,11 @@ async function ask(statusEl,btn,prompt,key,label,copy){
   const vid=mkId(),mine=()=>mkId()===vid||!statusEl.closest?.("#p-make");
   try{
     const j=await api("/api/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:channelContext()+"\n\n"+prompt+"\n\nReturn ONLY valid JSON, no markdown fences, no text before or after."})});
-    const isCli=j.provider==="antigravity_cli"||j.provider==="claude_cli"||j.provider==="gemini_cli",kie=j.provider==="kie",rp=(isCli||kie)?0:costRp(j.model,j.usage,j.provider),kc=kie?kieCost(j):0;if(rp)addSpent(rp).catch(()=>{});if(kc)addKie(kc,"text").catch(()=>{});
+    const isCli=j.provider==="antigravity_cli"||j.provider==="claude_cli"||j.provider==="gemini_cli",rp=isCli?0:costRp(j.model,j.usage,j.provider);if(rp)addSpent(rp).catch(()=>{});
     if(j.error)throw j;
     const data=parseJSON(j.text);
     if(!data)throw{error:"AI answer could not be read as valid JSON. Press the button once more."};
-    if(mine())statusEl.textContent="Done, "+new Date().toLocaleTimeString("en-US",{hour:"2-digit",minute:"2-digit"})+(j.provider==="antigravity_cli"?", via Antigravity CLI":j.provider==="claude_cli"?", via Claude CLI":j.provider==="gemini_cli"?", via Gemini CLI":j.provider==="gemini"?", via Gemini":kie?`, via KIE.ai${kc?", cost about "+kieTxt(kc):""}`:rp?`, cost about Rp${nf(Math.max(1,Math.round(rp)))}`:"")+", result saved";
+    if(mine())statusEl.textContent="Done, "+new Date().toLocaleTimeString("en-US",{hour:"2-digit",minute:"2-digit"})+(j.provider==="antigravity_cli"?", via Antigravity CLI":j.provider==="claude_cli"?", via Claude CLI":j.provider==="gemini_cli"?", via Gemini CLI":j.provider==="gemini"?", via Gemini":rp?`, cost about Rp${nf(Math.max(1,Math.round(rp)))}`:"")+", result saved";
     if(key)remember(key,data).catch(()=>{});
     return data;
   }catch(e){if(mine()){statusEl.className="status err";statusEl.textContent=e.error||("Failed: "+(e.message||"try again."))}return null}
@@ -1876,7 +1837,7 @@ function scLog(id,f,x,data,auto){const w=work(id),t=narrText(f),nt=narrText(data
   w.check={...k,was:fresh?checkNarr(f).score:k.was,fixes:[...m.rest,r].sort((p,q)=>p.from-q.from).slice(-15),fixSig:pkHash(nt),fixAt:Date.now(),leave:"",auto:!!auto||!fresh&&!!k.auto};saveWork()}
 function scCostLine(before){if(runCopy("check"))return "Copy-paste mode: nothing is rewritten for you. Fix all gives you one prompt per place to copy to claude.ai; paste each answer back and the next one follows.";
   if(CFG.provider==="gemini")return "Free with Gemini. One click, not one per place.";
-  const c=scCost(before).trim().slice(1,-1);return `${c.charAt(0).toUpperCase()+c.slice(1)} per place with ${CFG.provider==="kie"?"KIE.ai":"Claude"}, at most 2 tries each. One click, not one per place.`}
+  const c=scCost(before).trim().slice(1,-1);return `${c.charAt(0).toUpperCase()+c.slice(1)} per place with ${provName()}, at most 2 tries each. One click, not one per place.`}
 let SC={text:"",fixes:{},msg:{},note:""};
 const SC_RUN=new Map();
 function scRender(f){const box=$("#sc-box");if(!box||!f)return;const t=narrText(f);if(SC.text!==t)SC={text:t,fixes:{},msg:{},note:SC.note};
@@ -2042,7 +2003,7 @@ function pkRender(f){const box=$("#pk-box");if(!box||!f)return;
   ${auCard}${pkClips(f,p)}${pkTools(f,s,p)}
   <div class="vd-opt"><span><b>Need one combined MP3 instead of per-act files?</b> Audio &amp; Edit pack already generates every act MP3 into <code>02 Narration</code>. Only use Single MP3 if you need one long file.</span><button type="button" class="btn ghost sm" data-vs="voice">Single MP3 (optional)</button></div>`;
   if(focus==="pk-go"||focus==="pk-open")$("#"+focus)?.focus()}
-/* Direct Google Flow bridge + optional KIE.ai Veo clips. */
+/* Direct Google Flow bridge for images and Veo video clips. */
 let KC={open:false,ask:"",run:"",id:"",at:"",msg:"",err:false,errs:{},all:null,askAll:false};
 let FLOW={st:null,timer:0,seen:new Set(),msg:"",err:false};
 function flowApplyStatus(st){
@@ -2123,35 +2084,25 @@ function pkFlow(f){const o=lastOutline&&(!f.title||!lastOutline.title||f.title==
   return (o?.acts||[]).flatMap((a,i)=>(a.flow_prompts||[]).filter(Boolean).map((t,j)=>({n:`${i+1}.${j+1}`,text:t,prompt:t+(o.flow_style?" Style: "+o.flow_style:"")})))}
 const flSlug=n=>String(n||"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"");
 // Make all: one clip at a time, saved clips skipped, a failed clip does not stop the rest, and Stop waits for the running clip.
-function pkClips(f,p){const fl=pkFlow(f);if(!fl.length)return "";const id=mkId(),mine=KC.id===id,price=usd(KIE_CLIP*KIE_USD),on=!!CFG.has_kie;
+function pkClips(f,p){const fl=pkFlow(f);if(!fl.length)return "";const id=mkId();
   const S=ED.scan[id],imgs=S?.images||[],clips=S?.clips||[];
   const findImg=n=>imgs.find(x=>x.toLowerCase().startsWith("shot-"+flSlug(n)+".")||x.toLowerCase().startsWith("shot-"+flSlug(n)+" "));
   const findClip=(n)=>p.clips?.[n]?.file||clips.find(x=>x.toLowerCase().startsWith("clip-"+flSlug(n)+".")||x.toLowerCase().startsWith("clip-"+flSlug(n)+" "));
-  const fresh=c=>{const x=p.clips?.[c.n];return (!!x&&x.sig===pkHash(c.prompt))||!!findClip(c.n)},todo=fl.filter(c=>!fresh(c)),A=mine?KC.all:null;
   const imgDone=fl.filter(c=>!!findImg(c.n)).length,clipDone=fl.filter(c=>!!findClip(c.n)).length;
-  const allBtn=on&&todo.length>1&&!A?`<button type="button" class="btn ghost" id="kc-all"${KC.run?" disabled":""} aria-expanded="${mine&&KC.askAll}">KIE.ai: make ${todo.length} clips (about ${usd(KIE_CLIP*KIE_USD*todo.length)})</button>`:"";
-  const ask=mine&&KC.askAll&&!A?`<div class="confirm kc-confirm"><span>This spends about <b>${nf(KIE_CLIP*todo.length)} KIE.ai credits (${usd(KIE_CLIP*KIE_USD*todo.length)})</b>. Clips are made one at a time, each 3 to 10 minutes, so ${todo.length} clips take about ${Math.max(1,Math.round(todo.length*6/60*2)/2)} hour${todo.length*6>90?"s":""}. Keep the app open; other tabs keep working. Saved clips are skipped.</span><div class="chips"><button type="button" class="btn" id="kc-allyes">Yes, make ${todo.length} clips</button><button type="button" class="btn ghost" id="kc-allno">Cancel</button></div></div>`:"";
-  const prog=A?`<div class="kc-prog" role="status"><div class="kc-track" aria-hidden="true"><i style="width:${Math.round(A.done/A.list.length*100)}%"></i></div><span>${A.stop?"Stopping after this clip":"Making clip "+esc(KC.run||"")} · ${A.done} of ${A.list.length} done${A.fail?` · ${A.fail} not made`:""}${A.list.length-A.done>1?` · about ${Math.round((A.list.length-A.done)*6)} minutes left`:""}</span>${A.stop?"":`<button type="button" class="btn ghost sm" id="kc-stop">Stop after this clip</button>`}</div>`:"";
   return `<details class="pk-clips" id="pk-clips"${KC.open?" open":""}><summary>Google Flow visuals: images &amp; video clips (${fl.length} prompt${fl.length>1?"s":""} · ${imgDone} images · ${clipDone} clips saved)</summary>
-  <p class="note">Send prompts directly to Terra Studio's built-in <b>Google Flow</b> window (free with your Google account). Downloads save straight into <code>03 Images</code> or <code>04 Video clips</code> without overwriting existing files.${on?" You can also use KIE.ai Veo 3.1 below.":""}</p>
+  <p class="note">Send prompts directly to Terra Studio's built-in <b>Google Flow</b> window (free with your Google account). Downloads save straight into <code>03 Images</code> or <code>04 Video clips</code> without overwriting existing files.</p>
   <div class="kc-bar">
     <button type="button" class="btn" id="fl-all-img">Send all to Flow (Images to 03 Images)</button>
     <button type="button" class="btn ghost" id="fl-all-vid">Send all to Flow (Veo to 04 Video clips)</button>
     <button type="button" class="btn ghost" id="fl-open">Open Google Flow</button>
-    ${allBtn}
   </div>
   <div id="fl-live">${flowLiveHTML()}</div>
-  ${prog||(mine&&!A&&KC.allMsg)?`<div class="kc-bar">${prog}${mine&&!A&&KC.allMsg?`<span class="kc-sum" role="status">${esc(KC.allMsg)}</span>`:""}</div>`:""}${ask}
-  <ol class="pk-cl">${fl.map(c=>{const saved=p.clips?.[c.n],imgF=findImg(c.n),clipF=findClip(c.n),fr=fresh(c),run=KC.run===c.n&&mine,asking=mine&&KC.ask===c.n&&!KC.run,queued=A&&A.list.includes(c.n)&&!run&&!A.seen.includes(c.n),er=mine&&KC.errs[c.n];
+  <ol class="pk-cl">${fl.map(c=>{const saved=p.clips?.[c.n],imgF=findImg(c.n),clipF=findClip(c.n);
     const imgChip=imgF?`<span class="kc-chip ok">✓ ${esc(imgF)}</span>`:"";
-    const chip=run?`<span class="kc-chip run">Making… keep the app open</span>`:queued?`<span class="kc-chip q">Waiting</span>`:er?`<span class="kc-chip bad">Not made</span>`:clipF?`<span class="kc-chip ok">✓ ${esc(clipF)}</span>`:saved?`<span class="kc-chip q">Older prompt: ${esc(saved.file)}</span>`:"";
+    const chip=clipF?`<span class="kc-chip ok">✓ ${esc(clipF)}</span>`:saved?`<span class="kc-chip q">Older prompt: ${esc(saved.file)}</span>`:"";
     const flBtns=`<button type="button" class="btn ghost sm" data-fl-img="${c.n}">Flow image</button><button type="button" class="btn ghost sm" data-fl-vid="${c.n}">Flow video</button>`;
-    const kieBtn=!on||run||queued?"":`<button type="button" class="btn ghost sm" data-clip="${c.n}"${KC.run||A?" disabled":""}${asking?' aria-expanded="true"':""}>${er?"Try again":saved?"KIE again":"KIE clip"} (${price})</button>`;
-    const fetchBtn=!on||clipF||run||queued?"":`<button type="button" class="btn ghost sm" data-clip-fetch="${c.n}"${KC.run||A?" disabled":""}>Fetch Task ID ($0)</button>`;
     return `<li><b>${c.n}</b><span>${esc(c.text)}</span>
-    <div class="chips">${imgChip}${chip}${flBtns}${kieBtn}${fetchBtn}</div>
-    ${asking?`<div class="confirm"><span>Spend about ${KIE_CLIP} KIE.ai credits (${price}) on this one clip?${er&&/not paid twice/.test(er)?" If KIE.ai already made it, the app picks that one up instead of paying again.":saved?" The saved clip is kept; the new one gets its own name.":""}</span><button type="button" class="btn" data-clipyes="${c.n}">Yes, make this clip</button><button type="button" class="btn ghost" data-clipno="${c.n}">Cancel</button></div>`:""}
-    ${er?`<div class="status err" role="status">${esc(er)}</div>`:mine&&KC.at===c.n&&KC.msg&&!A?`<div class="status${KC.err?" err":""}" role="status">${esc(KC.msg)}</div>`:""}</li>`}).join("")}</ol></details>`}
+    <div class="chips">${imgChip}${chip}${flBtns}</div></li>`}).join("")}</ol></details>`}
 async function sendFlowPack(kind,onlyN){const f=lastNarr;if(!f||!ownScript(f))return;const id=mkId(),all=pkFlow(f);if(!all.length)return;
   const list=onlyN?all.filter(x=>x.n===onlyN):all;if(!list.length)return;
   const folder=await ensureFolder(id);if(!folder){FLOW.err=true;FLOW.msg="Could not create the video folder first.";if(lastNarr)pkRender(lastNarr);return}
@@ -2159,32 +2110,6 @@ async function sendFlowPack(kind,onlyN){const f=lastNarr;if(!f||!ownScript(f))re
   const st=await pkPost("/api/flow/send",{kind,folder,items});
   if(st.error){FLOW.err=true;FLOW.msg=st.error;if(lastNarr)pkRender(lastNarr);return}
   FLOW.err=false;FLOW.msg="";flowApplyStatus(st);flowStartWatch();if(lastNarr)pkRender(lastNarr)}
-async function makeClip(n){const f=lastNarr;if(!f||KC.run||!CFG.has_kie||!ownScript(f))return false;const id=mkId(),{p}=pkState(f),c=pkFlow(f).find(x=>x.n===n);if(!c)return false;
-  const errs={...KC.errs};delete errs[n];
-  KC={...KC,ask:"",run:n,id,at:n,err:false,errs,msg:`KIE.ai is making clip ${n}. This can take up to 10 minutes. Do not close the app.`};pkRender(lastNarr);
-  const folder=await ensureFolder(id),j=await pkPost("/api/kie/clip",{slug:p.slug||p.want,title:p.want,name:n,prompt:c.prompt,folder});let ok=false;
-  if(j.error||!j.file)KC={...KC,run:"",err:true,msg:"",errs:{...KC.errs,[n]:`Clip ${n} was not made. ${j.error||"Try again."}`}};
-  else{p.slug=j.slug;p.dir=j.dir;p.clips={...(p.clips||{}),[n]:{file:j.file,sig:pkHash(c.prompt)}};if(p.files&&!p.files.includes(j.file))p.files=[...p.files,j.file].sort();await flushWork();
-    const cr=typeof j.credits==="number"&&j.credits>0?j.credits:KIE_CLIP;addKie(cr,"clip").catch(()=>{});ok=true;
-    KC={...KC,run:"",err:false,msg:`Clip ${n} is saved as ${j.file}. It cost about ${kieTxt(cr)}.`}}
-  if(lastNarr)pkRender(lastNarr);if(mkId()===id&&!KC.all)$(`[data-clip="${n}"]`)?.focus();return ok}
-async function fetchClipById(n){const f=lastNarr;if(!f||KC.run||!CFG.has_kie||!ownScript(f))return;
-  const taskId=prompt(`Paste KIE.ai Task ID for Clip ${n} (downloads the finished MP4 for $0):`);
-  if(!taskId||!taskId.trim())return;
-  const id=mkId(),{p}=pkState(f),c=pkFlow(f).find(x=>x.n===n);if(!c)return;
-  const errs={...KC.errs};delete errs[n];
-  KC={...KC,ask:"",run:n,id,at:n,err:false,errs,msg:`Fetching Clip ${n} from KIE.ai task ${taskId.trim()} ($0)…`};pkRender(lastNarr);
-  const folder=await ensureFolder(id),j=await pkPost("/api/kie/fetch-clip",{slug:p.slug||p.want,title:p.want,name:n,folder,taskId:taskId.trim()});
-  if(j.error||!j.file)KC={...KC,run:"",err:true,msg:"",errs:{...KC.errs,[n]:`Could not fetch Clip ${n}. ${j.error||""}`}};
-  else{p.slug=j.slug;p.dir=j.dir;p.clips={...(p.clips||{}),[n]:{file:j.file,sig:pkHash(c.prompt)}};if(p.files&&!p.files.includes(j.file))p.files=[...p.files,j.file].sort();await flushWork();
-    KC={...KC,run:"",err:false,msg:`Clip ${n} saved as ${j.file} ($0, fetched from existing KIE task).`}}
-  if(lastNarr)pkRender(lastNarr)}
-async function makeAllClips(){const f=lastNarr;if(!f||KC.run||KC.all||!CFG.has_kie)return;const id=mkId(),{p}=pkState(f);
-  const list=pkFlow(f).filter(c=>{const x=p.clips?.[c.n];return !(x&&x.sig===pkHash(c.prompt))}).map(c=>c.n);if(!list.length)return;
-  KC={...KC,askAll:false,id,all:{list,seen:[],done:0,fail:0,stop:false},allMsg:""};
-  for(const n of list){if(KC.all.stop)break;KC.all.seen.push(n);const ok=await makeClip(n);KC.all.done++;if(!ok)KC.all.fail++;if(lastNarr)pkRender(lastNarr)}
-  const A=KC.all,made=A.done-A.fail;KC={...KC,all:null,allMsg:`${made} of ${A.list.length} clips saved${A.fail?`, ${A.fail} not made (press Try again on ${A.fail>1?"those":"that one"})`:""}${A.stop&&A.done<A.list.length?`, stopped with ${A.list.length-A.done} left`:""}.`};
-  if(lastNarr)pkRender(lastNarr)}
 document.addEventListener("toggle",e=>{if(e.target.id==="pk-clips")KC.open=e.target.open},true);
 document.addEventListener("click",async e=>{
   if(e.target.closest("#fl-all-img")){sendFlowPack("image");return}
@@ -2192,16 +2117,7 @@ document.addEventListener("click",async e=>{
   if(e.target.closest("#fl-open")){const st=await api("/api/flow/open",{method:"POST"});flowApplyStatus(st);flowStartWatch();return}
   if(e.target.closest("#fl-clear")){const st=await api("/api/flow/clear",{method:"POST"});FLOW.msg="";flowApplyStatus(st);if(lastNarr)pkRender(lastNarr);return}
   const fi=e.target.closest("[data-fl-img]");if(fi){sendFlowPack("image",fi.dataset.flImg);return}
-  const fv=e.target.closest("[data-fl-vid]");if(fv){sendFlowPack("clip",fv.dataset.flVid);return}
-  const fc=e.target.closest("[data-clip-fetch]");if(fc){fetchClipById(fc.dataset.clipFetch);return}
-  const a=e.target.closest("[data-clip]"),y=e.target.closest("[data-clipyes]"),no=e.target.closest("[data-clipno]");
-  const t=e.target.closest("#kc-all,#kc-allyes,#kc-allno,#kc-stop");
-  if(t){if(t.id==="kc-all"){KC={...KC,askAll:!KC.askAll,id:mkId(),ask:""};pkRender(lastNarr);$(KC.askAll?"#kc-allyes":"#kc-all")?.focus()}
-    else if(t.id==="kc-allyes"){makeAllClips()}else if(t.id==="kc-allno"){KC={...KC,askAll:false};pkRender(lastNarr);$("#kc-all")?.focus()}
-    else if(KC.all){KC.all.stop=true;pkRender(lastNarr)}return}
-  if(a){if(KC.run||KC.all||!CFG.has_kie)return;const n=a.dataset.clip,same=KC.ask===n&&KC.id===mkId();KC={...KC,ask:same?"":n,askAll:false,id:mkId(),at:n,msg:"",err:false};pkRender(lastNarr);$(same?`[data-clip="${n}"]`:`[data-clipyes="${n}"]`)?.focus();return}
-  if(y){makeClip(y.dataset.clipyes);return}
-  if(no){KC={...KC,ask:""};pkRender(lastNarr);$(`[data-clip="${no.dataset.clipno}"]`)?.focus()}});
+  const fv=e.target.closest("[data-fl-vid]");if(fv){sendFlowPack("clip",fv.dataset.flVid);return}});
 /* 2.8 tools on the clip maker: moving stills, even voice loudness, Whisper name check, clip check and Shorts. Free, on this PC. */
 let TL={run:{},res:{},move:{},short:{}};
 const tlKey=(id,k)=>id+":"+k;
@@ -2941,46 +2857,30 @@ async function loadConfig(){CFG=await api("/api/config");if(CFG.error){CFG={prof
   if($("#cfg-acli-st"))$("#cfg-acli-st").textContent=cli.has_antigravity_cli?`Detected Antigravity CLI: ${cli.antigravity_cli_path}`:`Antigravity CLI (agy) not found on this PC yet. Click "Copy Windows install command", run it in PowerShell, then run 'agy' once to sign in.`;
   if($("#cfg-ccli-st"))$("#cfg-ccli-st").textContent=cli.has_claude_cli?`Detected Claude CLI: ${cli.claude_cli_path}`:"Claude CLI not found on this PC (install @anthropic-ai/claude-code and run 'claude auth login').";
   if($("#cfg-gcli-st"))$("#cfg-gcli-st").textContent=cli.has_gemini_cli?`Detected Gemini CLI: ${cli.gemini_cli_path}`:"Gemini CLI not found on this PC (install @google/gemini-cli and run 'gemini' to sign in).";
-  mcpRefresh();voiceFields();kieFields();imgFields();stockFields();ytFields();fbFields();runPaint();if(lastNarr&&$("#o-scriptfull"))renderScriptFull(lastNarr);
+  mcpRefresh();voiceFields();imgFields();stockFields();ytFields();fbFields();runPaint();if(lastNarr&&$("#o-scriptfull"))renderScriptFull(lastNarr);
   const p=CFG.profile||{};PROFILE_FIELDS.forEach(([k,id])=>{if(p[k]!=null)$(id).value=p[k]});
   $("#hdr-channel").textContent=p.name||""}
 function readProfile(){const p={};PROFILE_FIELDS.forEach(([k,id])=>p[k]=$(id).value.trim());return p}
 async function saveConfig(extra,st){const body={model:$("#cfg-model").value,effort:$("#cfg-effort").value,profile:readProfile(),...extra};const j=await api("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
   if(j.error){st.className="status err";st.textContent=j.error;return false}st.className="status";st.textContent="Saved.";await loadConfig();return true}
-const PROV_HINT={antigravity_cli:"Runs straight inside the app using local Antigravity CLI (agy) & your Google / Antigravity login (no extra API credit).",claude_cli:"Runs straight inside the app using your local Claude Code login (no extra API credit).",gemini_cli:"Runs straight inside the app using local Gemini CLI & your Google login (no extra API credit).",manual:"Each AI button prepares a prompt to copy into claude.ai. Free because it uses your subscription, but it needs copy and paste.",gemini:"Results appear straight in the app. Uses a free API key from Google AI Studio.",claude:"Results appear straight in the app at the best quality. Billed by Anthropic per use, separate from your claude.ai subscription.",kie:"Results appear straight in the app, written by Claude through KIE.ai. One key pays for scripts and thumbnails as you use them."};
-function showProv(){const v=$("#cfg-provider").value;$("#prov-hint").textContent=PROV_HINT[v]||"";$("#grp-agy-cli").hidden=v!=="antigravity_cli";$("#grp-claude-cli").hidden=v!=="claude_cli";$("#grp-gemini-cli").hidden=v!=="gemini_cli";$("#grp-gemini").hidden=v!=="gemini";$("#grp-claude").hidden=v!=="claude";$("#grp-kie").hidden=v!=="kie"}
+const PROV_HINT={antigravity_cli:"Runs straight inside the app using local Antigravity CLI (agy) & your Google / Antigravity login (no extra API credit).",claude_cli:"Runs straight inside the app using your local Claude Code login (no extra API credit).",gemini_cli:"Runs straight inside the app using local Gemini CLI & your Google login (no extra API credit).",manual:"Each AI button prepares a prompt to copy into claude.ai. Free because it uses your subscription, but it needs copy and paste.",gemini:"Results appear straight in the app. Uses a free API key from Google AI Studio.",claude:"Results appear straight in the app at the best quality. Billed by Anthropic per use, separate from your claude.ai subscription."};
+function showProv(){const v=$("#cfg-provider").value;$("#prov-hint").textContent=PROV_HINT[v]||"";$("#grp-agy-cli").hidden=v!=="antigravity_cli";$("#grp-claude-cli").hidden=v!=="claude_cli";$("#grp-gemini-cli").hidden=v!=="gemini_cli";$("#grp-gemini").hidden=v!=="gemini";$("#grp-claude").hidden=v!=="claude"}
 $("#cfg-provider").addEventListener("change",showProv);
 $("#cfg-acli-copy")?.addEventListener("click",async e=>{const b=e.currentTarget,cmd="irm https://antigravity.google/cli/install.ps1 | iex";try{await navigator.clipboard.writeText(cmd);b.textContent="Copied install command"}catch{const st=$("#s-key");st.className="status";st.textContent=cmd;b.textContent="See command below"}setTimeout(()=>{b.textContent="Copy Windows install command"},1800)});
-const kieKeyOk=k=>/^\S{8,199}$/.test(k);
-function kieFields(){const saved=CFG.has_kie?"Saved: key ending in "+CFG.kie_hint+". Leave the field empty to keep using this key.":"No KIE.ai key saved yet.";
-  $("#cfg-kkey-hint").textContent=saved;$("#cfg-ikkey-hint").textContent=CFG.has_kie?saved+" It is the same key as under AI connection.":saved;
-  const s=$("#cfg-kmodel");if(CFG.kie_model&&![...s.options].some(o=>o.value===CFG.kie_model))s.insertAdjacentHTML("beforeend",`<option value="${esc(CFG.kie_model)}">${esc(CFG.kie_model)}</option>`);s.value=CFG.kie_model||"claude-sonnet-5-5";
-  $("#cfg-kspent").textContent=kieSpentText();$("#cfg-kcheck").disabled=$("#cfg-kclear").disabled=!CFG.has_kie;if(!CFG.has_kie)$("#cfg-kbal").textContent=""}
-function keyFields(st){const k=$("#cfg-key").value.trim(),g=$("#cfg-gkey").value.trim(),q=$("#cfg-kkey").value.trim(),x={provider:$("#cfg-provider").value,gemini_model:$("#cfg-gmodel").value,kie_model:$("#cfg-kmodel").value,antigravity_cli_model:$("#cfg-acli-model")?.value.trim()||"",claude_cli_model:$("#cfg-ccli-model")?.value.trim()||"",gemini_cli_model:$("#cfg-gcli-model")?.value.trim()||""};
-  if(q){if(!kieKeyOk(q)){st.className="status err";st.textContent="The KIE.ai key does not look right. Copy it again from kie.ai/api-key.";return null}x.kie_key=q}
+function keyFields(st){const k=$("#cfg-key").value.trim(),g=$("#cfg-gkey").value.trim(),x={provider:$("#cfg-provider").value,gemini_model:$("#cfg-gmodel").value,antigravity_cli_model:$("#cfg-acli-model")?.value.trim()||"",claude_cli_model:$("#cfg-ccli-model")?.value.trim()||"",gemini_cli_model:$("#cfg-gcli-model")?.value.trim()||""};
   if(k){if(!k.startsWith("sk-ant-")){st.className="status err";st.textContent="A Claude API key starts with sk-ant-. Check the key you pasted.";return null}x.api_key=k}
   if(g){if(!/^[A-Za-z0-9_\-]{20,}$/.test(g)){st.className="status err";st.textContent="The Gemini API key does not look right. Copy it again from AI Studio.";return null}x.gemini_key=g}
   return x}
 $("#f-key").addEventListener("submit",async e=>{e.preventDefault();const st=$("#s-key"),x=keyFields(st);if(!x)return;
   if(x.provider==="gemini"&&!x.gemini_key&&!CFG.has_gemini){st.className="status err";st.textContent="Paste the Gemini API key first.";return}
   if(x.provider==="claude"&&!x.api_key&&!CFG.has_key){st.className="status err";st.textContent="Paste the Claude API key first.";return}
-  if(x.provider==="kie"&&!x.kie_key&&!CFG.has_kie){st.className="status err";st.textContent="Paste the KIE.ai API key first.";return}
-  if(await saveConfig(x,st)){$("#cfg-key").value="";$("#cfg-gkey").value="";$("#cfg-kkey").value="";if(x.kie_key)kieBalance()}});
-$("#cfg-test").addEventListener("click",async e=>{const st=$("#s-key"),btn=e.currentTarget,x=keyFields(st);if(!x)return;if(!await saveConfig(x,st))return;$("#cfg-key").value="";$("#cfg-gkey").value="";$("#cfg-kkey").value="";
-  if(x.provider==="kie"&&!CFG.has_kie){st.className="status err";st.textContent="Paste the KIE.ai API key first.";return}
+  if(await saveConfig(x,st)){$("#cfg-key").value="";$("#cfg-gkey").value=""}});
+$("#cfg-test").addEventListener("click",async e=>{const st=$("#s-key"),btn=e.currentTarget,x=keyFields(st);if(!x)return;if(!await saveConfig(x,st))return;$("#cfg-key").value="";$("#cfg-gkey").value="";
   if(!CFG.provider){st.className="status";st.textContent="Copy-paste mode is on. There is no connection to test.";return}
   st.className="status";st.textContent=CFG.provider==="antigravity_cli"?"Testing Antigravity CLI connection…":CFG.provider==="claude_cli"?"Testing Claude CLI connection…":CFG.provider==="gemini_cli"?"Testing Gemini CLI connection…":"Testing…";btn.disabled=true;
-  let bal="";
-  // The balance call is free, so a bad key or an empty balance is caught before anything is spent.
-  if(CFG.provider==="kie"){const t=await api("/api/kie/test",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
-    if(t.error){btn.disabled=false;st.className="status err";st.textContent=t.error;return}
-    bal=" Balance: "+kieBalText(t)+".";$("#cfg-kbal").textContent="Balance: "+kieBalText(t)+".";
-    if(!(t.credits>0)){btn.disabled=false;st.className="status err";st.textContent="The key works, but the balance is 0 credits. Top up at kie.ai, then test again.";return}}
   const j=await api("/api/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:"Reply with exactly: OK",test:true})});btn.disabled=false;
-  const isCli=j.provider==="antigravity_cli"||j.provider==="claude_cli"||j.provider==="gemini_cli",kie=j.provider==="kie",rp=(isCli||kie)?0:costRp(j.model,j.usage,j.provider),kc=kie?kieCost(j):0;if(rp)addSpent(rp).catch(()=>{});if(kc)addKie(kc,"text").catch(()=>{});
-  if(j.error){st.className="status err";st.textContent=(bal?"The key works, but the test message failed. ":"")+j.error}else{st.className="status";st.textContent="Connected to "+(j.model||"AI")+(kie?" through KIE.ai.":".")+bal}});
-$("#cfg-kcheck").addEventListener("click",async e=>{const b=e.currentTarget;b.disabled=true;$("#cfg-kbal").textContent="Reading the balance…";await kieBalance();b.disabled=!CFG.has_kie});
-$("#cfg-kclear").addEventListener("click",async()=>{if(await saveConfig({clear_kie:true,provider:$("#cfg-provider").value==="kie"?"manual":$("#cfg-provider").value,...(CFG.image_provider==="kie"?{image_provider:"gemini"}:{})},$("#s-key")))$("#s-key").textContent="KIE.ai key removed."});
+  const isCli=j.provider==="antigravity_cli"||j.provider==="claude_cli"||j.provider==="gemini_cli",rp=isCli?0:costRp(j.model,j.usage,j.provider);if(rp)addSpent(rp).catch(()=>{});
+  if(j.error){st.className="status err";st.textContent=j.error}else{st.className="status";st.textContent="Connected to "+(j.model||"AI")+"."}});
 $("#cfg-gmodels").addEventListener("click",async e=>{const st=$("#s-key"),g=$("#cfg-gkey").value.trim();st.className="status";st.textContent="Loading model list…";
   const j=await api("/api/gemini-models",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({key:g})});
   if(j.error){st.className="status err";st.textContent=j.error;return}fillGModels(j.models||[],j.default);st.textContent=`${(j.models||[]).length} models available. Automatic choice: ${j.default||"-"}.`});
@@ -3091,35 +2991,32 @@ $("#f-voice").addEventListener("submit",async e=>{e.preventDefault();const st=$(
   const x={voice_provider:"eleven",eleven_model:$("#cfg-emodel").value,pronunciations:pron};if(k)x.eleven_key=k;if(sel.value){x.eleven_voice=sel.value;x.eleven_voice_name=EVOICES.find(v=>v.id===sel.value)?.name||sel.selectedOptions[0]?.textContent||""}
   if(await saveConfig(x,st)){$("#cfg-ekey").value="";st.textContent=CFG.eleven_voice?"Saved. The voice over button appears under the full narration script.":"Key saved. Click Load voices, then pick a narrator."}});
 $("#cfg-eclear").addEventListener("click",async()=>{if(await saveConfig({clear_eleven:true},$("#s-voice")))$("#s-voice").textContent="ElevenLabs key removed."});
-/* Image key: Google Flow (built-in), Gemini (billed project), or KIE.ai. */
-const IMG_PRICE={"gemini-3.1-flash-image":.067,"gemini-3.1-flash-lite-image":.0336,"gemini-nano-banana-2.1":.0336,"nano-banana-2":KIE_IMG*KIE_USD,"google-flow":0};
-const imgFlow=()=>CFG.image_provider==="flow",imgKie=()=>CFG.image_provider==="kie",imgReady=()=>imgFlow()||(imgKie()?!!CFG.has_kie:!!CFG.has_image),imgModel=()=>imgFlow()?"google-flow":imgKie()?CFG.kie_image_model:CFG.image_model,imgWho=()=>imgFlow()?"Google Flow":imgKie()?"KIE.ai":"Gemini";
-const imgWait=()=>imgFlow()?"Waiting for download from Google Flow…":imgKie()?"KIE.ai is drawing… usually under a minute":"Gemini is drawing… usually 10 to 40 seconds";
-function showImgProv(){const v=$("#cfg-iprov").value,f=v==="flow",k=v==="kie",pr=f?0:IMG_PRICE[k?(CFG.kie_image_model||"nano-banana-2"):$("#cfg-imodel").value];
-  $("#grp-iflow").hidden=!f;$("#grp-igem").hidden=f||k;$("#grp-ikie").hidden=!k;
+/* Image key: Google Flow (built-in) or Gemini (billed project). */
+const IMG_PRICE={"gemini-3.1-flash-image":.067,"gemini-3.1-flash-lite-image":.0336,"gemini-nano-banana-2.1":.0336,"google-flow":0};
+const imgFlow=()=>CFG.image_provider==="flow",imgReady=()=>imgFlow()||!!CFG.has_image,imgModel=()=>imgFlow()?"google-flow":CFG.image_model,imgWho=()=>imgFlow()?"Google Flow":"Gemini";
+const imgWait=()=>imgFlow()?"Waiting for download from Google Flow…":"Gemini is drawing… usually 10 to 40 seconds";
+function showImgProv(){const v=$("#cfg-iprov").value,f=v==="flow",pr=f?0:IMG_PRICE[$("#cfg-imodel").value];
+  $("#grp-iflow").hidden=!f;$("#grp-igem").hidden=f;
   $("#cfg-itest").textContent=f?"Test image in Flow (free)":"Test image"+(pr?` (about ${usd(pr)})`:"");
   const ic=$("#cfg-icost");if(ic)ic.hidden=f}
-function openImgKey(){show("settings");$("#f-image").scrollIntoView({block:"start"});$(imgFlow()?"#cfg-flow-open":imgKie()?"#cfg-ikkey":"#cfg-ikey").focus()}
+function openImgKey(){show("settings");$("#f-image").scrollIntoView({block:"start"});$(imgFlow()?"#cfg-flow-open":"#cfg-ikey").focus()}
 const usd=x=>"$"+x.toFixed(2);
 const imgMonth=()=>{const s=LAST._img?.data,m=new Date().toISOString().slice(0,7);return s&&s.month===m?s:{month:m,n:0,usd:0}};
 const imgSpentText=()=>{const s=imgMonth();return s.n?`This month: ${plural(s.n,"image")}, about ${usd(s.usd)}.`:"No images made this month yet."};
-async function addImg(n,model,provider){const s={...imgMonth()};s.n+=n;s.usd+=n*(IMG_PRICE[model]||0);await remember("_img",s);$("#cfg-ispent").textContent=imgSpentText();genBar();if(provider==="kie")for(let i=0;i<n;i++)await addKie(KIE_IMG,"image")}
+async function addImg(n,model){const s={...imgMonth()};s.n+=n;s.usd+=n*(IMG_PRICE[model]||0);await remember("_img",s);$("#cfg-ispent").textContent=imgSpentText();genBar()}
 function imgFields(){$("#cfg-ikey-hint").textContent=CFG.has_image?"Saved: key ending in "+CFG.image_hint+". Leave the field empty to keep using this key.":"No image key saved yet.";
   const s=$("#cfg-imodel");if(CFG.image_model&&![...s.options].some(o=>o.value===CFG.image_model))s.insertAdjacentHTML("beforeend",`<option value="${esc(CFG.image_model)}">${esc(CFG.image_model)}</option>`);s.value=CFG.image_model||"gemini-3.1-flash-image";
-  $("#cfg-iprov").value=imgFlow()?"flow":imgKie()?"kie":"gemini";showImgProv();
+  $("#cfg-iprov").value=imgFlow()?"flow":"gemini";showImgProv();
   $("#cfg-ispent").textContent=imgSpentText();if(!$("#p-make").hidden)genBar()}
-async function saveImageCfg(st){const k=$("#cfg-ikey").value.trim(),q=$("#cfg-ikkey").value.trim(),x={image_model:$("#cfg-imodel").value,image_provider:$("#cfg-iprov").value};if(k)x.image_key=k;
-  if(x.image_provider==="kie"&&q){if(!kieKeyOk(q)){st.className="status err";st.textContent="The KIE.ai key does not look right. Copy it again from kie.ai/api-key.";return false}x.kie_key=q;
-    // A first key saved here must not switch the text AI to a paid provider without the user choosing it.
-    if(!CFG.provider)x.provider="manual"}
-  const ok=await saveConfig(x,st);if(ok){$("#cfg-ikey").value="";$("#cfg-ikkey").value="";if(x.kie_key)kieBalance()}return ok}
+async function saveImageCfg(st){const k=$("#cfg-ikey").value.trim(),x={image_model:$("#cfg-imodel").value,image_provider:$("#cfg-iprov").value};if(k)x.image_key=k;
+  const ok=await saveConfig(x,st);if(ok)$("#cfg-ikey").value="";return ok}
 $("#cfg-iprov").addEventListener("change",showImgProv);$("#cfg-imodel").addEventListener("change",showImgProv);
 $("#cfg-flow-open").addEventListener("click",async()=>{const st=$("#cfg-flow-st");st.textContent="Opening Google Flow…";const j=await api("/api/flow/open",{method:"POST"});flowApplyStatus(j);st.textContent="Flow window ready. Sign in once with your Google account.";flowStartWatch()});
 $("#f-image").addEventListener("submit",async e=>{e.preventDefault();const st=$("#s-image");
-  if(await saveImageCfg(st))st.textContent=imgFlow()?"Saved. Thumbnail images now open in Terra Studio's Google Flow window (free).":imgKie()?(CFG.has_kie?"Saved. Images are now made by KIE.ai. Click Test image to make sure the key has credit."+(CFG.provider==="kie"?"":" Scripts and ideas stay as they are under AI connection."):"Choice saved. Paste the KIE.ai key first, then Save."):CFG.has_image?"Saved. Click Test image to make sure billing is active.":"Model saved. Paste the key first, then Save."});
+  if(await saveImageCfg(st))st.textContent=imgFlow()?"Saved. Thumbnail images now open in Terra Studio's Google Flow window (free).":CFG.has_image?"Saved. Click Test image to make sure billing is active.":"Model saved. Paste the key first, then Save."});
 $("#cfg-itest").addEventListener("click",async e=>{const st=$("#s-image"),b=e.currentTarget,out=$("#cfg-itest-out");
   if(!await saveImageCfg(st))return;
-  if(!imgReady()){st.className="status err";st.textContent=imgKie()?"Paste the KIE.ai key first.":"Paste the Gemini key for images first.";return}
+  if(!imgReady()){st.className="status err";st.textContent="Paste the Gemini key for images first.";return}
   b.disabled=true;out.innerHTML="";st.className="status";st.textContent=imgWait();
   const j=await api("/api/image",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:"test",slot:0,prompt:"A giant prehistoric cave hyena standing at the mouth of a dark cave at dusk, warm orange light from inside the cave, photorealistic, cinematic, wide 16:9 frame. No text, letters, logos or watermarks."})});
   b.disabled=false;
@@ -3129,9 +3026,9 @@ $("#cfg-itest").addEventListener("click",async e=>{const st=$("#s-image"),b=e.cu
       if(m.models?.length)st.textContent+=" The models available for this key have been added to the list above.";}
     return}
   if(j.flow){flowApplyStatus(j.status);flowStartWatch();st.textContent="Test prompt sent to Terra Studio's Google Flow window. Generate the image and click Download there; it will appear below automatically.";return}
-  addImg(1,j.model,j.provider).catch(()=>{});
-  st.textContent=j.provider==="kie"?"It works. The KIE.ai key has credit, and the Make 3 thumbnails button in the Thumbnail step is ready.":"It works. The key and billing are active, and the Make 3 thumbnails button in the Thumbnail step is ready.";
-  out.innerHTML=`<img class="gtest" src="/api/gen/${encodeURIComponent(j.file)}?v=${j.v}" alt="Test image from ${j.provider==="kie"?"KIE.ai":"Gemini"}: a giant hyena at a cave mouth">`});
+  addImg(1,j.model).catch(()=>{});
+  st.textContent="It works. The key and billing are active, and the Make 3 thumbnails button in the Thumbnail step is ready.";
+  out.innerHTML=`<img class="gtest" src="/api/gen/${encodeURIComponent(j.file)}?v=${j.v}" alt="Test image from Gemini: a giant hyena at a cave mouth">`});
 $("#cfg-iclear").addEventListener("click",async()=>{if(await saveConfig({clear_image:true},$("#s-image")))$("#s-image").textContent="Image key removed."});
 /* Stock footage (Wikimedia + NASA free + optional Pexels API key) */
 function stockFields(){$("#cfg-pxkey-hint").textContent=CFG.has_pexels?"Saved: Pexels key ending in "+CFG.pexels_hint+". Leave the field empty to keep using it.":"No Pexels key saved. Using free Wikimedia Commons & NASA public-domain images.";$("#cfg-pxclear").disabled=!CFG.has_pexels}
@@ -4043,9 +3940,9 @@ const GENBUSY=new Set(),GIMG={};
 const loadImg=u=>GIMG[u]=GIMG[u]||new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>{delete GIMG[u];rej()};i.src=u});
 const genUrl=x=>`/api/gen/${encodeURIComponent(x.file)}?v=${x.v}`;
 function genBar(){const g=genW(),has=g.imgs?.some(x=>x?.file),price=IMG_PRICE[imgModel()]||0,b=$("#gen-go"),fb=$("#gen-flow"),fba=$("#gen-flow-all"),tag=price?` (about ${usd(price*3)})`:"";if(fb)fb.hidden=!imgFlow();if(fba)fba.hidden=!(imgFlow()&&(g.concepts||[]).length>0);if(b.dataset.arm)return;$('[data-runw="gen"]').hidden=!imgReady();
-  if(!imgReady()){$("#gen-h").textContent=imgKie()?"Add the KIE.ai key first":"Add the image key first";$("#gen-p").textContent=imgKie()?"Images are set to KIE.ai in Settings, but no KIE.ai key is saved yet. The key is set once.":"Images are made by Google Flow (free), Gemini, or KIE.ai. Choose one in Settings.";b.dataset.plain=b.dataset.base="Open Settings";b.textContent="Open Settings";return}
+  if(!imgReady()){$("#gen-h").textContent="Add the image key first";$("#gen-p").textContent="Images are made by Google Flow (free) or Gemini. Choose one in Settings.";b.dataset.plain=b.dataset.base="Open Settings";b.textContent="Open Settings";return}
   $("#gen-h").textContent=has?"Want 3 new images?":"Make 3 thumbnails with "+imgWho();
-  $("#gen-p").textContent=imgFlow()?`3 concepts go straight into Terra Studio's Google Flow window (free). Generate and download each image there; it appears below automatically.`:imgKie()?`3 images cost about ${nf(KIE_IMG*3)} KIE.ai credits (${usd(price*3)}). ${imgSpentText()}`:`3 images${price?", about "+usd(price*3)+",":""} is taken from your Google Cloud credit. ${imgSpentText()}`;
+  $("#gen-p").textContent=imgFlow()?`3 concepts go straight into Terra Studio's Google Flow window (free). Generate and download each image there; it appears below automatically.`:`3 images${price?", about "+usd(price*3)+",":""} is taken from your Google Cloud credit. ${imgSpentText()}`;
   delete b.dataset.plain;setRunTxt(b,(has?"Make 3 new":"Make 3 thumbnails")+tag)}
 // At most 3 lines; short lines keep the letters large on a phone.
 function thumbLines(t){const words=(t||"").trim().toUpperCase().split(/\s+/).filter(Boolean);if(!words.length)return [];
@@ -4639,7 +4536,7 @@ function edCoverageHTML(P){const placed=new Map(),folder=work(P.id).folder||"",a
     return `<div class="cov-row${ED.playT>=s.start&&ED.playT<s.end?" on":""}">
       ${thumb}
       <div class="cov-main"><b><span class="vd-mono">${edClock(s.start)}–${edClock(s.end)}</span><span class="cov-tag ${ok?"ok":"gap"}">${esc(kind)}</span>${qaTag}<span>Shot ${i+1}${ok?` · ${esc(c.file)}`:""}</span></b><span title="${esc(prompt)}">${esc(prompt)}</span>${qaNote}</div>
-      <div class="chips">${refSel}<button type="button" class="btn ghost sm" data-ed-seek="${s.start.toFixed(2)}">Preview</button><button type="button" class="btn ghost sm" data-ed-attach="${esc(shotKey)}"${ED.auto||ED.genShot?" disabled":""}>${ok?"Replace file":"Attach file"}</button><button type="button" class="btn ghost sm" data-ed-stock="${esc(shotKey)}" data-ed-prompt="${esc(prompt)}"${ED.auto||ED.genShot?" disabled":""}>Stock</button>${ok?`${isImg?`<button type="button" class="btn ghost sm" data-ed-animate="${esc(shotKey)}" data-ed-prompt="${esc(prompt)}" data-ed-file="${esc(c.file)}" data-ed-sub="${esc(c.sub||"03 Images")}"${ED.auto||ED.genShot?" disabled":""}>${busyAnim?"Animating…":"Animate (I2V)"}</button><button type="button" class="btn ghost sm" data-ed-lock-ref="${esc(c.file)}" data-ed-sub="${esc(c.sub||"03 Images")}"${ED.auto||ED.genShot||ED.vbBusy?" disabled":""}>Lock Ref</button>`:""}<button type="button" class="btn ghost sm" data-ed-regen="${esc(shotKey)}" data-ed-prompt="${esc(prompt)}" data-ed-file="${esc(c.file)}" data-ed-sub="${esc(c.sub||"04 Video clips")}"${ED.auto||ED.genShot?" disabled":""}>${busyShot?"Regenerating…":"Regenerate AI"}</button><button type="button" class="btn ghost sm" data-ed-rm-shot="${esc(shotKey)}" data-ed-file="${esc(c.file)}" data-ed-sub="${esc(c.sub||"04 Video clips")}"${ED.auto||ED.genShot?" disabled":""}>Remove</button>`:`<button type="button" class="btn ghost sm" data-ed-copy="${esc(prompt)}">Copy prompt</button><button type="button" class="btn sm" data-ed-gen="${esc(shotKey)}" data-ed-prompt="${esc(prompt)}"${ED.auto||ED.genShot?" disabled":""}>${busyShot?"Generating…":"Generate"}</button>`}</div>
+      <div class="chips">${refSel}<button type="button" class="btn ghost sm" data-ed-seek="${s.start.toFixed(2)}">Preview</button><button type="button" class="btn ghost sm" data-ed-attach="${esc(shotKey)}"${ED.auto||ED.genShot?" disabled":""}>${ok?"Replace file":"Attach file"}</button><button type="button" class="btn ghost sm" data-ed-stock="${esc(shotKey)}" data-ed-prompt="${esc(prompt)}"${ED.auto||ED.genShot?" disabled":""}>Stock</button>${ok?`${isImg?`<button type="button" class="btn ghost sm" data-ed-animate="${esc(shotKey)}" data-ed-prompt="${esc(prompt)}" data-ed-file="${esc(c.file)}" data-ed-sub="${esc(c.sub||"03 Images")}"${ED.auto||ED.genShot?" disabled":""}>${busyAnim?"Opening Flow…":"Animate (Flow)"}</button><button type="button" class="btn ghost sm" data-ed-lock-ref="${esc(c.file)}" data-ed-sub="${esc(c.sub||"03 Images")}"${ED.auto||ED.genShot||ED.vbBusy?" disabled":""}>Lock Ref</button>`:""}<button type="button" class="btn ghost sm" data-ed-regen="${esc(shotKey)}" data-ed-prompt="${esc(prompt)}" data-ed-file="${esc(c.file)}" data-ed-sub="${esc(c.sub||"04 Video clips")}"${ED.auto||ED.genShot?" disabled":""}>${busyShot?"Regenerating…":"Regenerate AI"}</button><button type="button" class="btn ghost sm" data-ed-rm-shot="${esc(shotKey)}" data-ed-file="${esc(c.file)}" data-ed-sub="${esc(c.sub||"04 Video clips")}"${ED.auto||ED.genShot?" disabled":""}>Remove</button>`:`<button type="button" class="btn ghost sm" data-ed-copy="${esc(prompt)}">Copy prompt</button><button type="button" class="btn sm" data-ed-gen="${esc(shotKey)}" data-ed-prompt="${esc(prompt)}"${ED.auto||ED.genShot?" disabled":""}>${busyShot?"Generating…":"Generate"}</button>`}</div>
     </div>`}).filter(Boolean);
   const covSt=ED.covMsgId===P.id&&ED.covMsg?`<div class="status${ED.covErr?" err":""}" id="s-ed-cov" role="status">${esc(ED.covMsg)}</div>`:"";
   const hookLeft=P.shots.filter((s,i)=>s.start<60&&!placed.get(i)?.found).length,gapsLeft=P.shots.length-covered;
@@ -5030,24 +4927,21 @@ $("#p-edit").addEventListener("click",async e=>{const t=e.target;let b;
       else{if(ED.audit?.[id])delete ED.audit[id][shot];await edScan(id,true);ED.covMsg=`Regenerated 03 Images\\${r.file} for Shot ${shot}${r.ref_locked?` (Ref: ${r.ref_slot||ref_slot})`:""}.`;ED.covErr=false;ED.msg=ED.covMsg;ED.err=false}
     }finally{ED.genShot="";edRender()}return}
   if((b=t.closest("[data-ed-animate]"))){const id=ED.id,w=work(id),shot=b.dataset.edAnimate,prompt=b.dataset.edPrompt||"",file=b.dataset.edFile||"",sub=b.dataset.edSub||"03 Images";if(!w.folder||!shot||ED.auto||ED.genShot)return;
-    ED.genShot="anim:"+shot;ED.covMsg=`Animating Shot ${shot} with Veo 3.1 Image-to-Video…`;ED.covErr=false;ED.covMsgId=id;ED.msg=ED.covMsg;ED.err=false;ED.msgId=id;edRender();
+    ED.genShot="anim:"+shot;ED.covMsg=`Sending Shot ${shot} to Google Flow (free)…`;ED.covErr=false;ED.covMsgId=id;ED.msg=ED.covMsg;ED.err=false;ED.msgId=id;edRender();
     try{const r=await pkPost("/api/edit/animate-shot",{folder:w.folder,shot,prompt,file,sub,topic:scTopic(id)||"",style:outlineOf(id)?.flow_style||""});
       if(r.error){ED.covMsg=r.error;ED.covErr=true;ED.msg=r.error;ED.err=true}
-      else{await edScan(id,true);ED.covMsg=`Animated Shot ${shot} → 04 Video clips\\${r.file} (${r.mode||"veo3-i2v"}).`;ED.covErr=false;ED.msg=ED.covMsg;ED.err=false}
+      else{if(r.status){flowApplyStatus(r.status);flowStartWatch()}ED.covMsg=`Sent Shot ${shot} to Google Flow (free). Download the video there to save into 04 Video clips.`;ED.covErr=false;ED.msg=ED.covMsg;ED.err=false}
     }finally{ED.genShot="";edRender()}return}
   if(t.closest("#ed-anim-hook")){const id=ED.id,w=work(id),P=edPlan(id);if(!w.folder||ED.auto||ED.genShot)return;
     const placed=new Map();P.clips.forEach(c=>{const idx=P.shots.findIndex(s=>c.t>=s.start-0.1&&c.t<s.end);if(idx>=0)placed.set(idx,c)});
     const todo=P.shots.map((s,i)=>({s,i,c:placed.get(i)})).filter(x=>x.s.start<60&&x.c?.found&&/\.(jpe?g|png|webp)$/i.test(x.c.file));
     if(!todo.length)return;
-    ED.genShot="animhook";ED.covErr=false;ED.covMsgId=id;ED.msgId=id;edRender();
-    try{let okN=0;
-      for(let k=0;k<todo.length;k++){const {s,i,c}=todo[k],prompt=P.pics?.[i]||s.text;
-        ED.covMsg=`Animating Hook ${k+1} of ${todo.length} (Shot ${c.n}, Veo 3.1 I2V)…`;const el=$("#s-ed-cov");if(el){el.className="status";el.textContent=ED.covMsg}
-        const r=await pkPost("/api/edit/animate-shot",{folder:w.folder,shot:c.n,prompt,file:c.file,sub:c.sub||"03 Images",topic:scTopic(id)||"",style:outlineOf(id)?.flow_style||""});
-        if(r.error){ED.covMsg=r.error;ED.covErr=true;ED.msg=r.error;ED.err=true;return}
-        okN++;
-      }
-      await edScan(id,true);ED.covMsg=`Animated ${okN} Hook shot${okN===1?"":"s"} into 04 Video clips.`;ED.covErr=false;ED.msg=ED.covMsg;ED.err=false;
+    ED.genShot="animhook";ED.covErr=false;ED.covMsgId=id;ED.msgId=id;ED.covMsg=`Sending ${todo.length} Hook shot${todo.length===1?"":"s"} to Google Flow (free)…`;edRender();
+    try{const items=todo.map(({s,i,c})=>({shot:c.n,prompt:P.pics?.[i]||s.text,file:c.file,sub:c.sub||"03 Images"}));
+      const r=await pkPost("/api/edit/animate-shot",{folder:w.folder,items,topic:scTopic(id)||"",style:outlineOf(id)?.flow_style||""});
+      if(r.error){ED.covMsg=r.error;ED.covErr=true;ED.msg=r.error;ED.err=true;return}
+      if(r.status){flowApplyStatus(r.status);flowStartWatch()}
+      ED.covMsg=`Sent ${todo.length} Hook shot${todo.length===1?"":"s"} to Google Flow (free). Download clips there into 04 Video clips.`;ED.covErr=false;ED.msg=ED.covMsg;ED.err=false;
     }finally{ED.genShot="";edRender()}return}
   if((b=t.closest("[data-ed-stock]"))){openStockModal(b.dataset.edStock,b.dataset.edPrompt||"");return}
   if((b=t.closest("[data-ed-gen]"))){const id=ED.id,w=work(id),shot=b.dataset.edGen,prompt=b.dataset.edPrompt||"";if(!w.folder||!shot||ED.auto||ED.genShot)return;

@@ -82,18 +82,14 @@ fn with_state<R>(f: impl FnOnce(&mut FlowState) -> R) -> R {
     f(guard.get_or_insert_with(FlowState::default))
 }
 
-/// Active image provider: "flow", "kie", or "gemini" (default).
+/// Active image provider: "flow" or "gemini" (default).
 pub fn image_provider(c: &Config) -> &'static str {
-    match c.image_provider.as_str() {
-        "kie" => "kie",
-        "flow" => "flow",
-        _ => "gemini",
-    }
+    if c.image_provider == "flow" { "flow" } else { "gemini" }
 }
 
-/// Active video clip provider: "flow" or "kie" (default).
-pub fn clip_provider(c: &Config) -> &'static str {
-    if c.clip_provider == "flow" { "flow" } else { "kie" }
+/// Active video clip provider: always built-in Google Flow.
+pub fn clip_provider(_c: &Config) -> &'static str {
+    "flow"
 }
 
 /// Hosts allowed inside the built-in Google Flow window (Flow, Google sign-in across country TLDs, and Google media CDNs).
