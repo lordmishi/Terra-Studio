@@ -54,6 +54,8 @@ struct Config {
     #[serde(default)]
     antigravity_cli_model: String,
     #[serde(default)]
+    antigravity_cli_fast_model: String,
+    #[serde(default)]
     claude_cli_model: String,
     #[serde(default)]
     gemini_cli_model: String,
@@ -141,6 +143,7 @@ impl Default for Config {
             api_key_dpapi: String::new(),
             provider: String::new(),
             antigravity_cli_model: String::new(),
+            antigravity_cli_fast_model: String::new(),
             claude_cli_model: String::new(),
             gemini_cli_model: String::new(),
             gemini_key: String::new(),
@@ -911,6 +914,7 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                     "provider": active_provider(&c),
                     "provider_choice": c.provider,
                     "antigravity_cli_model": c.antigravity_cli_model,
+                    "antigravity_cli_fast_model": c.antigravity_cli_fast_model,
                     "claude_cli_model": c.claude_cli_model,
                     "gemini_cli_model": c.gemini_cli_model,
                     "cli_ai": cli_ai::status(),
@@ -1058,6 +1062,9 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
             if let Some(m) = v["antigravity_cli_model"].as_str().map(str::trim).filter(|m| safe_cli_model(m)) {
                 c.antigravity_cli_model = m.to_string();
             }
+            if let Some(m) = v["antigravity_cli_fast_model"].as_str().map(str::trim).filter(|m| safe_cli_model(m)) {
+                c.antigravity_cli_fast_model = m.to_string();
+            }
             if let Some(m) = v["claude_cli_model"].as_str().map(str::trim).filter(|m| safe_cli_model(m)) {
                 c.claude_cli_model = m.to_string();
             }
@@ -1096,8 +1103,18 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                 Err(e) => return respond_json(req, 400, json!({"error": e})),
             };
             let c = cfg.lock().unwrap().clone();
-            let (code, out) = generate(&c, v["prompt"].as_str().unwrap_or(""), v["test"].as_bool().unwrap_or(false));
+            let tier = v["tier"].as_str().unwrap_or("");
+            let (code, out) = generate(&c, v["prompt"].as_str().unwrap_or(""), v["test"].as_bool().unwrap_or(false), tier);
             respond_json(req, code, out)
+        }
+        (Method::Post, "/api/antigravity-models") => {
+            match cli_ai::list_antigravity_models() {
+                Ok(list) => {
+                    let models: Vec<Value> = list.into_iter().map(|(id, label)| json!({"id": id, "label": label})).collect();
+                    respond_json(req, 200, json!({"models": models}))
+                }
+                Err(e) => respond_json(req, 502, json!({"error": e})),
+            }
         }
         (Method::Get, "/api/data") => respond_json(req, 200, load_data(dir)),
         (Method::Post, "/api/gemini-models") => {
@@ -2237,6 +2254,115 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                 Err((code, e)) => respond_json(req, code, json!({"error": e})),
             }
         }
+        (Method::Post, "/api/edit/send-missing-flow") => {
+            let v = match read_json(&mut req, 256 * 1024) {
+                Ok(v) => v,
+                Err(e) => return respond_json(req, 400, json!({"error": e})),
+            };
+            let folder = v["folder"].as_str().unwrap_or("");
+            if !video::valid_name(folder) {
+                return respond_json(req, 400, json!({"error": "Invalid video folder name."}));
+            }
+            let kind = if v["kind"].as_str() == Some("clip") { "clip" } else { "image" };
+            let vdir = pack::root(dir).join(folder);
+            let topic = v["topic"].as_str().unwrap_or("").trim();
+            let style = v["style"].as_str().unwrap_or("").trim();
+            let raw_bible = load_visual_bible(&vdir);
+            let mut flow_items: Vec<Value> = Vec::new();
+            if let Some(arr) = v["items"].as_array() {
+                for item in arr.iter().take(80) {
+                    let s_id = item["shot"].as_str().unwrap_or("").trim();
+                    let slug: String = s_id.replace('.', "-").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
+                    if slug.is_empty() || slug.len() > 24 {
+                        continue;
+                    }
+                    let ref_slot = normalize_bible_slot(item["ref_slot"].as_str().unwrap_or("primary"));
+                    let combined_bible = raw_bible.as_ref().map(|b| build_ref_bible_for_shot(b, ref_slot));
+                    let raw_prompt = item["prompt"].as_str().unwrap_or("").trim();
+                    let base_prompt = if raw_prompt.is_empty() {
+                        format!("{topic} in natural habitat")
+                    } else {
+                        raw_prompt.to_string()
+                    };
+                    let doc_prompt = build_documentary_shot_prompt(&base_prompt, topic, style, combined_bible.as_ref());
+                    let final_prompt = if kind == "clip" {
+                        format!("Subtle cinematic paleontology wildlife documentary camera motion, natural breathing, atmospheric dust/mist drift, smooth slow tracking shot, zero morphing artifacts, zero text. {doc_prompt}")
+                    } else {
+                        doc_prompt
+                    };
+                    let dest_label = if kind == "clip" { "04 Video clips" } else { "03 Images" };
+                    flow_items.push(json!({
+                        "id": s_id,
+                        "kind": kind,
+                        "label": format!("Shot {s_id} -> {dest_label}"),
+                        "prompt": final_prompt,
+                        "folder": folder,
+                    }));
+                }
+            }
+            if flow_items.is_empty() {
+                return respond_json(req, 400, json!({"error": "No missing shots to send to Google Flow."}));
+            }
+            let count = flow_items.len();
+            match flow::send(dir, &json!({"kind": kind, "folder": folder, "items": flow_items})) {
+                Ok(st) => respond_json(req, 200, json!({"ok": true, "flow": true, "kind": kind, "count": count, "status": st})),
+                Err((code, e)) => respond_json(req, code, json!({"error": e})),
+            }
+        }
+        (Method::Get, "/api/bible-library") => {
+            respond_json(req, 200, json!({"items": load_bible_lib(dir)}))
+        }
+        (Method::Get, p) if p.starts_with("/api/bible-library/img/") => {
+            let fname = percent_decode(&p["/api/bible-library/img/".len()..]);
+            if !video::valid_file(&fname) {
+                return respond_json(req, 400, json!({"error": "Invalid image name."}));
+            }
+            let path = bible_lib_dir(dir).join(&fname);
+            match fs::read(&path) {
+                Ok(bytes) => {
+                    let mime = if fname.to_ascii_lowercase().ends_with(".jpg") || fname.to_ascii_lowercase().ends_with(".jpeg") {
+                        "image/jpeg"
+                    } else if fname.to_ascii_lowercase().ends_with(".webp") {
+                        "image/webp"
+                    } else {
+                        "image/png"
+                    };
+                    respond(req, 200, mime, bytes)
+                }
+                Err(_) => respond_json(req, 404, json!({"error": "Image not found."})),
+            }
+        }
+        (Method::Post, "/api/bible-library/save") => {
+            let v = match read_json(&mut req, 32 * 1024) {
+                Ok(v) => v,
+                Err(e) => return respond_json(req, 400, json!({"error": e})),
+            };
+            match save_bible_lib_entry(dir, &v) {
+                Ok((entry, all)) => respond_json(req, 200, json!({"ok": true, "item": entry, "items": all})),
+                Err((code, e)) => respond_json(req, code, json!({"error": e})),
+            }
+        }
+        (Method::Post, "/api/bible-library/apply") => {
+            let v = match read_json(&mut req, 32 * 1024) {
+                Ok(v) => v,
+                Err(e) => return respond_json(req, 400, json!({"error": e})),
+            };
+            match apply_bible_lib_entry(dir, &v) {
+                Ok(out) => respond_json(req, 200, out),
+                Err((code, e)) => respond_json(req, code, json!({"error": e})),
+            }
+        }
+        (Method::Post, "/api/bible-library/delete") => {
+            let v = match read_json(&mut req, 16 * 1024) {
+                Ok(v) => v,
+                Err(e) => return respond_json(req, 400, json!({"error": e})),
+            };
+            let id = v["id"].as_str().unwrap_or("").trim();
+            match delete_bible_lib_entry(dir, id) {
+                Ok(all) => respond_json(req, 200, json!({"ok": true, "items": all})),
+                Err((code, e)) => respond_json(req, code, json!({"error": e})),
+            }
+        }
         (Method::Post, "/api/thumb/critique") => {
             let v = match read_json(&mut req, 16 * 1024 * 1024) {
                 Ok(v) => v,
@@ -3216,6 +3342,152 @@ fn archive_hero_ref_slot(vdir: &Path, slot: &str) -> Vec<String> {
     moved
 }
 
+fn bible_lib_dir(dir: &Path) -> PathBuf {
+    dir.join("bible_library")
+}
+
+fn load_bible_lib(dir: &Path) -> Vec<Value> {
+    let p = bible_lib_dir(dir).join("index.json");
+    fs::read_to_string(&p)
+        .ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .and_then(|v| v.as_array().cloned())
+        .unwrap_or_default()
+}
+
+fn save_bible_lib(dir: &Path, items: &[Value]) -> Result<(), String> {
+    let bdir = bible_lib_dir(dir);
+    fs::create_dir_all(&bdir).map_err(|e| format!("Could not create bible_library: {e}"))?;
+    write_atomic(&bdir.join("index.json"), Value::Array(items.to_vec()).to_string().as_bytes())
+        .map_err(|e| format!("Could not save bible_library index: {e}"))
+}
+
+fn save_bible_lib_entry(dir: &Path, v: &Value) -> Result<(Value, Vec<Value>), (u16, String)> {
+    let slot = normalize_bible_slot(v["slot"].as_str().unwrap_or("primary"));
+    let species: String = v["species"].as_str().unwrap_or("").trim().chars().take(120).collect();
+    let appearance: String = v["appearance"].as_str().unwrap_or("").trim().chars().take(800).collect();
+    let lighting: String = v["lighting"].as_str().unwrap_or("").trim().chars().take(400).collect();
+    let palette: String = v["palette"].as_str().unwrap_or("").trim().chars().take(240).collect();
+    if species.is_empty() && appearance.is_empty() {
+        return Err((400, "Enter a species, biome, or appearance description first.".into()));
+    }
+    let slug_src = if !species.is_empty() { species.as_str() } else { appearance.as_str() };
+    let slug = pack::slug(slug_src).unwrap_or_else(|| "plate".into());
+    let id = format!("{slot}-{slug}").chars().take(72).collect::<String>();
+    let bdir = bible_lib_dir(dir);
+    fs::create_dir_all(&bdir).map_err(|e| (500, format!("Could not create bible_library: {e}")))?;
+
+    let mut items = load_bible_lib(dir);
+    let mut img_file = items
+        .iter()
+        .find(|x| x["id"].as_str() == Some(id.as_str()))
+        .and_then(|x| x["file"].as_str())
+        .unwrap_or("")
+        .to_string();
+
+    if let Some(folder) = v["folder"].as_str().filter(|f| video::valid_name(f)) {
+        let vdir = pack::root(dir).join(folder);
+        if let Some((src_name, _mime)) = find_hero_ref_slot(&vdir, slot) {
+            let src_path = vdir.join(video::SUBS[2]).join(&src_name);
+            if let Ok(bytes) = fs::read(&src_path) {
+                let (_, _, det_ext) = inspect_image_geometry(&bytes);
+                let ext = if det_ext == "bin" { "png" } else { det_ext };
+                let dst_name = format!("{id}.{ext}");
+                for old_ext in ["png", "jpg", "jpeg", "webp"] {
+                    let old_p = bdir.join(format!("{id}.{old_ext}"));
+                    if old_p != bdir.join(&dst_name) && old_p.is_file() {
+                        let _ = fs::remove_file(old_p);
+                    }
+                }
+                write_atomic(&bdir.join(&dst_name), &bytes)
+                    .map_err(|e| (500, format!("Could not save reference image: {e}")))?;
+                img_file = dst_name;
+            }
+        }
+    }
+
+    let entry = json!({
+        "id": id,
+        "slot": slot,
+        "species": species,
+        "appearance": appearance,
+        "lighting": lighting,
+        "palette": palette,
+        "file": img_file,
+        "updated_at": now(),
+    });
+    if let Some(pos) = items.iter().position(|x| x["id"].as_str() == Some(id.as_str())) {
+        items[pos] = entry.clone();
+    } else {
+        items.insert(0, entry.clone());
+    }
+    save_bible_lib(dir, &items).map_err(|e| (500, e))?;
+    Ok((entry, items))
+}
+
+fn apply_bible_lib_entry(dir: &Path, v: &Value) -> Result<Value, (u16, String)> {
+    let folder = v["folder"].as_str().unwrap_or("");
+    if !video::valid_name(folder) {
+        return Err((400, "Invalid video folder name.".into()));
+    }
+    let id = v["id"].as_str().unwrap_or("").trim();
+    let items = load_bible_lib(dir);
+    let Some(item) = items.into_iter().find(|x| x["id"].as_str() == Some(id)) else {
+        return Err((404, "Bank entry not found.".into()));
+    };
+    let slot = normalize_bible_slot(v["slot"].as_str().unwrap_or_else(|| item["slot"].as_str().unwrap_or("primary")));
+    let stem = hero_ref_slot_stem(slot);
+    let vdir = pack::root(dir).join(folder);
+    let img_dir = vdir.join(video::SUBS[2]);
+    fs::create_dir_all(&img_dir).map_err(|e| (500, format!("Could not open 03 Images: {}", video::why(&e))))?;
+
+    let mut copied_file = String::new();
+    let src_file = item["file"].as_str().unwrap_or("");
+    if !src_file.is_empty() && video::valid_file(src_file) {
+        let src_path = bible_lib_dir(dir).join(src_file);
+        if let Ok(bytes) = fs::read(&src_path) {
+            let (_, _, det_ext) = inspect_image_geometry(&bytes);
+            let ext = if det_ext == "bin" { "png" } else { det_ext };
+            archive_hero_ref_slot(&vdir, slot);
+            let dst_name = format!("{stem}.{ext}");
+            write_atomic(&img_dir.join(&dst_name), &bytes)
+                .map_err(|e| (500, format!("Could not copy bank image: {e}")))?;
+            copied_file = dst_name;
+        }
+    }
+    let entry = json!({
+        "species": item["species"].as_str().unwrap_or(""),
+        "appearance": item["appearance"].as_str().unwrap_or(""),
+        "lighting": item["lighting"].as_str().unwrap_or(""),
+        "palette": item["palette"].as_str().unwrap_or(""),
+        "file": copied_file,
+        "updated_at": now(),
+    });
+    let bible = merge_visual_bible_slot(&vdir, slot, entry.clone());
+    write_atomic(&img_dir.join("_visual-bible.json"), bible.to_string().as_bytes())
+        .map_err(|e| (500, format!("Could not update _visual-bible.json: {e}")))?;
+    Ok(json!({"ok": true, "slot": slot, "file": copied_file, "bible": entry}))
+}
+
+fn delete_bible_lib_entry(dir: &Path, id: &str) -> Result<Vec<Value>, (u16, String)> {
+    if id.is_empty() {
+        return Err((400, "Missing bank entry id.".into()));
+    }
+    let mut items = load_bible_lib(dir);
+    let Some(pos) = items.iter().position(|x| x["id"].as_str() == Some(id)) else {
+        return Err((404, "Bank entry not found.".into()));
+    };
+    let removed = items.remove(pos);
+    if let Some(f) = removed["file"].as_str().filter(|f| video::valid_file(f)) {
+        let p = bible_lib_dir(dir).join(f);
+        if p.is_file() {
+            let _ = fs::remove_file(p);
+        }
+    }
+    save_bible_lib(dir, &items).map_err(|e| (500, e))?;
+    Ok(items)
+}
+
 /// Pure-Rust PNG/JPEG/WebP header geometry parser returning `(width, height, ext)`.
 fn inspect_image_geometry(bytes: &[u8]) -> (u32, u32, &'static str) {
     if bytes.len() >= 24 && bytes.starts_with(b"\x89PNG\r\n\x1a\n") && &bytes[12..16] == b"IHDR" {
@@ -3877,9 +4149,12 @@ fn active_provider(c: &Config) -> &'static str {
     }
 }
 
-fn generate(c: &Config, prompt: &str, test: bool) -> (u16, Value) {
+fn generate(c: &Config, prompt: &str, test: bool, tier: &str) -> (u16, Value) {
     match active_provider(c) {
-        "antigravity_cli" => return cli_ai::generate_antigravity(&c.antigravity_cli_model, prompt, test),
+        "antigravity_cli" => {
+            let m = cli_ai::pick_antigravity_model(&c.antigravity_cli_model, &c.antigravity_cli_fast_model, tier, test);
+            return cli_ai::generate_antigravity(m, prompt, test);
+        }
         "claude_cli" => return cli_ai::generate_claude(&c.claude_cli_model, prompt, test),
         "gemini_cli" => return cli_ai::generate_gemini(&c.gemini_cli_model, prompt, test),
         "gemini" => return gemini::generate(c, prompt, test),
@@ -8375,6 +8650,43 @@ mod tests {
         assert!(combined["species"].as_str().unwrap_or("").contains("Enhydriodon"));
         assert!(combined["species"].as_str().unwrap_or("").contains("Early hominin"));
         assert!(combined["appearance"].as_str().unwrap_or("").contains("Co-subject"));
+    }
+
+    #[test]
+    fn bible_library_save_apply_and_delete_roundtrip() {
+        let base = std::env::temp_dir().join(format!("terra-test-bible-lib-{}-{}", now(), std::process::id()));
+        let folder = "2026-12-20 Test Biome Episode";
+        let vimg = pack::root(&base).join(folder).join(video::SUBS[2]);
+        fs::create_dir_all(&vimg).unwrap();
+        let png = clip::make_solid_png(20, 40, 60);
+        fs::write(vimg.join("_hero-ref-environment.png"), &png).unwrap();
+
+        let (entry, all) = save_bible_lib_entry(&base, &json!({
+            "folder": folder,
+            "slot": "environment",
+            "species": "Pliocene Riverbank",
+            "appearance": "foggy muddy reeds and dark basalt cliffs",
+            "lighting": "overcast natural history daylight",
+            "palette": "slate green and ochre"
+        })).unwrap();
+        assert_eq!(all.len(), 1);
+        let id = entry["id"].as_str().unwrap();
+        assert_eq!(id, "environment-pliocene-riverbank");
+        assert!(bible_lib_dir(&base).join(entry["file"].as_str().unwrap()).is_file());
+
+        let folder2 = "2026-12-27 Second Episode";
+        let applied = apply_bible_lib_entry(&base, &json!({
+            "folder": folder2,
+            "slot": "environment",
+            "id": id
+        })).unwrap();
+        assert_eq!(applied["file"].as_str().unwrap(), "_hero-ref-environment.png");
+        assert!(pack::root(&base).join(folder2).join(video::SUBS[2]).join("_hero-ref-environment.png").is_file());
+
+        let after = delete_bible_lib_entry(&base, id).unwrap();
+        assert!(after.is_empty());
+        assert!(!bible_lib_dir(&base).join(entry["file"].as_str().unwrap()).is_file());
+        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]

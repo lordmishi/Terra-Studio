@@ -910,9 +910,12 @@
         <p class="hint" id="prov-hint"></p>
         <div id="grp-agy-cli" class="grp" hidden>
           <p class="note" id="cfg-acli-st">Checking Antigravity CLI…</p>
-          <label for="cfg-acli-model">Model override (optional)<input id="cfg-acli-model" autocomplete="off" placeholder="Leave empty to use Antigravity CLI default (recommended)"></label>
-          <div class="chips"><button class="btn ghost sm" type="button" id="cfg-acli-copy">Copy Windows install command</button></div>
-          <p class="note">Runs headless prompts via local <code>agy</code> using your Google / Antigravity login with zero extra API billing. Install in PowerShell with <code>irm https://antigravity.google/cli/install.ps1 | iex</code>, run <code>agy</code> once to sign in, then click <strong>Test connection</strong>.</p>
+          <div class="row2">
+            <label for="cfg-acli-model">Flagship model (Scripts &amp; Outlines)<select id="cfg-acli-model"><option value="">Automatic (agy default)</option></select></label>
+            <label for="cfg-acli-fast">Fast model (Titles, Pics &amp; Social)<select id="cfg-acli-fast"><option value="">Same as Flagship model</option></select></label>
+          </div>
+          <div class="chips"><button class="btn ghost sm" type="button" id="cfg-acli-load">Load agy models</button><button class="btn ghost sm" type="button" id="cfg-acli-copy">Copy Windows install command</button></div>
+          <p class="note">Runs headless prompts via local <code>agy</code> using your Google / Antigravity login with zero extra API billing. Smart routing uses <strong>Fast model</strong> for lightweight tasks and <strong>Flagship model</strong> for scripts, outlines, audits, and infographics.</p>
         </div>
         <div id="grp-claude-cli" class="grp" hidden>
           <p class="note" id="cfg-ccli-st">Checking Claude CLI…</p>
@@ -1539,7 +1542,8 @@ async function ask(statusEl,btn,prompt,key,label,copy){
   // The Make pane is shared by all videos: once another one is open, this answer's status would describe the wrong video.
   const vid=mkId(),mine=()=>mkId()===vid||!statusEl.closest?.("#p-make");
   try{
-    const j=await api("/api/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:channelContext()+"\n\n"+prompt+"\n\nReturn ONLY valid JSON, no markdown fences, no text before or after."})});
+    const runK=btn?.dataset?.run||"",tier=["auto","script","full","ai","check","ig"].includes(runK)?"deep":"fast";
+    const j=await api("/api/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:channelContext()+"\n\n"+prompt+"\n\nReturn ONLY valid JSON, no markdown fences, no text before or after.",tier})});
     const isCli=j.provider==="antigravity_cli"||j.provider==="claude_cli"||j.provider==="gemini_cli",rp=isCli?0:costRp(j.model,j.usage,j.provider);if(rp)addSpent(rp).catch(()=>{});
     if(j.error)throw j;
     const data=parseJSON(j.text);
@@ -2850,7 +2854,7 @@ async function loadConfig(){CFG=await api("/api/config");if(CFG.error){CFG={prof
   $("#cfg-provider").value=CFG.provider_choice&&CFG.provider_choice!==""?CFG.provider_choice:(CFG.provider||"manual");showProv();
   $("#cfg-gkey-hint").textContent=CFG.has_gemini?"Saved: key ending in "+CFG.gemini_hint+". Leave the field empty to keep using this key.":"No Gemini key saved yet.";
   if(CFG.gemini_model&&![...$("#cfg-gmodel").options].some(o=>o.value===CFG.gemini_model))$("#cfg-gmodel").insertAdjacentHTML("beforeend",`<option value="${esc(CFG.gemini_model)}">${esc(CFG.gemini_model)}</option>`);$("#cfg-gmodel").value=CFG.gemini_model||"";$("#cfg-dir").textContent=CFG.dir||"";
-  if($("#cfg-acli-model"))$("#cfg-acli-model").value=CFG.antigravity_cli_model||"";
+  fillAgyModels(LAST._agy_models?.data||[]);
   if($("#cfg-ccli-model"))$("#cfg-ccli-model").value=CFG.claude_cli_model||"";
   if($("#cfg-gcli-model"))$("#cfg-gcli-model").value=CFG.gemini_cli_model||"";
   const cli=CFG.cli_ai||{};
@@ -2867,7 +2871,32 @@ const PROV_HINT={antigravity_cli:"Runs straight inside the app using local Antig
 function showProv(){const v=$("#cfg-provider").value;$("#prov-hint").textContent=PROV_HINT[v]||"";$("#grp-agy-cli").hidden=v!=="antigravity_cli";$("#grp-claude-cli").hidden=v!=="claude_cli";$("#grp-gemini-cli").hidden=v!=="gemini_cli";$("#grp-gemini").hidden=v!=="gemini";$("#grp-claude").hidden=v!=="claude"}
 $("#cfg-provider").addEventListener("change",showProv);
 $("#cfg-acli-copy")?.addEventListener("click",async e=>{const b=e.currentTarget,cmd="irm https://antigravity.google/cli/install.ps1 | iex";try{await navigator.clipboard.writeText(cmd);b.textContent="Copied install command"}catch{const st=$("#s-key");st.className="status";st.textContent=cmd;b.textContent="See command below"}setTimeout(()=>{b.textContent="Copy Windows install command"},1800)});
-function keyFields(st){const k=$("#cfg-key").value.trim(),g=$("#cfg-gkey").value.trim(),x={provider:$("#cfg-provider").value,gemini_model:$("#cfg-gmodel").value,antigravity_cli_model:$("#cfg-acli-model")?.value.trim()||"",claude_cli_model:$("#cfg-ccli-model")?.value.trim()||"",gemini_cli_model:$("#cfg-gcli-model")?.value.trim()||""};
+function fillAgyModels(list){
+  const rows=Array.isArray(list)?list.filter(m=>m&&m.id):[];
+  const fill=(selId,defLabel,saved)=>{
+    const sel=$(selId);if(!sel)return;
+    const cur=saved||"";
+    sel.innerHTML=`<option value="">${esc(defLabel)}</option>`+rows.map(m=>`<option value="${esc(m.id)}">${esc(m.label||m.id)}</option>`).join("");
+    if(cur&&![...sel.options].some(o=>o.value===cur))sel.insertAdjacentHTML("beforeend",`<option value="${esc(cur)}">${esc(cur)}</option>`);
+    sel.value=cur;
+  };
+  fill("#cfg-acli-model","Automatic (agy default)",CFG.antigravity_cli_model||"");
+  fill("#cfg-acli-fast","Same as Flagship model",CFG.antigravity_cli_fast_model||"");
+}
+$("#cfg-acli-load")?.addEventListener("click",async e=>{
+  const b=e.currentTarget,st=$("#s-key");
+  b.disabled=true;st.className="status";st.textContent="Loading models from agy CLI…";
+  try{
+    const j=await api("/api/antigravity-models",{method:"POST"});
+    if(j.error){st.className="status err";st.textContent=j.error;return}
+    const list=Array.isArray(j.models)?j.models:[];
+    await remember("_agy_models",list);
+    fillAgyModels(list);
+    st.className="status";st.textContent=`Loaded ${list.length} models from Antigravity CLI.`;
+  }catch(err){st.className="status err";st.textContent=err?.message||"Could not load agy models."}
+  finally{b.disabled=false}
+});
+function keyFields(st){const k=$("#cfg-key").value.trim(),g=$("#cfg-gkey").value.trim(),x={provider:$("#cfg-provider").value,gemini_model:$("#cfg-gmodel").value,antigravity_cli_model:$("#cfg-acli-model")?.value.trim()||"",antigravity_cli_fast_model:$("#cfg-acli-fast")?.value.trim()||"",claude_cli_model:$("#cfg-ccli-model")?.value.trim()||"",gemini_cli_model:$("#cfg-gcli-model")?.value.trim()||""};
   if(k){if(!k.startsWith("sk-ant-")){st.className="status err";st.textContent="A Claude API key starts with sk-ant-. Check the key you pasted.";return null}x.api_key=k}
   if(g){if(!/^[A-Za-z0-9_\-]{20,}$/.test(g)){st.className="status err";st.textContent="The Gemini API key does not look right. Copy it again from AI Studio.";return null}x.gemini_key=g}
   return x}
@@ -4145,7 +4174,11 @@ function edLib(id,words){const L=ED.scan[id]?.sounds||ED.lib?.sounds||[];
 async function edLoadLibrary(force){if(ED.lib&&!force)return ED.lib;if(ED.libP&&!force)return ED.libP;
   ED.libP=(async()=>{try{const j=await api("/api/edit/library-list");if(j&&!j.error){ED.lib={sounds:j.sounds||[],library:j.library||"",library_exists:!!j.library_exists};return ED.lib}}catch{}return ED.lib||{sounds:[],library:"",library_exists:false}})();
   try{return await ED.libP}finally{ED.libP=null}}
+async function edLoadBibleBank(force){if(ED.bibleBank&&!force)return ED.bibleBank;if(ED.bibleBankP)return ED.bibleBankP;
+  ED.bibleBankP=(async()=>{try{const j=await api("/api/bible-library");ED.bibleBank=Array.isArray(j?.items)?j.items:[];}catch{ED.bibleBank=[]}return ED.bibleBank})();
+  try{return await ED.bibleBankP}finally{delete ED.bibleBankP}}
 async function edScan(id,force){const w=work(id);if(!w.folder)return null;if(ED.scan[id]&&!force)return ED.scan[id];if(ED.scanP[id])return ED.scanP[id];
+  edLoadBibleBank(false);
   ED.scanP[id]=(async()=>{const j=await pkPost("/api/edit/scan",{folder:w.folder});ED.scan[id]=j.error?{error:j.error}:j;if(!j.error)ED.lib={sounds:j.sounds||[],library:j.library||"",library_exists:!!j.library_exists};return ED.scan[id]})();
   try{return await ED.scanP[id]}finally{delete ED.scanP[id]}}
 
@@ -4485,28 +4518,44 @@ function edVisualBibleHTML(id,P,S){
   const lockedCount=slotMeta.filter(([k])=>!!edSlotInfo(S,k).file).length;
   const slotTabs=`<div class="vb-slots" role="group" aria-label="Visual Bible reference slots">${slotMeta.map(([k,lbl])=>{const has=!!edSlotInfo(S,k).file;return `<button type="button" class="btn ghost sm" data-ed-vbslot="${k}" aria-pressed="${slot===k}">${lbl}${has?" ✓":""}</button>`}).join("")}</div>`;
   const appPlaceholder=slot==="environment"?"e.g. foggy Pliocene East African riverbank, muddy reeds, dark basalt cliffs, overcast sky":slot==="secondary"?"e.g. early Pleistocene hominin, lean upright posture, weathered skin, crouched near cave mouth":"e.g. giant Pleistocene otter size of a lion (200kg), massive hyena-like skull, dark waterlogged pelt, not a thin modern river otter";
+  const slotLabel=slotMeta.find(x=>x[0]===slot)?.[1]||slot;
+  const bank=Array.isArray(ED.bibleBank)?ED.bibleBank:[];
+  const bankRows=bank.map(item=>{
+    const imgUrl=item.file?`/api/bible-library/img/${encodeURIComponent(item.file)}?t=${encodeURIComponent(item.updated_at||"1")}`:"";
+    const bSlot=item.slot==="environment"?"Biome":item.slot==="secondary"?"Co-Subj":"Main";
+    return `<div class="vb-bank-item">
+      ${imgUrl?`<img class="vb-bank-thumb" src="${imgUrl}" alt="" loading="lazy">`:`<div class="cov-thumb-gap" aria-hidden="true">Text</div>`}
+      <div class="cov-main"><b><span class="cov-tag">${esc(bSlot)}</span><span>${esc(item.species||"Saved Plate")}</span></b><span title="${esc(item.appearance||"")}">${esc(item.appearance||item.lighting||"No visual notes")}</span></div>
+      <div class="chips"><button type="button" class="btn ghost sm" data-vb-apply="${esc(item.id)}"${!folder||busy?" disabled":""}>Use in ${esc(slotLabel)}</button><button type="button" class="btn ghost sm" data-vb-del="${esc(item.id)}"${busy?" disabled":""}>Remove</button></div>
+    </div>`;
+  }).join("");
   return `<input type="file" id="ed-hero-in" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden><div class="vd-tbar"><div><h3 id="ed-vb-h">Creature Visual Bible &amp; Multi-Subject Lock ${lockedCount?`<span class="cov-tag ok">${lockedCount}/3 Locked</span>`:'<span class="cov-tag">Optional</span>'}</h3><p class="note" style="margin:2px 0 0">Lock up to 3 plates (Main Creature, Co-Subject / Scale, Habitat). Shots can choose <strong>Main</strong>, <strong>Co-Subj</strong>, <strong>Main + Co</strong>, or <strong>Biome</strong>.</p>${slotTabs}</div>
-    <div class="chips"><button type="button" class="btn ghost sm" id="ed-bible-ai"${busy?" disabled":""}>${ED.vbBusy==="ai"?"Drafting Bible…":"Auto-fill from Script"}</button><button type="button" class="btn sm" id="ed-hero-gen"${!folder||busy?" disabled":""}>${ED.vbBusy==="gen"?"Generating Hero Ref…":"Generate Hero Reference"}</button><button type="button" class="btn ghost sm" id="ed-hero-upload"${!folder||busy?" disabled":""}>${ED.vbBusy==="up"?"Uploading…":"Upload Ref Image"}</button><button type="button" class="btn ghost sm" id="ed-bible-save"${!folder||busy?" disabled":""}>Save Visual Bible</button>${hr.file?`<button type="button" class="btn ghost sm" id="ed-hero-clear"${busy?" disabled":""}>Clear Slot</button>`:""}</div></div>
+    <div class="chips"><button type="button" class="btn ghost sm" id="ed-bible-ai"${busy?" disabled":""}>${ED.vbBusy==="ai"?"Drafting Bible…":"Auto-fill from Script"}</button><button type="button" class="btn sm" id="ed-hero-gen"${!folder||busy?" disabled":""}>${ED.vbBusy==="gen"?"Generating Hero Ref…":"Generate Hero Reference"}</button><button type="button" class="btn ghost sm" id="ed-hero-upload"${!folder||busy?" disabled":""}>${ED.vbBusy==="up"?"Uploading…":"Upload Ref Image"}</button><button type="button" class="btn ghost sm" id="ed-bible-save"${!folder||busy?" disabled":""}>Save Visual Bible</button><button type="button" class="btn ghost sm" id="ed-bible-bank-save"${!folder||busy?" disabled":""}>Save to Channel Bank</button>${hr.file?`<button type="button" class="btn ghost sm" id="ed-hero-clear"${busy?" disabled":""}>Clear Slot</button>`:""}</div></div>
     ${vbSt}
     <div class="vb-grid" style="margin-top:8px">
-      <div>${refUrl?`<img class="vb-ref" src="${esc(refUrl)}" alt="Locked hero reference (${esc(slot)})">`:`<div class="vb-ref-empty"><div>No reference locked in <strong>${esc(slotMeta.find(x=>x[0]===slot)?.[1]||slot)}</strong> yet.<br>Click <strong>Auto-fill from Script</strong>, then <strong>Generate</strong> / <strong>Upload Ref</strong>, or <strong>Lock Ref</strong> on any shot below.</div></div>`}</div>
+      <div>${refUrl?`<img class="vb-ref" src="${esc(refUrl)}" alt="Locked hero reference (${esc(slot)})">`:`<div class="vb-ref-empty"><div>No reference locked in <strong>${esc(slotLabel)}</strong> yet.<br>Click <strong>Auto-fill from Script</strong>, then <strong>Generate</strong> / <strong>Upload Ref</strong>, or <strong>Lock Ref</strong> on any shot below.</div></div>`}</div>
       <div class="vb-fields">
         <label>${slot==="environment"?"Biome / Location":"Species / Subject"}<input id="ed-vb-species" value="${esc(species)}" placeholder="${slot==="environment"?"e.g. Zhoukoudian Limestone Cave":"e.g. Pachycrocuta brevirostris"}"></label>
         <label>${slot==="environment"?"Terrain, flora & atmosphere":"Key anatomy, markings & palette"}<textarea id="ed-vb-app" rows="2" placeholder="${appPlaceholder}">${esc(appearance)}</textarea></label>
         <label>Documentary lighting &amp; lens look<input id="ed-vb-light" value="${esc(lighting)}" placeholder="e.g. Prehistoric Planet dusk rim light, dusty cave cavern atmosphere"></label>
       </div>
-    </div>`}
+    </div>
+    <details class="fold vb-bank" id="ed-vb-bank"${bank.length&&!hr.file?" open":""}><summary>Channel Creature &amp; Biome Bank (${bank.length})</summary>
+      <div class="vb-bank-list">${bankRows||'<p class="note">No reusable plates saved yet. Lock a creature or biome above, then click <strong>Save to Channel Bank</strong> to reuse it across episodes.</p>'}</div>
+    </details>`}
 function edPreFlightHTML(id,P,S){
   const placed=new Map();P.clips.forEach(c=>{const idx=P.shots.findIndex(s=>c.t>=s.start-0.1&&c.t<s.end);if(idx>=0)placed.set(idx,c)});
   const cov=P.shots.filter((_,i)=>placed.get(i)?.found).length,tot=P.shots.length;
   const auditMap=(ED.audit&&ED.audit[id])||{},flagged=Object.values(auditMap).filter(x=>x&&!x.ok).length;
   const sndMatch=P.sfx.concat(P.amb,P.music).filter(x=>x.lib).length;
   const vbLocks=["primary","secondary","environment"].filter(k=>!!edSlotInfo(S,k).file).length;
+  const slowHookCount=P.shots.filter((s,i)=>{const c=placed.get(i),ok=!!c?.found,isImg=ok&&/\.(jpe?g|png|webp)$/i.test(c.file);return s.start<60&&(s.end-s.start)>6.0&&(!ok||isImg)}).length;
   const subsMode=ED.rcSubs||"off";
   return `<div class="pf-bar" aria-label="Final export pre-flight check">
     <div class="pf-pills">
       <span class="note" style="font-weight:700">Pre-flight:</span>
       <span class="cov-tag ${cov===tot?"ok":cov>0?"":"gap"}">V1 Shots ${cov}/${tot}</span>
+      <span class="cov-tag ${slowHookCount?"gap":"ok"}">${slowHookCount?`Hook Pacing: ${slowHookCount} >6s`:"Hook Pacing OK"}</span>
       <span class="cov-tag ${flagged?"gap":"ok"}">${flagged?`QA ${flagged} Flagged`:Object.keys(auditMap).length?"QA Clean":"QA Not Run"}</span>
       <span class="cov-tag ${sndMatch?"ok":"gap"}">Audio ${sndMatch} Matched</span>
       <span class="cov-tag ${vbLocks?"ok":""}">Visual Bible ${vbLocks}/3</span>
@@ -4522,30 +4571,34 @@ function edCoverageHTML(P){const placed=new Map(),folder=work(P.id).folder||"",a
   const f=ED.cov||"all",covered=P.shots.filter((_,i)=>placed.get(i)?.found).length;
   const vbLockedCount=["primary","secondary","environment"].filter(k=>!!edSlotInfo(S,k).file).length;
   const shotRefMap=(ED.shotRef&&ED.shotRef[P.id])||{};
-  let flaggedCount=0;
+  let flaggedCount=0,slowHookCount=0;
   const hookImgs=P.shots.filter((s,i)=>{const c=placed.get(i);return s.start<60&&c?.found&&/\.(jpe?g|png|webp)$/i.test(c.file)}).length;
   const rows=P.shots.map((s,i)=>{const c=placed.get(i),ok=!!c?.found,isImg=ok&&/\.(jpe?g|png|webp)$/i.test(c.file),kind=!c?"Gap":!ok?`Missing ${c.n}`:isImg?"Image":c.file.startsWith("still-")?"Moving Still":"Video Clip";
+    const dur=Math.max(0,s.end-s.start),slowHook=s.start<60&&dur>6.0&&(!ok||isImg);
+    if(slowHook)slowHookCount++;
     const prompt=P.pics?.[i]||s.text,shotKey=c?c.n:`s${i+1}`,busyShot=ED.genShot===shotKey,busyAnim=ED.genShot==="anim:"+shotKey,qa=ok?auditMap[shotKey]:null;
     const curRef=shotRefMap[shotKey]||"primary";
     if(qa&&!qa.ok)flaggedCount++;
-    if(f==="gaps"&&ok)return "";if(f==="placed"&&!ok)return "";if(f==="flagged"&&(!qa||qa.ok))return "";
+    if(f==="gaps"&&ok)return "";if(f==="placed"&&!ok)return "";if(f==="flagged"&&(!qa||qa.ok))return "";if(f==="slowhook"&&!slowHook)return "";
     const thumb=ok&&folder?(isImg?`<button type="button" class="cov-thumb-btn" data-ed-seek="${s.start.toFixed(2)}" title="Jump preview to Shot ${i+1}"><img class="cov-thumb" src="${edMediaUrl(folder,c.sub||"03 Images",c.file)}" alt="" loading="lazy"></button>`:`<button type="button" class="cov-thumb-btn" data-ed-seek="${s.start.toFixed(2)}" title="Jump preview to Shot ${i+1}"><video class="cov-thumb" src="${edMediaUrl(folder,c.sub||"04 Video clips",c.file)}#t=0.5" muted playsinline preload="metadata"></video></button>`):`<div class="cov-thumb-gap" aria-hidden="true">Gap</div>`;
+    const slowTag=slowHook?`<span class="cov-tag gap" title="Still or gap longer than 6s in the first 60s hook. Animate in Flow or add a cut.">${dur.toFixed(1)}s · Slow Hook</span>`:"";
     const qaTag=qa?`<span class="cov-tag ${qa.ok?"ok":"gap"}" title="${esc((qa.issues||[]).join("; ")||"Verified")}">QA ${qa.score}/5${qa.ok?"":" · Flagged"}</span>`:"";
     const qaNote=qa&&!qa.ok&&qa.issues?.length?`<span class="qa-note">QA: ${esc(qa.issues.join("; "))}${qa.fix?`. Fix: ${esc(qa.fix)}`:""}</span>`:"";
     const refSel=vbLockedCount>=2?`<select class="cov-ref-sel" data-ed-refslot="${esc(shotKey)}" aria-label="Visual Bible reference for Shot ${i+1}"><option value="primary"${curRef==="primary"?" selected":""}>Ref: Main</option><option value="secondary"${curRef==="secondary"?" selected":""}>Ref: Co-Subj</option><option value="both"${curRef==="both"?" selected":""}>Ref: Main+Co</option><option value="environment"${curRef==="environment"?" selected":""}>Ref: Biome</option></select>`:"";
     return `<div class="cov-row${ED.playT>=s.start&&ED.playT<s.end?" on":""}">
       ${thumb}
-      <div class="cov-main"><b><span class="vd-mono">${edClock(s.start)}–${edClock(s.end)}</span><span class="cov-tag ${ok?"ok":"gap"}">${esc(kind)}</span>${qaTag}<span>Shot ${i+1}${ok?` · ${esc(c.file)}`:""}</span></b><span title="${esc(prompt)}">${esc(prompt)}</span>${qaNote}</div>
+      <div class="cov-main"><b><span class="vd-mono">${edClock(s.start)}–${edClock(s.end)}</span><span class="cov-tag ${ok?"ok":"gap"}">${esc(kind)}</span>${slowTag}${qaTag}<span>Shot ${i+1}${ok?` · ${esc(c.file)}`:""}</span></b><span title="${esc(prompt)}">${esc(prompt)}</span>${qaNote}</div>
       <div class="chips">${refSel}<button type="button" class="btn ghost sm" data-ed-seek="${s.start.toFixed(2)}">Preview</button><button type="button" class="btn ghost sm" data-ed-attach="${esc(shotKey)}"${ED.auto||ED.genShot?" disabled":""}>${ok?"Replace file":"Attach file"}</button><button type="button" class="btn ghost sm" data-ed-stock="${esc(shotKey)}" data-ed-prompt="${esc(prompt)}"${ED.auto||ED.genShot?" disabled":""}>Stock</button>${ok?`${isImg?`<button type="button" class="btn ghost sm" data-ed-animate="${esc(shotKey)}" data-ed-prompt="${esc(prompt)}" data-ed-file="${esc(c.file)}" data-ed-sub="${esc(c.sub||"03 Images")}"${ED.auto||ED.genShot?" disabled":""}>${busyAnim?"Opening Flow…":"Animate (Flow)"}</button><button type="button" class="btn ghost sm" data-ed-lock-ref="${esc(c.file)}" data-ed-sub="${esc(c.sub||"03 Images")}"${ED.auto||ED.genShot||ED.vbBusy?" disabled":""}>Lock Ref</button>`:""}<button type="button" class="btn ghost sm" data-ed-regen="${esc(shotKey)}" data-ed-prompt="${esc(prompt)}" data-ed-file="${esc(c.file)}" data-ed-sub="${esc(c.sub||"04 Video clips")}"${ED.auto||ED.genShot?" disabled":""}>${busyShot?"Regenerating…":"Regenerate AI"}</button><button type="button" class="btn ghost sm" data-ed-rm-shot="${esc(shotKey)}" data-ed-file="${esc(c.file)}" data-ed-sub="${esc(c.sub||"04 Video clips")}"${ED.auto||ED.genShot?" disabled":""}>Remove</button>`:`<button type="button" class="btn ghost sm" data-ed-copy="${esc(prompt)}">Copy prompt</button><button type="button" class="btn sm" data-ed-gen="${esc(shotKey)}" data-ed-prompt="${esc(prompt)}"${ED.auto||ED.genShot?" disabled":""}>${busyShot?"Generating…":"Generate"}</button>`}</div>
     </div>`}).filter(Boolean);
   const covSt=ED.covMsgId===P.id&&ED.covMsg?`<div class="status${ED.covErr?" err":""}" id="s-ed-cov" role="status">${esc(ED.covMsg)}</div>`:"";
   const hookLeft=P.shots.filter((s,i)=>s.start<60&&!placed.get(i)?.found).length,gapsLeft=P.shots.length-covered;
   return `<input type="file" id="ed-attach-in" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,.mp4,.mov,.m4v,.jpg,.jpeg,.png,.webp" hidden><div class="vd-tbar"><h3 id="ed-cov-h">V1 Shot Coverage (${covered} / ${P.shots.length} covered)</h3>
-    <div class="chips"><button type="button" class="btn ghost sm" id="ed-anim-hook"${!hookImgs||ED.auto||ED.genShot?" disabled":""}>${ED.genShot==="animhook"?"Animating Hook…":hookImgs?`Animate Hook (${hookImgs})`:"Hook Animated"}</button><button type="button" class="btn ghost sm" id="ed-audit-vis"${!covered||ED.auto||ED.genShot?" disabled":""}>${ED.genShot==="audit"?"Auditing Visuals…":"Audit Visuals"}</button>${flaggedCount?`<button type="button" class="btn sm" id="ed-regen-flagged"${ED.auto||ED.genShot?" disabled":""}>Regenerate Flagged (${flaggedCount})</button>`:""}<button type="button" class="btn ghost sm" id="ed-fetch-stock"${!gapsLeft||ED.auto||ED.genShot?" disabled":""}>${ED.genShot==="stock"?"Fetching Stock B-Roll…":`Auto-Fetch Stock B-Roll (${gapsLeft})`}</button><button type="button" class="btn ghost sm" id="ed-clear-stock"${!folder||ED.auto||ED.genShot?" disabled":""}>${ED.genShot==="clear"?"Clearing Stock…":"Clear Stock Files"}</button><button type="button" class="btn ghost sm" id="ed-fill-hook"${!hookLeft||ED.auto||ED.genShot?" disabled":""}>${ED.genShot==="hook"?"Filling Hook (60s)…":hookLeft?`Fill Hook Gaps (${hookLeft})`:"Hook (60s) Full"}</button>
+    <div class="chips"><button type="button" class="btn sm" id="ed-flow-miss"${!gapsLeft||ED.auto||ED.genShot?" disabled":""}>${ED.genShot==="flowmiss"?"Opening Flow…":`Send Missing to Flow (${gapsLeft})`}</button><button type="button" class="btn ghost sm" id="ed-anim-hook"${!hookImgs||ED.auto||ED.genShot?" disabled":""}>${ED.genShot==="animhook"?"Animating Hook…":hookImgs?`Animate Hook (${hookImgs})`:"Hook Animated"}</button><button type="button" class="btn ghost sm" id="ed-audit-vis"${!covered||ED.auto||ED.genShot?" disabled":""}>${ED.genShot==="audit"?"Auditing Visuals…":"Audit Visuals"}</button>${flaggedCount?`<button type="button" class="btn sm" id="ed-regen-flagged"${ED.auto||ED.genShot?" disabled":""}>Regenerate Flagged (${flaggedCount})</button>`:""}<button type="button" class="btn ghost sm" id="ed-fetch-stock"${!gapsLeft||ED.auto||ED.genShot?" disabled":""}>${ED.genShot==="stock"?"Fetching Stock B-Roll…":`Auto-Fetch Stock B-Roll (${gapsLeft})`}</button><button type="button" class="btn ghost sm" id="ed-clear-stock"${!folder||ED.auto||ED.genShot?" disabled":""}>${ED.genShot==="clear"?"Clearing Stock…":"Clear Stock Files"}</button><button type="button" class="btn ghost sm" id="ed-fill-hook"${!hookLeft||ED.auto||ED.genShot?" disabled":""}>${ED.genShot==="hook"?"Filling Hook (60s)…":hookLeft?`Fill Hook Gaps (${hookLeft})`:"Hook (60s) Full"}</button>
     <div class="seg" role="group" aria-label="Shot coverage filter">
       <button type="button" data-ed-cov="all" aria-pressed="${f==="all"}">All (${P.shots.length})</button>
       <button type="button" data-ed-cov="gaps" aria-pressed="${f==="gaps"}">Gaps (${P.shots.length-covered})</button>
       <button type="button" data-ed-cov="placed" aria-pressed="${f==="placed"}">Placed (${covered})</button>
+      ${slowHookCount?`<button type="button" data-ed-cov="slowhook" aria-pressed="${f==="slowhook"}">Slow Hook (${slowHookCount})</button>`:""}
       ${flaggedCount?`<button type="button" data-ed-cov="flagged" aria-pressed="${f==="flagged"}">Flagged (${flaggedCount})</button>`:""}
     </div></div></div>${covSt}
     <div class="cov-list">${rows.length?rows.join(""):'<p class="note">No shots match this filter.</p>'}</div>`}
@@ -4932,6 +4985,16 @@ $("#p-edit").addEventListener("click",async e=>{const t=e.target;let b;
       if(r.error){ED.covMsg=r.error;ED.covErr=true;ED.msg=r.error;ED.err=true}
       else{if(r.status){flowApplyStatus(r.status);flowStartWatch()}ED.covMsg=`Sent Shot ${shot} to Google Flow (free). Download the video there to save into 04 Video clips.`;ED.covErr=false;ED.msg=ED.covMsg;ED.err=false}
     }finally{ED.genShot="";edRender()}return}
+  if(t.closest("#ed-flow-miss")){const id=ED.id,w=work(id),P=edPlan(id);if(!w.folder||ED.auto||ED.genShot)return;
+    const placed=new Map();P.clips.forEach(c=>{const idx=P.shots.findIndex(s=>c.t>=s.start-0.1&&c.t<s.end);if(idx>=0)placed.set(idx,c)});
+    const shotRefMap=(ED.shotRef&&ED.shotRef[id])||{};
+    const items=[];P.shots.forEach((s,i)=>{const c=placed.get(i);if(!c?.found){const key=c?c.n:`s${i+1}`;items.push({shot:key,prompt:P.pics?.[i]||s.text,ref_slot:shotRefMap[key]||"primary"})}});
+    if(!items.length)return;
+    ED.genShot="flowmiss";ED.covErr=false;ED.covMsgId=id;ED.msgId=id;ED.covMsg=`Sending ${items.length} missing shot${items.length===1?"":"s"} to Google Flow (with Visual Bible)…`;edRender();
+    try{const r=await pkPost("/api/edit/send-missing-flow",{folder:w.folder,kind:"image",items,topic:scTopic(id)||"",style:outlineOf(id)?.flow_style||""});
+      if(r.error){ED.covMsg=r.error;ED.covErr=true;ED.msg=r.error;ED.err=true}
+      else{if(r.status){flowApplyStatus(r.status);flowStartWatch()}ED.covMsg=`Sent ${r.count||items.length} missing shot${items.length===1?"":"s"} to Google Flow (free). Download images there into 03 Images.`;ED.covErr=false;ED.msg=ED.covMsg;ED.err=false}
+    }finally{ED.genShot="";edRender()}return}
   if(t.closest("#ed-anim-hook")){const id=ED.id,w=work(id),P=edPlan(id);if(!w.folder||ED.auto||ED.genShot)return;
     const placed=new Map();P.clips.forEach(c=>{const idx=P.shots.findIndex(s=>c.t>=s.start-0.1&&c.t<s.end);if(idx>=0)placed.set(idx,c)});
     const todo=P.shots.map((s,i)=>({s,i,c:placed.get(i)})).filter(x=>x.s.start<60&&x.c?.found&&/\.(jpe?g|png|webp)$/i.test(x.c.file));
@@ -4992,6 +5055,27 @@ JSON shape: {"species":"concise subject or biome name","appearance":"40-65 word 
       }
     }
     edRender();return}
+  if(t.closest("#ed-bible-bank-save")){const id=ED.id,w=work(id),slot=ED.vbSlot||"primary";if(!w.folder||ED.vbBusy||ED.auto||ED.genShot)return;
+    const species=$("#ed-vb-species")?.value.trim()||(slot==="primary"?scTopic(id)||"":"");
+    const appearance=$("#ed-vb-app")?.value.trim()||"";
+    const lighting=$("#ed-vb-light")?.value.trim()||outlineOf(id)?.flow_style||"";
+    ED.vbBusy="bank";ED.vbMsgId=id;ED.vbErr=false;ED.vbMsg="Saving plate to Channel Bank…";edRender();
+    try{const r=await pkPost("/api/bible-library/save",{folder:w.folder,slot,species,appearance,lighting});
+      if(r.error){ED.vbMsg=r.error;ED.vbErr=true}
+      else{ED.bibleBank=Array.isArray(r.items)?r.items:[];ED.vbMsg=`Saved "${species||slot}" to Channel Creature & Biome Bank!`;ED.vbErr=false}
+    }finally{ED.vbBusy="";edRender()}return}
+  if((b=t.closest("[data-vb-apply]"))){const id=ED.id,w=work(id),slot=ED.vbSlot||"primary",bankId=b.dataset.vbApply;if(!w.folder||!bankId||ED.vbBusy||ED.auto||ED.genShot)return;
+    ED.vbBusy="apply";ED.vbMsgId=id;ED.vbErr=false;ED.vbMsg=`Applying bank plate to ${slot} slot…`;edRender();
+    try{const r=await pkPost("/api/bible-library/apply",{folder:w.folder,slot,id:bankId});
+      if(r.error){ED.vbMsg=r.error;ED.vbErr=true}
+      else{await edScan(id,true);ED.vbMsg=`Applied "${r.bible?.species||bankId}" to ${slot} slot!`;ED.vbErr=false}
+    }finally{ED.vbBusy="";edRender()}return}
+  if((b=t.closest("[data-vb-del]"))){const id=ED.id,bankId=b.dataset.vbDel;if(!bankId||ED.vbBusy||ED.auto||ED.genShot)return;
+    ED.vbBusy="del";ED.vbMsgId=id;ED.vbErr=false;edRender();
+    try{const r=await pkPost("/api/bible-library/delete",{id:bankId});
+      if(r.error){ED.vbMsg=r.error;ED.vbErr=true}
+      else{ED.bibleBank=Array.isArray(r.items)?r.items:[];ED.vbMsg="Removed plate from Channel Bank.";ED.vbErr=false}
+    }finally{ED.vbBusy="";edRender()}return}
   if(t.closest("#ed-hero-gen")||t.closest("#ed-bible-save")||t.closest("#ed-hero-clear")){
     const id=ED.id,w=work(id),slot=ED.vbSlot||"primary";if(!w.folder||ED.vbBusy||ED.auto||ED.genShot)return;
     const action=t.closest("#ed-hero-gen")?"generate":t.closest("#ed-bible-save")?"save_bible":"clear";

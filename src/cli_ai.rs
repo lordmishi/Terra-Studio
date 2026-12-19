@@ -465,6 +465,98 @@ fn run_piped(
     Ok(clean)
 }
 
+pub fn parse_antigravity_models(raw: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for line in strip_ansi(raw).lines() {
+        let Some((id, label)) = line.split_once('\t') else {
+            continue;
+        };
+        let id = id.trim();
+        let label = label.trim();
+        if id.is_empty()
+            || id.len() >= 100
+            || !id.chars().all(|ch| ch.is_ascii_alphanumeric() || "-._:/".contains(ch))
+        {
+            continue;
+        }
+        let lbl = if label.is_empty() { id } else { label };
+        out.push((id.to_string(), lbl.to_string()));
+    }
+    out
+}
+
+pub fn list_antigravity_models() -> Result<Vec<(String, String)>, String> {
+    let Some(exe) = find_antigravity_cli() else {
+        return Err("Antigravity CLI (agy) was not found on this PC.".into());
+    };
+    let mut cmd = Command::new(&exe);
+    cmd.arg("models")
+        .env("AGY_CLI_NONINTERACTIVE_HEADLESS", "true")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+
+    let mut child = cmd.spawn().map_err(|e| format!("Could not run agy models: {e}"))?;
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let out_handle = thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(mut s) = stdout {
+            let _ = s.read_to_end(&mut buf);
+        }
+        String::from_utf8_lossy(&buf).into_owned()
+    });
+    let err_handle = thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(mut s) = stderr {
+            let _ = s.read_to_end(&mut buf);
+        }
+        String::from_utf8_lossy(&buf).into_owned()
+    });
+
+    let start = Instant::now();
+    let deadline = Duration::from_secs(25);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break Ok(st),
+            Ok(None) => {
+                if start.elapsed() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break Err("agy models timed out after 25s.".to_string());
+                }
+                thread::sleep(Duration::from_millis(60));
+            }
+            Err(e) => {
+                let _ = child.kill();
+                break Err(format!("Failed waiting for agy models: {e}"));
+            }
+        }
+    }?;
+    let raw_out = out_handle.join().unwrap_or_default();
+    let raw_err = err_handle.join().unwrap_or_default();
+    let models = parse_antigravity_models(&raw_out);
+    if !models.is_empty() {
+        return Ok(models);
+    }
+    if !status.success() {
+        return Err(friendly_cli_error("antigravity_cli", &raw_out, &raw_err, status.code()));
+    }
+    Err("agy models returned no models. Make sure you are signed in to Antigravity.".into())
+}
+
+pub fn pick_antigravity_model<'a>(deep_model: &'a str, fast_model: &'a str, tier: &str, test: bool) -> &'a str {
+    let deep = deep_model.trim();
+    let fast = fast_model.trim();
+    if (test || tier == "fast") && !fast.is_empty() {
+        fast
+    } else {
+        deep
+    }
+}
+
 pub fn generate_antigravity(model_override: &str, prompt: &str, test: bool) -> (u16, Value) {
     if prompt.trim().is_empty() {
         return (400, json!({"error": "The request is empty."}));
@@ -621,6 +713,24 @@ mod tests {
         let cl = friendly_cli_error("claude_cli", "Failed to authenticate. API Error: 403 model blocked", "", Some(1));
         assert!(cl.contains("claude auth login"));
         assert!(cl.contains("model field blank"));
+    }
+
+    #[test]
+    fn parse_antigravity_models_reads_tab_separated_lines() {
+        let raw = "Fetching available models...\n\ngemini-4-neon-high\tGemini Neon (High)\ngemini-4-hydrogen-medium\tGemini Hydrogen (Medium)\ninvalid line without tab\nbad id!\tLabel\n";
+        let got = parse_antigravity_models(raw);
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[0], ("gemini-4-neon-high".into(), "Gemini Neon (High)".into()));
+        assert_eq!(got[1], ("gemini-4-hydrogen-medium".into(), "Gemini Hydrogen (Medium)".into()));
+    }
+
+    #[test]
+    fn pick_antigravity_model_routes_fast_and_deep() {
+        assert_eq!(pick_antigravity_model("gemini-4-neon-high", "gemini-4-hydrogen-medium", "fast", false), "gemini-4-hydrogen-medium");
+        assert_eq!(pick_antigravity_model("gemini-4-neon-high", "gemini-4-hydrogen-medium", "deep", false), "gemini-4-neon-high");
+        assert_eq!(pick_antigravity_model("gemini-4-neon-high", "gemini-4-hydrogen-medium", "deep", true), "gemini-4-hydrogen-medium");
+        assert_eq!(pick_antigravity_model("gemini-4-neon-high", "", "fast", false), "gemini-4-neon-high");
+        assert_eq!(pick_antigravity_model("", "", "fast", false), "");
     }
 
     #[test]

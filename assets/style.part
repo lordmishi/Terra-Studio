@@ -1004,6 +1004,10 @@ section.tl-box{border:1px solid var(--line);border-radius:12px;padding:14px 16px
 .vb-fields{display:grid;gap:8px;min-width:0}.vb-fields textarea{resize:vertical;min-height:56px}
 .vb-slots{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .vb-slots button[aria-pressed="true"]{background:var(--ink);color:var(--pan)}
+.vb-bank{margin-top:10px}
+.vb-bank-list{display:grid;gap:6px;margin-top:8px;max-height:240px;overflow:auto;padding-right:4px}
+.vb-bank-item{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 10px;border-radius:12px;background:var(--pan2);color:var(--ink);font-size:13px}
+.vb-bank-thumb{width:64px;height:36px;border-radius:8px;object-fit:cover;flex:none;background:#0C0E0D;border:1px solid var(--line);display:block}
 .cov-ref-sel{width:auto;min-width:96px;padding:4px 8px;font-size:12px;border-radius:8px}
 .pf-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;background:var(--pan2);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:4px}
 .pf-pills{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
