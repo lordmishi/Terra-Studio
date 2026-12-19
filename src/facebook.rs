@@ -20,7 +20,32 @@ pub struct ConnectedPage {
     pub page_name: String,
     pub page_token: String,
     pub followers_count: Option<u64>,
+    pub ig_user_id: String,
+    pub ig_username: String,
     pub pages: Vec<Value>,
+}
+
+fn fetch_instagram_account(page_id: &str, page_token: &str) -> (String, String) {
+    let url = format!(
+        "{GRAPH_BASE}/{}?fields=instagram_business_account{{id,username}}&access_token={}",
+        url_enc(page_id),
+        url_enc(page_token)
+    );
+    if let Ok(v) = graph_get(&url) {
+        let id = v["instagram_business_account"]["id"].as_str().unwrap_or("").trim().to_string();
+        let name = v["instagram_business_account"]["username"].as_str().unwrap_or("").trim().to_string();
+        return (id, name);
+    }
+    (String::new(), String::new())
+}
+
+pub fn validate_ig_video_url(u: &str) -> Result<String, String> {
+    let clean = u.trim();
+    if clean.starts_with("https://") && clean.len() <= 2000 && !clean.contains(' ') {
+        Ok(clean.to_string())
+    } else {
+        Err("Instagram Reels API requires a public HTTPS video URL.".into())
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -330,6 +355,7 @@ pub fn connect(token: &str, app_id: &str, app_secret: &str, preferred_page_id: &
                         }
                     };
                     let fol = fetch_page_followers(&pid, &final_tok);
+                    let (ig_user_id, ig_username) = fetch_instagram_account(&pid, &final_tok);
                     let pages = arr_slice
                         .iter()
                         .map(|p| {
@@ -346,6 +372,8 @@ pub fn connect(token: &str, app_id: &str, app_secret: &str, preferred_page_id: &
                         page_name: pname,
                         page_token: final_tok,
                         followers_count: fol,
+                        ig_user_id,
+                        ig_username,
                         pages,
                     });
                 }
@@ -367,11 +395,14 @@ pub fn connect(token: &str, app_id: &str, app_secret: &str, preferred_page_id: &
                             }
                         };
                         let fol = fetch_page_followers(pid, &ptok);
+                        let (ig_user_id, ig_username) = fetch_instagram_account(pid, &ptok);
                         return Ok(ConnectedPage {
                             page_id: pid.to_string(),
                             page_name: pname.clone(),
                             page_token: ptok,
                             followers_count: fol,
+                            ig_user_id,
+                            ig_username,
                             pages: vec![json!({"id": pid, "name": pname, "followers_count": fol})],
                         });
                     }
@@ -400,11 +431,14 @@ pub fn connect(token: &str, app_id: &str, app_secret: &str, preferred_page_id: &
                 .to_string();
             let pname = pg["name"].as_str().unwrap_or("Facebook Page").to_string();
             let fol = fetch_page_followers(&pid, &active_token);
+            let (ig_user_id, ig_username) = fetch_instagram_account(&pid, &active_token);
             Ok(ConnectedPage {
                 page_id: pid.clone(),
                 page_name: pname.clone(),
                 page_token: active_token,
                 followers_count: fol,
+                ig_user_id,
+                ig_username,
                 pages: vec![json!({"id": pid, "name": pname, "followers_count": fol})],
             })
         }
@@ -419,6 +453,134 @@ pub fn post_comment(object_id: &str, page_token: &str, message: &str) -> Result<
     let url = format!("{GRAPH_BASE}/{}/comments", url_enc(object_id.trim()));
     let resp = graph_post_form(&url, &[("message", msg), ("access_token", page_token.trim())])?;
     Ok(resp["id"].as_str().unwrap_or("").to_string())
+}
+
+/// Publishes a local image to the linked Instagram Business account by staging an unpublished FB Page photo for its CDN URL.
+pub fn publish_instagram_photo(
+    page_id: &str,
+    ig_user_id: &str,
+    page_token: &str,
+    image_bytes: &[u8],
+    filename: &str,
+    content_type: &str,
+    caption: &str,
+) -> Result<Value, String> {
+    let pid = page_id.trim();
+    let ig_id = ig_user_id.trim();
+    if pid.is_empty() || ig_id.is_empty() {
+        return Err("Instagram Business account is not linked to this Facebook Page.".into());
+    }
+    let tok_owned = ensure_page_token(pid, page_token)?;
+    let tok = tok_owned.as_str();
+    let stage_url = format!("{GRAPH_BASE}/{}/photos", url_enc(pid));
+    let staged = graph_post_multipart(
+        &stage_url,
+        &[("published", "false"), ("access_token", tok)],
+        "source",
+        filename,
+        content_type,
+        image_bytes,
+    )?;
+    let photo_id = staged["id"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "Could not stage image on Meta CDN for Instagram.".to_string())?;
+    let info_url = format!(
+        "{GRAPH_BASE}/{}?fields=images&access_token={}",
+        url_enc(photo_id),
+        url_enc(tok)
+    );
+    let info = graph_get(&info_url)?;
+    let img_url = info["images"]
+        .as_array()
+        .and_then(|arr| arr.first())
+        .and_then(|x| x["source"].as_str())
+        .filter(|s| s.starts_with("https://"))
+        .ok_or_else(|| "Meta did not return a public HTTPS URL for the staged image.".to_string())?;
+    let create_url = format!("{GRAPH_BASE}/{}/media", url_enc(ig_id));
+    let created = graph_post_form(
+        &create_url,
+        &[("image_url", img_url), ("caption", caption.trim()), ("access_token", tok)],
+    )?;
+    let container_id = created["id"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "Instagram did not return a media container ID.".to_string())?;
+    let pub_url = format!("{GRAPH_BASE}/{}/media_publish", url_enc(ig_id));
+    let published = graph_post_form(
+        &pub_url,
+        &[("creation_id", container_id), ("access_token", tok)],
+    )?;
+    Ok(json!({
+        "ok": true,
+        "platform": "instagram",
+        "id": published["id"].as_str().unwrap_or(""),
+        "container_id": container_id,
+        "photo_id": photo_id
+    }))
+}
+
+/// Publishes an Instagram Reel from a public HTTPS MP4 URL via Meta Graph API containers.
+pub fn publish_instagram_reel_url(
+    ig_user_id: &str,
+    page_token: &str,
+    video_url: &str,
+    caption: &str,
+) -> Result<Value, String> {
+    let ig_id = ig_user_id.trim();
+    if ig_id.is_empty() {
+        return Err("Instagram Business account is not connected.".into());
+    }
+    let clean_url = validate_ig_video_url(video_url)?;
+    let tok = page_token.trim();
+    let create_url = format!("{GRAPH_BASE}/{}/media", url_enc(ig_id));
+    let created = graph_post_form(
+        &create_url,
+        &[
+            ("media_type", "REELS"),
+            ("video_url", &clean_url),
+            ("caption", caption.trim()),
+            ("access_token", tok),
+        ],
+    )?;
+    let container_id = created["id"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "Instagram did not return a Reel container ID.".to_string())?;
+    let mut ready = false;
+    for _ in 0..15 {
+        let st_url = format!(
+            "{GRAPH_BASE}/{}?fields=status_code&access_token={}",
+            url_enc(container_id),
+            url_enc(tok)
+        );
+        if let Ok(st) = graph_get(&st_url) {
+            match st["status_code"].as_str().unwrap_or("") {
+                "FINISHED" => {
+                    ready = true;
+                    break;
+                }
+                "ERROR" => return Err("Instagram failed processing this Reel video URL.".into()),
+                _ => {}
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_secs(3));
+    }
+    if !ready {
+        return Err("Instagram Reel container is still processing. Try again in a moment.".into());
+    }
+    let pub_url = format!("{GRAPH_BASE}/{}/media_publish", url_enc(ig_id));
+    let published = graph_post_form(
+        &pub_url,
+        &[("creation_id", container_id), ("access_token", tok)],
+    )?;
+    Ok(json!({
+        "ok": true,
+        "platform": "instagram",
+        "kind": "reel",
+        "id": published["id"].as_str().unwrap_or(""),
+        "container_id": container_id
+    }))
 }
 
 pub fn publish(page_id: &str, page_token: &str, req: &PublishReq, now_unix: i64) -> Result<Value, String> {
@@ -975,5 +1137,13 @@ mod tests {
         assert_eq!(norm[0]["format"], "Reel 9:16");
         assert_eq!(norm[0]["views"], 3120);
         assert_eq!(norm[0]["impressions"], 3120);
+    }
+
+    #[test]
+    fn validate_ig_video_url_requires_https() {
+        assert!(validate_ig_video_url("https://cdn.example.com/reel.mp4").is_ok());
+        assert!(validate_ig_video_url("http://cdn.example.com/reel.mp4").is_err());
+        assert!(validate_ig_video_url("file:///C:/reel.mp4").is_err());
+        assert!(validate_ig_video_url("").is_err());
     }
 }

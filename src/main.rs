@@ -125,6 +125,10 @@ struct Config {
     fb_app_secret_dpapi: String,
     fb_page_id: String,
     fb_page_name: String,
+    #[serde(default)]
+    ig_user_id: String,
+    #[serde(default)]
+    ig_username: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     fb_page_token: String,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -185,6 +189,8 @@ impl Default for Config {
             fb_app_secret_dpapi: String::new(),
             fb_page_id: String::new(),
             fb_page_name: String::new(),
+            ig_user_id: String::new(),
+            ig_username: String::new(),
             fb_page_token: String::new(),
             fb_page_token_dpapi: String::new(),
             fb_synced: 0,
@@ -959,6 +965,9 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                     "fb_connected": !c.fb_page_token.is_empty() && !c.fb_page_id.is_empty(),
                     "fb_page_id": c.fb_page_id,
                     "fb_page_name": c.fb_page_name,
+                    "ig_connected": !c.ig_user_id.is_empty() && !c.fb_page_token.is_empty(),
+                    "ig_user_id": c.ig_user_id,
+                    "ig_username": c.ig_username,
                     "fb_app_id": c.fb_app_id,
                     "has_fb_secret": !c.fb_app_secret.is_empty(),
                     "fb_token_hint": c.fb_page_token.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect::<String>(),
@@ -1524,6 +1533,8 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                     c.fb_app_secret = app_secret;
                     c.fb_page_id = res.page_id.clone();
                     c.fb_page_name = res.page_name.clone();
+                    c.ig_user_id = res.ig_user_id.clone();
+                    c.ig_username = res.ig_username.clone();
                     c.fb_page_token = res.page_token;
                     if let Err(e) = save_config(dir, &c) {
                         return respond_json(req, 500, json!({"error": e}));
@@ -1532,6 +1543,8 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                         "ok": true,
                         "page_id": res.page_id,
                         "page_name": res.page_name,
+                        "ig_user_id": res.ig_user_id,
+                        "ig_username": res.ig_username,
                         "followers_count": res.followers_count,
                         "pages": res.pages
                     }))
@@ -1545,6 +1558,8 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
             c.fb_page_token_dpapi.clear();
             c.fb_page_id.clear();
             c.fb_page_name.clear();
+            c.ig_user_id.clear();
+            c.ig_username.clear();
             c.fb_app_secret.clear();
             c.fb_app_secret_dpapi.clear();
             c.fb_synced = 0;
@@ -1645,6 +1660,13 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                 video_path = Some(p);
             }
 
+            let also_ig = v["also_instagram"].as_bool() == Some(true);
+            let ig_img = if also_ig && kind == "photo" && !c.ig_user_id.is_empty() {
+                image_bytes.clone()
+            } else {
+                None
+            };
+            let ig_cap = message.clone();
             let preq = facebook::PublishReq {
                 kind,
                 title,
@@ -1655,8 +1677,81 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                 video_path,
             };
             match facebook::publish(&c.fb_page_id, &c.fb_page_token, &preq, now() as i64) {
-                Ok(res) => respond_json(req, 200, res),
+                Ok(mut res) => {
+                    if let Some((bytes, fname, ct)) = ig_img {
+                        match facebook::publish_instagram_photo(&c.fb_page_id, &c.ig_user_id, &c.fb_page_token, &bytes, &fname, &ct, &ig_cap) {
+                            Ok(ig_res) => {
+                                if let Some(obj) = res.as_object_mut() {
+                                    obj.insert("ig_result".into(), ig_res);
+                                }
+                            }
+                            Err(ig_err) => {
+                                if let Some(obj) = res.as_object_mut() {
+                                    obj.insert("ig_warning".into(), json!(ig_err));
+                                }
+                            }
+                        }
+                    }
+                    respond_json(req, 200, res)
+                }
                 Err(e) => respond_json(req, 400, json!({"error": e})),
+            }
+        }
+        (Method::Post, "/api/ig/publish") => {
+            let v = match read_json(&mut req, 25 * 1024 * 1024) {
+                Ok(v) => v,
+                Err(e) => return respond_json(req, 400, json!({"error": e})),
+            };
+            let c = cfg.lock().unwrap().clone();
+            if c.fb_page_id.is_empty() || c.fb_page_token.is_empty() || c.ig_user_id.is_empty() {
+                return respond_json(req, 400, json!({"error": "Instagram Business account is not linked. Connect your Facebook Page with a linked IG Business account in Settings -> Channel."}));
+            }
+            let kind = v["kind"].as_str().unwrap_or("photo");
+            let caption = v["message"].as_str().unwrap_or("").trim().to_string();
+            if kind == "reel" {
+                let video_url = v["video_url"].as_str().unwrap_or("");
+                match facebook::publish_instagram_reel_url(&c.ig_user_id, &c.fb_page_token, video_url, &caption) {
+                    Ok(res) => respond_json(req, 200, res),
+                    Err(e) => respond_json(req, 400, json!({"error": e})),
+                }
+            } else {
+                let img = if let Some(durl) = v["image_data_url"].as_str().filter(|s| !s.is_empty()) {
+                    facebook::decode_data_url_image(durl)
+                } else if let Some(rel) = v["media_rel"].as_str().filter(|s| !s.is_empty()) {
+                    let r = rel.trim().replace('\\', "/");
+                    let mut cur = pack::root(dir);
+                    let mut ok = !r.is_empty() && !r.starts_with('/') && !r.contains(':') && !r.contains("..");
+                    for seg in r.split('/').filter(|s| !s.is_empty()) {
+                        if !video::valid_file(seg) && !video::valid_name(seg) {
+                            ok = false;
+                            break;
+                        }
+                        cur = cur.join(seg);
+                    }
+                    if ok && cur.is_file() {
+                        match fs::read(&cur) {
+                            Ok(b) => {
+                                let fname = cur.file_name().and_then(|s| s.to_str()).unwrap_or("card.png").to_string();
+                                let ct = video::image_type(&fname).unwrap_or("image/png").to_string();
+                                Ok((b, fname, ct))
+                            }
+                            Err(e) => Err(format!("Could not read image: {e}")),
+                        }
+                    } else {
+                        Err("Selected image file could not be found safely.".into())
+                    }
+                } else {
+                    Err("Provide a Photo Card canvas image or select an image file.".into())
+                };
+                match img {
+                    Ok((bytes, fname, ct)) => {
+                        match facebook::publish_instagram_photo(&c.fb_page_id, &c.ig_user_id, &c.fb_page_token, &bytes, &fname, &ct, &caption) {
+                            Ok(res) => respond_json(req, 200, res),
+                            Err(e) => respond_json(req, 400, json!({"error": e})),
+                        }
+                    }
+                    Err(e) => respond_json(req, 400, json!({"error": e})),
+                }
             }
         }
         (Method::Post, "/api/fb/comment") => {
@@ -2077,24 +2172,37 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
             if !has_kie && !has_gem {
                 return respond_json(req, 400, json!({"error": "Set a KIE.ai or Gemini image key in Settings to auto-fill missing shot visuals."}));
             }
-            let bible = load_visual_bible(&vdir);
-            let hero_bytes = if use_ref {
-                find_hero_ref(&vdir).and_then(|(fname, mime)| {
-                    fs::read(img_dir.join(&fname)).ok().map(|b| (b, mime))
-                })
+            let ref_slot = normalize_bible_slot(v["ref_slot"].as_str().unwrap_or("primary"));
+            let raw_bible = load_visual_bible(&vdir);
+            let combined_bible = raw_bible.as_ref().map(|b| build_ref_bible_for_shot(b, ref_slot));
+            let hero_refs: Vec<(Vec<u8>, &'static str)> = if use_ref {
+                let wanted: &[&str] = match ref_slot {
+                    "both" => &["primary", "secondary"],
+                    "secondary" => &["secondary"],
+                    "environment" => &["environment"],
+                    _ => &["primary"],
+                };
+                wanted
+                    .iter()
+                    .filter_map(|sl| {
+                        find_hero_ref_slot(&vdir, sl).and_then(|(fname, mime)| {
+                            fs::read(img_dir.join(&fname)).ok().map(|b| (b, mime))
+                        })
+                    })
+                    .collect()
             } else {
-                None
+                Vec::new()
             };
-            let final_prompt = build_documentary_shot_prompt(&prompt, topic, style, bible.as_ref());
-            // When a Hero Reference image is locked and Gemini image key exists, prefer Gemini multimodal reference lock unless user explicitly forced KIE.
+            let final_prompt = build_documentary_shot_prompt(&prompt, topic, style, combined_bible.as_ref());
+            // When Hero Reference image(s) are locked and Gemini image key exists, prefer Gemini multimodal reference lock unless user explicitly forced KIE.
             let prefer_kie = has_kie && (prov == "kie" || !has_gem);
             let (mut model, mut used_prov, mut made) = if prefer_kie {
                 let m = kie::image_model(&c);
                 (m.clone(), "kie", kie::image(&c.kie_key, &m, &final_prompt))
             } else {
                 let m = gemini::image_model(&c);
-                let ref_arg = hero_bytes.as_ref().map(|(b, mime)| (b.as_slice(), *mime));
-                (m.clone(), if ref_arg.is_some() { "gemini-ref" } else { "gemini" }, gemini::image_with_ref(&c.image_key, &m, &final_prompt, ref_arg))
+                let ref_slices: Vec<(&[u8], &str)> = hero_refs.iter().map(|(b, mime)| (b.as_slice(), *mime)).collect();
+                (m.clone(), if !ref_slices.is_empty() { "gemini-ref" } else { "gemini" }, gemini::image_with_refs(&c.image_key, &m, &final_prompt, &ref_slices))
             };
             if made.is_err() && !prefer_kie && has_kie {
                 let m = kie::image_model(&c);
@@ -2106,12 +2214,186 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                 Ok((bytes, ext)) => {
                     let fname = format!("shot-{slug}.{ext}");
                     match write_atomic(&img_dir.join(&fname), &bytes) {
-                        Ok(()) => respond_json(req, 200, json!({"file": fname, "sub": video::SUBS[2], "provider": used_prov, "ref_locked": hero_bytes.is_some()})),
+                        Ok(()) => respond_json(req, 200, json!({"file": fname, "sub": video::SUBS[2], "provider": used_prov, "ref_locked": !hero_refs.is_empty(), "ref_count": hero_refs.len(), "ref_slot": ref_slot})),
                         Err(e) => respond_json(req, 500, json!({"error": format!("Could not save {fname}: {e}")})),
                     }
                 }
                 Err(e) => respond_json(req, 502, json!({"error": e, "model": model})),
             }
+        }
+        (Method::Post, "/api/edit/animate-shot") => {
+            let v = match read_json(&mut req, 32 * 1024) {
+                Ok(v) => v,
+                Err(e) => return respond_json(req, 400, json!({"error": e})),
+            };
+            let folder = v["folder"].as_str().unwrap_or("");
+            if !video::valid_name(folder) {
+                return respond_json(req, 400, json!({"error": "Invalid video folder name."}));
+            }
+            let slug: String = v["shot"].as_str().unwrap_or("").trim().replace('.', "-").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
+            if slug.is_empty() || slug.len() > 24 {
+                return respond_json(req, 400, json!({"error": "Invalid shot number."}));
+            }
+            let c = cfg.lock().unwrap().clone();
+            if c.kie_key.is_empty() {
+                return respond_json(req, 400, json!({"error": "Set a KIE.ai API key in Settings to animate shots with Veo 3.1 Image-to-Video."}));
+            }
+            let vdir = pack::root(dir).join(folder);
+            let clip_dir = vdir.join(video::SUBS[3]);
+            if let Err(e) = fs::create_dir_all(&clip_dir) {
+                return respond_json(req, 500, json!({"error": format!("Could not open 04 Video clips: {}", video::why(&e))}));
+            }
+            let raw_prompt = v["prompt"].as_str().unwrap_or("").trim();
+            let topic = v["topic"].as_str().unwrap_or("").trim();
+            let style = v["style"].as_str().unwrap_or("").trim();
+            let bible = load_visual_bible(&vdir);
+            let base_prompt = if raw_prompt.is_empty() {
+                format!("{topic} in natural habitat")
+            } else {
+                raw_prompt.to_string()
+            };
+            let motion_prompt = format!(
+                "Subtle cinematic paleontology wildlife documentary camera motion, natural breathing, atmospheric dust/mist drift, smooth slow tracking shot, zero morphing artifacts, zero text. {}",
+                build_documentary_shot_prompt(&base_prompt, topic, style, bible.as_ref())
+            );
+            let src_file = v["file"].as_str().unwrap_or("");
+            let src_sub = v["sub"].as_str().unwrap_or(video::SUBS[2]);
+            let src_bytes = if !src_file.is_empty() && video::valid_file(src_file) && [video::SUBS[2], video::SUBS[3]].contains(&src_sub) {
+                let p = vdir.join(src_sub).join(src_file);
+                fs::read(&p).ok().and_then(|b| {
+                    let (_, _, ext) = inspect_image_geometry(&b);
+                    let mime = match ext {
+                        "png" => "image/png",
+                        "jpg" => "image/jpeg",
+                        "webp" => "image/webp",
+                        _ => return None,
+                    };
+                    Some((b, format!("shot-{slug}.{ext}"), mime))
+                })
+            } else {
+                None
+            };
+            let made = if let Some((bytes, fname, mime)) = src_bytes {
+                kie::animate_image(&c.kie_key, &bytes, &fname, mime, &motion_prompt)
+            } else {
+                kie::clip(&c.kie_key, &motion_prompt).map(|(b, cr)| (b, cr, "veo3-t2v"))
+            };
+            match made {
+                Ok((mp4, credits, mode)) => {
+                    let out_name = format!("clip-{slug}.mp4");
+                    let out_path = clip_dir.join(&out_name);
+                    if out_path.is_file() {
+                        let rem = clip_dir.join("_removed");
+                        if fs::create_dir_all(&rem).is_ok() {
+                            let dst = video::free_path(&rem, &out_name, |p| p.exists());
+                            let _ = fs::rename(&out_path, &dst);
+                        }
+                    }
+                    match write_atomic(&out_path, &mp4) {
+                        Ok(()) => respond_json(req, 200, json!({"ok": true, "file": out_name, "sub": video::SUBS[3], "mode": mode, "credits": credits})),
+                        Err(e) => respond_json(req, 500, json!({"error": format!("Could not save {out_name}: {e}")})),
+                    }
+                }
+                Err(e) => respond_json(req, 502, json!({"error": e})),
+            }
+        }
+        (Method::Post, "/api/thumb/critique") => {
+            let v = match read_json(&mut req, 16 * 1024 * 1024) {
+                Ok(v) => v,
+                Err(e) => return respond_json(req, 400, json!({"error": e})),
+            };
+            let title = v["title"].as_str().unwrap_or("").trim();
+            let thumb_text = v["thumb_text"].as_str().unwrap_or("").trim();
+            let topic = v["topic"].as_str().unwrap_or("").trim();
+            let img_bytes = if let Some(durl) = v["image_data_url"].as_str().filter(|s| !s.is_empty()) {
+                facebook::decode_data_url_image(durl).map(|(b, _, _)| b)
+            } else {
+                let folder = v["folder"].as_str().unwrap_or("");
+                let file = v["file"].as_str().unwrap_or("");
+                if video::valid_name(folder) && video::valid_file(file) {
+                    fs::read(pack::root(dir).join(folder).join(video::SUBS[5]).join(file)).map_err(|e| format!("Could not read thumbnail: {e}"))
+                } else {
+                    Err("Provide a rendered thumbnail preview or pick a saved thumbnail file.".into())
+                }
+            };
+            let Ok(bytes) = img_bytes else {
+                return respond_json(req, 400, json!({"error": img_bytes.unwrap_err()}));
+            };
+            let (w, h, ext) = inspect_image_geometry(&bytes);
+            let mime = match ext {
+                "png" => "image/png",
+                "webp" => "image/webp",
+                _ => "image/jpeg",
+            };
+            let mut warnings: Vec<String> = Vec::new();
+            let words = thumb_text.split_whitespace().count();
+            if w > 0 && w < 1280 {
+                warnings.push(format!("Low resolution ({w}x{h}px). Aim for 1280x720 or higher."));
+            }
+            if w > 0 && h > 0 {
+                let ratio = w as f64 / h as f64;
+                if (ratio - 16.0 / 9.0).abs() > 0.12 {
+                    warnings.push(format!("Aspect ratio is {:.2}:1 (YouTube expects 16:9).", ratio));
+                }
+            }
+            if words > 4 {
+                warnings.push(format!("Thumbnail text has {words} words. Keep it to 4 words or fewer for phone legibility."));
+            }
+            if title.chars().count() > 60 {
+                warnings.push(format!("Title is {} chars. Trim under 60 chars to avoid truncation.", title.chars().count()));
+            }
+            let c = cfg.lock().unwrap().clone();
+            let vision_key = if !c.gemini_key.is_empty() {
+                c.gemini_key.as_str()
+            } else if !c.image_key.is_empty() {
+                c.image_key.as_str()
+            } else {
+                ""
+            };
+            let vision_model = if !c.gemini_model.is_empty() {
+                c.gemini_model.clone()
+            } else {
+                "gemini-2.5-flash".to_string()
+            };
+            if !vision_key.is_empty() {
+                if let Ok(ai) = gemini::critique_thumbnail(vision_key, &vision_model, &bytes, mime, title, thumb_text, topic) {
+                    let score = ai["score"].as_i64().unwrap_or(7).clamp(1, 10);
+                    let mut fixes: Vec<String> = ai["fixes"]
+                        .as_array()
+                        .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+                        .unwrap_or_default();
+                    for wn in &warnings {
+                        if !fixes.contains(wn) {
+                            fixes.push(wn.clone());
+                        }
+                    }
+                    return respond_json(req, 200, json!({
+                        "ok": true,
+                        "mode": "ai+geometry",
+                        "width": w,
+                        "height": h,
+                        "score": score,
+                        "readability_168px": ai["readability_168px"].as_str().unwrap_or(if words <= 4 { "Pass" } else { "Borderline" }),
+                        "contrast": ai["contrast"].as_str().unwrap_or(""),
+                        "curiosity_gap": ai["curiosity_gap"].as_str().unwrap_or(""),
+                        "fixes": fixes,
+                        "warnings": warnings,
+                    }));
+                }
+            }
+            let base_score = (10i64 - (warnings.len() as i64) * 2).clamp(3, 9);
+            respond_json(req, 200, json!({
+                "ok": true,
+                "mode": "geometry",
+                "width": w,
+                "height": h,
+                "score": base_score,
+                "readability_168px": if words <= 4 { "Pass" } else { "Borderline" },
+                "contrast": "Add a Gemini API key in Settings for full visual contrast & focal-point scoring.",
+                "curiosity_gap": if !thumb_text.is_empty() && !title.is_empty() { "Check that text complements (does not repeat) your title." } else { "Add a concise 2-4 word thumbnail hook." },
+                "fixes": warnings.clone(),
+                "warnings": warnings,
+            }))
         }
         (Method::Post, "/api/edit/hero-ref") => {
             let v = match read_json(&mut req, 32 * 1024) {
@@ -2128,8 +2410,10 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
             if let Err(e) = fs::create_dir_all(&img_dir) {
                 return respond_json(req, 500, json!({"error": format!("Could not open 03 Images: {}", video::why(&e))}));
             }
+            let slot = normalize_bible_slot(v["slot"].as_str().unwrap_or("primary"));
+            let stem = hero_ref_slot_stem(slot);
             let save_bible = |v: &Value, file: &str| {
-                let bible = json!({
+                let entry = json!({
                     "species": v["species"].as_str().unwrap_or("").trim().chars().take(120).collect::<String>(),
                     "appearance": v["appearance"].as_str().unwrap_or("").trim().chars().take(800).collect::<String>(),
                     "lighting": v["lighting"].as_str().unwrap_or("").trim().chars().take(400).collect::<String>(),
@@ -2137,18 +2421,19 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                     "file": file,
                     "updated_at": now(),
                 });
+                let bible = merge_visual_bible_slot(&vdir, slot, entry);
                 let _ = write_atomic(&img_dir.join("_visual-bible.json"), bible.to_string().as_bytes());
                 bible
             };
             match action {
                 "clear" => {
-                    let removed = archive_hero_ref(&vdir);
-                    respond_json(req, 200, json!({"ok": true, "removed": removed}))
+                    let removed = archive_hero_ref_slot(&vdir, slot);
+                    respond_json(req, 200, json!({"ok": true, "slot": slot, "removed": removed}))
                 }
                 "save_bible" => {
-                    let existing = find_hero_ref(&vdir).map(|(f, _)| f).unwrap_or_default();
+                    let existing = find_hero_ref_slot(&vdir, slot).map(|(f, _)| f).unwrap_or_default();
                     let bible = save_bible(&v, &existing);
-                    respond_json(req, 200, json!({"ok": true, "file": existing, "bible": bible}))
+                    respond_json(req, 200, json!({"ok": true, "slot": slot, "file": existing, "bible": bible}))
                 }
                 "promote" => {
                     let sub = v["sub"].as_str().unwrap_or("");
@@ -2162,24 +2447,28 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                     };
                     let (_, _, det_ext) = inspect_image_geometry(&bytes);
                     let ext = if det_ext == "bin" { "png" } else { det_ext };
-                    archive_hero_ref(&vdir);
-                    let dst_name = format!("_hero-ref.{ext}");
+                    archive_hero_ref_slot(&vdir, slot);
+                    let dst_name = format!("{stem}.{ext}");
                     if let Err(e) = write_atomic(&img_dir.join(&dst_name), &bytes) {
                         return respond_json(req, 500, json!({"error": format!("Could not save {dst_name}: {e}")}));
                     }
-                    let mut bible = load_visual_bible(&vdir).unwrap_or_else(|| json!({}));
-                    if let Some(obj) = bible.as_object_mut() {
-                        if let Some(sp) = v["species"].as_str().filter(|s| !s.trim().is_empty()) {
-                            obj.insert("species".into(), json!(sp.trim()));
-                        }
-                        if let Some(lt) = v["lighting"].as_str().filter(|s| !s.trim().is_empty()) {
-                            obj.insert("lighting".into(), json!(lt.trim()));
-                        }
-                        obj.insert("file".into(), json!(dst_name));
-                        obj.insert("updated_at".into(), json!(now()));
-                    }
+                    let prev_slot = load_visual_bible(&vdir)
+                        .and_then(|b| b["slots"][slot].clone().as_object().cloned())
+                        .unwrap_or_default();
+                    let sp = v["species"].as_str().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| prev_slot.get("species").and_then(|x| x.as_str()).unwrap_or(""));
+                    let app = prev_slot.get("appearance").and_then(|x| x.as_str()).unwrap_or("");
+                    let lt = v["lighting"].as_str().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| prev_slot.get("lighting").and_then(|x| x.as_str()).unwrap_or(""));
+                    let entry = json!({
+                        "species": sp.trim(),
+                        "appearance": app.trim(),
+                        "lighting": lt.trim(),
+                        "palette": prev_slot.get("palette").and_then(|x| x.as_str()).unwrap_or(""),
+                        "file": dst_name,
+                        "updated_at": now(),
+                    });
+                    let bible = merge_visual_bible_slot(&vdir, slot, entry);
                     let _ = write_atomic(&img_dir.join("_visual-bible.json"), bible.to_string().as_bytes());
-                    respond_json(req, 200, json!({"ok": true, "file": dst_name, "sub": video::SUBS[2], "bible": bible}))
+                    respond_json(req, 200, json!({"ok": true, "slot": slot, "file": dst_name, "sub": video::SUBS[2], "bible": bible}))
                 }
                 _ => {
                     let species = v["species"].as_str().unwrap_or("").trim();
@@ -2196,13 +2485,23 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                     if !has_kie && !has_gem {
                         return respond_json(req, 400, json!({"error": "Set a KIE.ai or Gemini image key in Settings to generate a Hero Reference."}));
                     }
-                    let prompt = format!(
-                        "16:9 widescreen paleontology character reference plate (Prehistoric Planet / BBC Earth realism), crystal-clear neutral daylight study showing full body profile and distinctive anatomy of {species}. Traits: {appearance}. Visual look: {lighting}. Color palette: {palette}. Clean natural habitat backdrop, zero text, zero labels, zero watermark.",
-                        species = if species.is_empty() { "prehistoric animal" } else { species },
-                        appearance = if appearance.is_empty() { "scientifically accurate musculoskeletal anatomy and natural skin/fur texture" } else { appearance },
-                        lighting = if lighting.is_empty() { "cinematic natural documentary daylight, sharp detail" } else { lighting },
-                        palette = if palette.is_empty() { "earthy natural documentary tones" } else { palette },
-                    );
+                    let prompt = if slot == "environment" {
+                        format!(
+                            "16:9 widescreen paleontology establishing biome plate (Prehistoric Planet / BBC Earth realism), atmospheric wide vista of {species}. Terrain & flora details: {appearance}. Visual look: {lighting}. Color palette: {palette}. Zero animals in foreground, zero text, zero watermark.",
+                            species = if species.is_empty() { "ancient prehistoric landscape" } else { species },
+                            appearance = if appearance.is_empty() { "scientifically plausible prehistoric terrain, rivers, rocks, and vegetation" } else { appearance },
+                            lighting = if lighting.is_empty() { "cinematic natural documentary daylight, sharp detail" } else { lighting },
+                            palette = if palette.is_empty() { "earthy natural documentary tones" } else { palette },
+                        )
+                    } else {
+                        format!(
+                            "16:9 widescreen paleontology character reference plate (Prehistoric Planet / BBC Earth realism), crystal-clear neutral daylight study showing full body profile and distinctive anatomy of {species}. Traits: {appearance}. Visual look: {lighting}. Color palette: {palette}. Clean natural habitat backdrop, zero text, zero labels, zero watermark.",
+                            species = if species.is_empty() { "prehistoric animal" } else { species },
+                            appearance = if appearance.is_empty() { "scientifically accurate musculoskeletal anatomy and natural skin/fur texture" } else { appearance },
+                            lighting = if lighting.is_empty() { "cinematic natural documentary daylight, sharp detail" } else { lighting },
+                            palette = if palette.is_empty() { "earthy natural documentary tones" } else { palette },
+                        )
+                    };
                     let prefer_kie = has_kie && (prov != "gemini" || !has_gem);
                     let mut made = if prefer_kie {
                         kie::image(&c.kie_key, &kie::image_model(&c), &prompt)
@@ -2214,12 +2513,12 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                     }
                     match made {
                         Ok((bytes, ext)) => {
-                            archive_hero_ref(&vdir);
-                            let fname = format!("_hero-ref.{ext}");
+                            archive_hero_ref_slot(&vdir, slot);
+                            let fname = format!("{stem}.{ext}");
                             match write_atomic(&img_dir.join(&fname), &bytes) {
                                 Ok(()) => {
                                     let bible = save_bible(&v, &fname);
-                                    respond_json(req, 200, json!({"ok": true, "file": fname, "sub": video::SUBS[2], "bible": bible}))
+                                    respond_json(req, 200, json!({"ok": true, "slot": slot, "file": fname, "sub": video::SUBS[2], "bible": bible}))
                                 }
                                 Err(e) => respond_json(req, 500, json!({"error": format!("Could not save {fname}: {e}")})),
                             }
@@ -2234,6 +2533,9 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
             if !video::valid_name(&folder) {
                 return respond_json(req, 400, json!({"error": "Invalid video folder name."}));
             }
+            let slot_q = query_param(req.url(), "slot").unwrap_or_else(|| "primary".into());
+            let slot = normalize_bible_slot(&slot_q);
+            let stem = hero_ref_slot_stem(slot);
             let species = query_param(req.url(), "species").unwrap_or_default();
             let lighting = query_param(req.url(), "lighting").unwrap_or_default();
             let mut bytes = Vec::new();
@@ -2253,27 +2555,29 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
             if let Err(e) = fs::create_dir_all(&img_dir) {
                 return respond_json(req, 500, json!({"error": format!("Could not open 03 Images: {}", video::why(&e))}));
             }
-            archive_hero_ref(&vdir);
-            let fname = format!("_hero-ref.{det_ext}");
+            archive_hero_ref_slot(&vdir, slot);
+            let fname = format!("{stem}.{det_ext}");
             if let Err(e) = write_atomic(&img_dir.join(&fname), &bytes) {
                 return respond_json(req, 500, json!({"error": format!("Could not save {fname}: {e}")}));
             }
-            let mut bible = load_visual_bible(&vdir).unwrap_or_else(|| json!({}));
-            if let Some(obj) = bible.as_object_mut() {
-                let sp = species.trim();
-                let lt = lighting.trim();
-                if !sp.is_empty() {
-                    obj.insert("species".into(), json!(sp.chars().take(120).collect::<String>()));
-                }
-                if !lt.is_empty() {
-                    obj.insert("lighting".into(), json!(lt.chars().take(400).collect::<String>()));
-                }
-                obj.insert("file".into(), json!(fname));
-                obj.insert("updated_at".into(), json!(now()));
-            }
+            let prev_slot = load_visual_bible(&vdir)
+                .and_then(|b| b["slots"][slot].clone().as_object().cloned())
+                .unwrap_or_default();
+            let sp = if !species.trim().is_empty() { species.trim().to_string() } else { prev_slot.get("species").and_then(|x| x.as_str()).unwrap_or("").to_string() };
+            let lt = if !lighting.trim().is_empty() { lighting.trim().to_string() } else { prev_slot.get("lighting").and_then(|x| x.as_str()).unwrap_or("").to_string() };
+            let entry = json!({
+                "species": sp.chars().take(120).collect::<String>(),
+                "appearance": prev_slot.get("appearance").and_then(|x| x.as_str()).unwrap_or(""),
+                "lighting": lt.chars().take(400).collect::<String>(),
+                "palette": prev_slot.get("palette").and_then(|x| x.as_str()).unwrap_or(""),
+                "file": fname,
+                "updated_at": now(),
+            });
+            let bible = merge_visual_bible_slot(&vdir, slot, entry);
             let _ = write_atomic(&img_dir.join("_visual-bible.json"), bible.to_string().as_bytes());
             respond_json(req, 200, json!({
                 "ok": true,
+                "slot": slot,
                 "file": fname,
                 "sub": video::SUBS[2],
                 "width": w,
@@ -2909,16 +3213,34 @@ fn archive_shot_files(vdir: &Path, slug: &str) -> Vec<String> {
     moved
 }
 
-/// Finds the episode's locked Hero Reference image in `03 Images` (`_hero-ref.{png,jpg,jpeg,webp}`).
-fn find_hero_ref(vdir: &Path) -> Option<(String, &'static str)> {
+fn normalize_bible_slot(slot: &str) -> &'static str {
+    match slot.trim() {
+        "secondary" => "secondary",
+        "environment" => "environment",
+        "both" => "both",
+        _ => "primary",
+    }
+}
+
+fn hero_ref_slot_stem(slot: &str) -> &'static str {
+    match slot.trim() {
+        "secondary" => "_hero-ref-secondary",
+        "environment" => "_hero-ref-environment",
+        _ => "_hero-ref",
+    }
+}
+
+/// Finds the episode's locked Hero Reference image for a Visual Bible slot (`primary`, `secondary`, `environment`).
+fn find_hero_ref_slot(vdir: &Path, slot: &str) -> Option<(String, &'static str)> {
     let img_dir = vdir.join(video::SUBS[2]);
+    let stem = hero_ref_slot_stem(slot);
     for (ext, mime) in [
         ("png", "image/png"),
         ("jpg", "image/jpeg"),
         ("jpeg", "image/jpeg"),
         ("webp", "image/webp"),
     ] {
-        let name = format!("_hero-ref.{ext}");
+        let name = format!("{stem}.{ext}");
         if img_dir.join(&name).is_file() {
             return Some((name, mime));
         }
@@ -2931,11 +3253,74 @@ fn load_visual_bible(vdir: &Path) -> Option<Value> {
     fs::read_to_string(p).ok().and_then(|s| serde_json::from_str(&s).ok()).filter(|v: &Value| v.is_object())
 }
 
-fn archive_hero_ref(vdir: &Path) -> Vec<String> {
+fn merge_visual_bible_slot(vdir: &Path, slot: &str, entry: Value) -> Value {
+    let mut bible = load_visual_bible(vdir).unwrap_or_else(|| json!({}));
+    let key = match slot {
+        "secondary" => "secondary",
+        "environment" => "environment",
+        _ => "primary",
+    };
+    if let Some(obj) = bible.as_object_mut() {
+        if !obj.get("slots").is_some_and(|v| v.is_object()) {
+            obj.insert("slots".into(), json!({}));
+        }
+        if let Some(slots) = obj.get_mut("slots").and_then(|v| v.as_object_mut()) {
+            slots.insert(key.into(), entry.clone());
+        }
+        if key == "primary" {
+            for k in ["species", "appearance", "lighting", "palette", "file", "updated_at"] {
+                if let Some(val) = entry.get(k) {
+                    obj.insert(k.into(), val.clone());
+                }
+            }
+        }
+    }
+    bible
+}
+
+fn build_ref_bible_for_shot(bible: &Value, ref_slot: &str) -> Value {
+    let slot_val = |k: &str| -> Value {
+        if let Some(s) = bible["slots"].get(k).filter(|x| x.is_object()) {
+            s.clone()
+        } else if k == "primary" {
+            bible.clone()
+        } else {
+            Value::Null
+        }
+    };
+    match ref_slot {
+        "both" => {
+            let p = slot_val("primary");
+            let s = slot_val("secondary");
+            let sp = [p["species"].as_str().unwrap_or(""), s["species"].as_str().unwrap_or("")]
+                .into_iter()
+                .filter(|x| !x.trim().is_empty())
+                .collect::<Vec<_>>()
+                .join(" AND ");
+            let app = [p["appearance"].as_str().unwrap_or(""), s["appearance"].as_str().unwrap_or("")]
+                .into_iter()
+                .filter(|x| !x.trim().is_empty())
+                .collect::<Vec<_>>()
+                .join(" | Co-subject: ");
+            json!({
+                "species": sp,
+                "appearance": app,
+                "lighting": p["lighting"].as_str().or(s["lighting"].as_str()).unwrap_or(""),
+                "palette": p["palette"].as_str().unwrap_or("")
+            })
+        }
+        "secondary" => slot_val("secondary"),
+        "environment" => slot_val("environment"),
+        _ => slot_val("primary"),
+    }
+}
+
+fn archive_hero_ref_slot(vdir: &Path, slot: &str) -> Vec<String> {
     let mut moved = Vec::new();
     let sdir = vdir.join(video::SUBS[2]);
+    let stem = hero_ref_slot_stem(slot);
     for ext in ["png", "jpg", "jpeg", "webp"] {
-        let fname = format!("_hero-ref.{ext}");
+        let fname = format!("{stem}.{ext}");
         let src = sdir.join(&fname);
         if src.is_file() {
             let rem_dir = sdir.join("_removed");
@@ -3899,12 +4284,18 @@ mod gemini {
         })
     }
 
-    /// One 16:9 image, optionally guided by a Hero Reference image for creature continuity across shots.
-    pub fn image_with_ref(key: &str, model: &str, prompt: &str, ref_img: Option<(&[u8], &str)>) -> Result<(Vec<u8>, &'static str), String> {
+    /// One 16:9 image, optionally guided by 1-3 Hero Reference images for multi-subject creature continuity.
+    pub fn image_with_refs(key: &str, model: &str, prompt: &str, refs: &[(&[u8], &str)]) -> Result<(Vec<u8>, &'static str), String> {
         let mut parts = Vec::new();
-        let final_text = if let Some((bytes, mime)) = ref_img {
-            parts.push(json!({"inlineData": {"mimeType": mime, "data": base64_encode(bytes)}}));
-            format!("{prompt}\n\nCONTINUITY INSTRUCTION: Match the exact creature anatomy, fur/skin coloration, markings, proportions, and documentary realism of the subject shown in the attached hero reference image.")
+        let final_text = if !refs.is_empty() {
+            for (bytes, mime) in refs.iter().take(3) {
+                parts.push(json!({"inlineData": {"mimeType": mime, "data": base64_encode(bytes)}}));
+            }
+            if refs.len() == 1 {
+                format!("{prompt}\n\nCONTINUITY INSTRUCTION: Match the exact creature anatomy, fur/skin coloration, markings, proportions, and documentary realism of the subject shown in the attached hero reference image.")
+            } else {
+                format!("{prompt}\n\nCONTINUITY INSTRUCTION: Match the exact anatomy, markings, proportions, and relative scale of EACH creature/environment shown across the attached reference plates.")
+            }
         } else {
             prompt.to_string()
         };
@@ -3950,7 +4341,38 @@ mod gemini {
 
     /// One 16:9 image without reference attachment.
     pub fn image(key: &str, model: &str, prompt: &str) -> Result<(Vec<u8>, &'static str), String> {
-        image_with_ref(key, model, prompt, None)
+        image_with_refs(key, model, prompt, &[])
+    }
+
+    /// Multimodal CTR critic for YouTube documentary thumbnails at phone & desktop feed sizes.
+    pub fn critique_thumbnail(key: &str, model: &str, bytes: &[u8], mime: &str, title: &str, thumb_text: &str, topic: &str) -> Result<Value, String> {
+        let prompt = format!(
+            "Critique this YouTube paleontology documentary thumbnail for Click-Through Rate (CTR) on both mobile (168px wide) and desktop feeds.\nTitle: {title}\nOverlay text: {thumb_text}\nSubject: {topic}\nEvaluate: (1) instant subject readability at 168px width, (2) figure-ground contrast, (3) curiosity gap vs title (no repetition), (4) bottom-right timestamp collision risk.\nReply ONLY with valid JSON: {{\"score\":1-10,\"readability_168px\":\"Pass\"|\"Borderline\"|\"Fail\",\"contrast\":\"short 1-sentence note\",\"curiosity_gap\":\"short 1-sentence note\",\"fixes\":[\"concrete fix max 12 words\"]}}."
+        );
+        let resp = agent()
+            .post(&format!("{BASE}/models/{model}:generateContent"))
+            .set("x-goog-api-key", key)
+            .set("content-type", "application/json")
+            .send_json(json!({
+                "contents": [{"role": "user", "parts": [
+                    {"inlineData": {"mimeType": mime, "data": base64_encode(bytes)}},
+                    {"text": prompt}
+                ]}],
+                "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2, "maxOutputTokens": 400}
+            }));
+        let v: Value = match resp {
+            Ok(r) => r.into_json().map_err(|e| e.to_string())?,
+            Err(ureq::Error::Status(code, r)) => return Err(friendly(code, &r.into_string().unwrap_or_default())),
+            Err(e) => return Err(e.to_string()),
+        };
+        let txt: String = v["candidates"][0]["content"]["parts"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|p| p["thought"].as_bool() != Some(true))
+            .filter_map(|p| p["text"].as_str())
+            .collect();
+        serde_json::from_str::<Value>(&txt).map_err(|_| "Unreadable critique JSON".into())
     }
 
     /// Audits an episode visual against its narration prompt & wildlife documentary standards.
@@ -5240,6 +5662,54 @@ mod kie {
         let (url, credits) = poll_task(key, id, 60, "clip").map_err(|(_, e)| e)?;
         let bytes = download_video(&url)?;
         Ok((bytes, credits))
+    }
+
+    /// Uploads a local image via KIE file upload API so Veo I2V can animate it as the first frame.
+    pub fn upload_image_base64(key: &str, bytes: &[u8], filename: &str, mime: &str) -> Result<String, String> {
+        let body = json!({
+            "base64Data": format!("data:{mime};base64,{}", base64_encode(bytes)),
+            "uploadPath": "terra-studio",
+            "fileName": filename,
+        });
+        let resp = agent()
+            .post("https://kieai.redpandaai.co/api/file-base64-upload")
+            .set("Authorization", &format!("Bearer {key}"))
+            .set("content-type", "application/json")
+            .send_json(body);
+        let v: Value = match resp {
+            Ok(r) => r.into_json().map_err(|e| friendly(0, &e.to_string()))?,
+            Err(ureq::Error::Status(code, r)) => return Err(friendly(code, &r.into_string().unwrap_or_default())),
+            Err(e) => return Err(friendly(0, &e.to_string())),
+        };
+        for ptr in ["/data/downloadUrl", "/data/fileUrl", "/data/url", "/downloadUrl", "/fileUrl", "/url"] {
+            if let Some(u) = v.pointer(ptr).and_then(|x| x.as_str()).filter(|s| s.starts_with("https://")) {
+                return Ok(u.to_string());
+            }
+        }
+        Err("KIE.ai image upload did not return a download URL.".into())
+    }
+
+    /// Animates a static shot plate into an 8s 1080p MP4 via Veo 3.1 Lite Image-to-Video (gracefully falls back to T2V if upload fails).
+    pub fn animate_image(key: &str, bytes: &[u8], filename: &str, mime: &str, prompt: &str) -> Result<(Vec<u8>, Value, &'static str), String> {
+        if let Ok(img_url) = upload_image_base64(key, bytes, filename, mime) {
+            let input = json!({
+                "prompt": prompt,
+                "model": "veo3_lite",
+                "duration": 8,
+                "aspect_ratio": "16:9",
+                "resolution": "1080p",
+                "generation_type": "FIRST_AND_LAST_FRAMES_2_VIDEO",
+                "imageUrls": [img_url],
+            });
+            let tk = task_key("veo-3-1", &input);
+            if let Ok((url, credits)) = run_task(key, "veo-3-1", input, 600, "clip") {
+                if let Ok(mp4) = download_video(&url) {
+                    open_task(tk, None);
+                    return Ok((mp4, credits, "veo3-i2v"));
+                }
+            }
+        }
+        clip(key, prompt).map(|(mp4, credits)| (mp4, credits, "veo3-t2v"))
     }
 
     /// One 8 second 1080p clip with Veo 3.1 Lite, about 35 credits.
@@ -7157,13 +7627,30 @@ mod edit {
         let all_imgs = list(video::SUBS[2]);
         let imgs: Vec<String> = all_imgs
             .into_iter()
-            .filter(|f| !f.starts_with("_hero-ref.") && f != "_visual-bible.json")
+            .filter(|f| !f.starts_with("_hero-ref") && f != "_visual-bible.json")
             .collect();
-        let hero_file = find_hero_ref(&d).map(|(f, _)| f).unwrap_or_default();
         let bible = load_visual_bible(&d).unwrap_or(Value::Null);
+        let slot_obj = |slot: &str| {
+            let file = find_hero_ref_slot(&d, slot).map(|(f, _)| f).unwrap_or_default();
+            let sb = if let Some(v) = bible["slots"].get(slot).filter(|x| x.is_object()) {
+                v.clone()
+            } else if slot == "primary" {
+                bible.clone()
+            } else {
+                Value::Null
+            };
+            json!({"file": file, "sub": video::SUBS[2], "bible": sb})
+        };
+        let hero_refs = json!({
+            "primary": slot_obj("primary"),
+            "secondary": slot_obj("secondary"),
+            "environment": slot_obj("environment"),
+        });
+        let hero_file = hero_refs["primary"]["file"].as_str().unwrap_or("").to_string();
         Ok(json!({"folder": name, "dir": d.display().to_string(), "narration": narr_files, "narration_info": narr_info, "clips": clip_files,
             "infographics": ig_files, "clip_durations": clip_durs, "premiere": list(video::SUBS[7]), "images": imgs, "upload": list(video::SUBS[6]), "sounds": sounds,
             "hero_ref": {"file": hero_file, "sub": video::SUBS[2], "bible": bible},
+            "hero_refs": hero_refs,
             "dup_clips": dups, "library": lib.display().to_string(), "library_exists": lib.is_dir()}))
     }
 
@@ -8563,6 +9050,25 @@ mod tests {
         assert!(p.contains("Amphicyon ingens"));
         assert!(p.contains("slate-brown fur and scars"));
         assert!(p.contains("Predator stalking across plains"));
+    }
+
+    #[test]
+    fn hero_ref_slot_stem_and_combined_bible() {
+        assert_eq!(hero_ref_slot_stem("primary"), "_hero-ref");
+        assert_eq!(hero_ref_slot_stem("secondary"), "_hero-ref-secondary");
+        assert_eq!(hero_ref_slot_stem("environment"), "_hero-ref-environment");
+        assert_eq!(normalize_bible_slot("both"), "both");
+        assert_eq!(normalize_bible_slot("unknown"), "primary");
+        let b = json!({
+            "slots": {
+                "primary": {"species": "Enhydriodon", "appearance": "200kg otter", "lighting": "dawn mist"},
+                "secondary": {"species": "Early hominin", "appearance": "upright hominid", "lighting": "dawn mist"}
+            }
+        });
+        let combined = build_ref_bible_for_shot(&b, "both");
+        assert!(combined["species"].as_str().unwrap_or("").contains("Enhydriodon"));
+        assert!(combined["species"].as_str().unwrap_or("").contains("Early hominin"));
+        assert!(combined["appearance"].as_str().unwrap_or("").contains("Co-subject"));
     }
 
     #[test]

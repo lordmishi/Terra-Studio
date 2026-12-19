@@ -332,17 +332,26 @@
           <p class="note">The app adds the text, not the AI, so the letters are always right and can be changed without a new image.</p>
         </div>
         <div class="gphone" id="gen-phone" hidden>
+          <div class="gphone-bar">
+            <div class="chips">
+              <button type="button" class="btn ghost sm" id="gen-sim-theme" aria-pressed="false">Preview: Light Mode</button>
+              <button type="button" class="btn sm" id="gen-ctr-btn">AI CTR Critic</button>
+              <button type="button" class="btn ghost sm" id="gen-save-all">Save all 3 for Test &amp; Compare</button>
+            </div>
+            <span class="note" id="gen-sim-note">YouTube Mobile (168px) &amp; Desktop Feed Simulator</span>
+          </div>
           <div>
-            <h3>Check at phone size</h3>
-            <div class="gfeed" aria-label="How it looks on the YouTube home page">
-              <img id="gen-feed-img" alt="Chosen thumbnail as on the YouTube home page">
+            <h3>Check at phone / desktop size</h3>
+            <div class="gfeed" id="gen-feed-box" aria-label="How it looks on the YouTube home page">
+              <div class="gthumb-wrap"><img id="gen-feed-img" alt="Chosen thumbnail as on the YouTube home page"><span class="gthumb-dur">14:28</span></div>
               <div class="meta"><span class="av"></span><div><b id="gen-feed-title"></b><small id="gen-feed-ch"></small></div></div>
             </div>
           </div>
           <div>
-            <h3>Suggested-video size</h3>
-            <div class="gside"><img id="gen-side-img" alt="Chosen thumbnail at small size"><span id="gen-side-title"></span></div>
-            <p class="note">If the text is still readable this small, the thumbnail is fine. Save 2 or 3 versions for Test &amp; Compare in YouTube Studio.</p>
+            <h3>Suggested-video size (168px)</h3>
+            <div class="gside" id="gen-side-box"><div class="gthumb-wrap"><img id="gen-side-img" alt="Chosen thumbnail at small size"><span class="gthumb-dur">14:28</span></div><span id="gen-side-title"></span></div>
+            <div id="gen-ctr-out"></div>
+            <p class="note">Check bottom-right timestamp clearance and 4-word readability at 168px before uploading to Test &amp; Compare.</p>
             <p class="note" id="gen-saved"></p>
             <div class="chips"><button type="button" class="btn ghost" id="gen-folder">Open thumbnail folder</button></div>
           </div>
@@ -1372,6 +1381,10 @@
         <label for="fp-vtitle">Native video title (used for Native 3-5m Video)
           <input id="fp-vtitle" maxlength="140" placeholder="Optional video title">
         </label>
+      </div>
+      <div class="fp-ig-box" id="fp-ig-row" hidden>
+        <input type="checkbox" id="fp-also-ig">
+        <label for="fp-also-ig" id="fp-ig-label" style="margin:0;cursor:pointer">Also publish Photo Card to Instagram Business</label>
       </div>
       <div class="vd-tbar" style="margin:0;align-items:center"><label for="fp-caption" style="margin:0">Caption / Description</label><button type="button" class="btn ghost sm" id="fp-add-tags">+ Auto Hashtags</button></div>
       <textarea id="fp-caption" rows="5" required aria-label="Caption / Description" placeholder="English caption &amp; hashtags for your US &amp; global audience"></textarea>
@@ -3867,6 +3880,7 @@ async function vdPickTake(file){const id=mkId(),w=mkW(),t=(w.takes||[]).find(x=>
   renderDetail();$(`[data-take="${CSS.escape(file)}"]`)?.focus();job.className="status";job.textContent=`Take ${takesOf(id).length-takesOf(id).indexOf(takeInUse(id))} is now the voice over in use.`}
 function vdSelect(k,toHead){VD.step=k;VD.open=null;renderDetail();
   if(k==="check"&&lastNarr)scRender(lastNarr);
+  if(k==="upload"&&mkW().folder)ytUpScan();
   const pane=$("#vd-pane"),m=$("#main"),r=pane.getBoundingClientRect(),mr=m.getBoundingClientRect(),top=mr.top+($(".topbar")?.offsetHeight||0);
   if(r.top<top||r.top>mr.bottom-120)m.scrollTop+=r.top-top-8;
   if(toHead)$("#vd-step-h")?.focus()}
@@ -4050,9 +4064,12 @@ function renderGen(){const g=genW(),id=mkId(),cs=(g.concepts||[]).slice(0,3);gen
 async function paintGen(only){const g=genW();try{await document.fonts.load("800 100px Archivo")}catch{}
   for(const art of document.querySelectorAll("#gen-list .gth")){const i=+art.dataset.slot,cv=art.querySelector("canvas"),x=g.imgs?.[i];if(!cv||!x?.file||(only!=null&&only!==i))continue;
     try{drawThumb(cv,await loadImg(genUrl(x)),g.concepts[i]?.text,g.pos||"tl")}catch{drawThumb(cv,null,g.concepts[i]?.text,g.pos||"tl")}}}
+let genSimDark=false;
 function renderPhone(){const g=genW(),w=mkW(),cv=g.pick!=null&&$(`#gen-list [data-slot="${g.pick}"] canvas`);$("#gen-phone").hidden=!cv;if(!cv)return;
-  const src=cv.toDataURL("image/jpeg",.8),t=w.pick||mkPlan()?.title||w.topic||"";$("#gen-feed-img").src=$("#gen-side-img").src=src;
-  $("#gen-feed-title").textContent=$("#gen-side-title").textContent=t;$("#gen-feed-ch").textContent=(CFG.profile?.name||"Your channel")+" · new"}
+  const src=cv.toDataURL("image/jpeg",.86),t=w.pick||mkPlan()?.title||w.topic||"";$("#gen-feed-img").src=$("#gen-side-img").src=src;
+  $("#gen-feed-title").textContent=$("#gen-side-title").textContent=t;$("#gen-feed-ch").textContent=(CFG.profile?.name||"Your channel")+" · new";
+  $("#gen-feed-box")?.classList.toggle("dark",genSimDark);$("#gen-side-box")?.classList.toggle("dark",genSimDark);
+  const tb=$("#gen-sim-theme");if(tb){tb.textContent=genSimDark?"Preview: Dark Mode":"Preview: Light Mode";tb.setAttribute("aria-pressed",String(genSimDark))}}
 const imgPrompt=(c,pos)=>{const side=pos==="tr"?"right":"left",other=pos==="tr"?"left":"right";
   return `${c.prompt}\n\nFormat: wide 16:9 YouTube thumbnail background, cinematic, high contrast, one large clear subject on the ${other} side of the frame. Keep the ${side} third of the frame darker and uncluttered because a headline is added there later. Scientifically plausible anatomy. Do not render any text, letters, numbers, captions, logos, watermarks or borders anywhere in the image.`};
 async function genImage(i,vid,gg){const id=vid??mkId(),g=gg||genW(),c=g.concepts[i],k=id+":"+i;if(!c||(GENBUSY.has(k)&&!imgFlow()))return false;
@@ -4117,6 +4134,20 @@ $("#gen-flow-all")?.addEventListener("click",async()=>{const id=mkId(),g=genW(),
   if(j.error){list.forEach((_,i)=>GENBUSY.delete(id+":"+i));renderGen();if(st){st.className="status err";st.textContent=j.error}return}
   flowApplyStatus(j);flowStartWatch();if(st){st.className="status";st.textContent=`All ${list.length} thumbnail prompts sent to Google Flow.`}});
 $("#gen-folder").addEventListener("click",async()=>{const f=await ensureFolder(mkId());if(f)pkPost("/api/video/open",{name:f,sub:"06 Thumbnail"});else api("/api/open-folder",{method:"POST"})});
+$("#gen-sim-theme")?.addEventListener("click",()=>{genSimDark=!genSimDark;renderPhone()});
+$("#gen-save-all")?.addEventListener("click",async()=>{const id=mkId(),arts=[...document.querySelectorAll("#gen-list .gth")],st=$("#s-gen");let saved=0;
+  for(const art of arts){const i=+art.dataset.slot,cv=art.querySelector("canvas");if(!cv)continue;const s=await saveJpg(i,await thumbBlob(cv));if(s.path)saved++}
+  if(st){st.className=saved?"status":"status err";st.textContent=saved?`Saved ${saved} thumbnail variations into 06 Thumbnail for YouTube Test & Compare.`:"No rendered thumbnails found to save."}});
+$("#gen-ctr-btn")?.addEventListener("click",async e=>{const btn=e.currentTarget,g=genW(),w=mkW(),out=$("#gen-ctr-out"),cv=g.pick!=null&&$(`#gen-list [data-slot="${g.pick}"] canvas`);
+  if(!cv||!out)return;btn.disabled=true;out.innerHTML=`<p class="note">Running AI CTR Critic on selected thumbnail…</p>`;
+  try{const r=await pkPost("/api/thumb/critique",{image_data_url:cv.toDataURL("image/jpeg",.9),title:w.pick||mkPlan()?.title||"",thumb_text:g.concepts?.[g.pick]?.text||w.thumb||"",topic:w.topic||""});
+    if(r.error){out.innerHTML=`<div class="ctr-card"><span class="cov-tag gap">Error</span><p class="note">${esc(r.error)}</p></div>`;return}
+    const cls=r.score>=8?"ok":r.score>=6?"":"gap",rdCls=r.readability_168px==="Pass"?"ok":"gap";
+    out.innerHTML=`<div class="ctr-card"><div class="ctr-head"><span class="cov-tag ${cls}">CTR Score ${r.score}/10</span><span class="cov-tag ${rdCls}">168px: ${esc(r.readability_168px||"Check")}</span><span class="note">${esc(r.mode||"check")}</span></div>
+      ${r.contrast?`<p class="note" style="margin:0"><b>Contrast:</b> ${esc(r.contrast)}</p>`:""}
+      ${r.curiosity_gap?`<p class="note" style="margin:0"><b>Curiosity gap:</b> ${esc(r.curiosity_gap)}</p>`:""}
+      ${Array.isArray(r.fixes)&&r.fixes.length?`<ul>${r.fixes.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:""}</div>`;
+  }finally{btn.disabled=false}});
 $("#gen-pos").addEventListener("change",async e=>{const g=genW();g.pos=e.target.value;saveWork();await paintGen();if(g.pick!=null)applyPick(g.pick)});
 $("#gen-list").addEventListener("input",e=>{if(e.target.dataset.g!=="text")return;const g=genW(),i=+e.target.closest(".gth").dataset.slot;g.concepts[i].text=e.target.value;saveWork();
   paintGen(i).then(()=>{if(g.pick===i){renderPhone();clearTimeout(genTextTimer);genTextTimer=setTimeout(()=>applyPick(i),900)}})});
@@ -4158,7 +4189,7 @@ $("#mk-done").addEventListener("click",async()=>{const p=mkPlan();if(!p)return;a
 /* Editing: every long video, from its edit pack to a Premiere sequence. All times come from the per-act MP3s
    and their subtitle cues, and one plan feeds both this page and the files Send to Premiere writes. */
 const ED_GAP=1;
-const ED={view:"list",id:"",tab:"tl",pub:false,zoom:"all",cov:"all",scan:{},scanP:{},lib:null,libP:null,msg:"",err:false,msgId:"",sel:-1,send:"",focus:false,ai:{msg:"",err:false},playT:0,playing:false,actIdx:-1,timer:0,auBusy:"",auMsg:"",auErr:false,auMsgId:"",bgmLen:60};
+const ED={view:"list",id:"",tab:"tl",pub:false,zoom:"all",cov:"all",vbSlot:"primary",shotRef:{},rcSubs:"off",scan:{},scanP:{},lib:null,libP:null,msg:"",err:false,msgId:"",sel:-1,send:"",focus:false,ai:{msg:"",err:false},playT:0,playing:false,actIdx:-1,timer:0,auBusy:"",auMsg:"",auErr:false,auMsgId:"",bgmLen:60};
 const ED_ST={script:["Needs script","wait","Write script"],pack:["Needs edit pack","wait","Make edit pack"],ready:["Ready to edit","ready","Send to Premiere"],editing:["Editing","ready","Open checklist"],edited:["Edited","done","Upload checklist"],pub:["Published","done",""]};
 const ED_RULES={R1:"Shots are 4 to 7 s. Short cues are merged, long ones split at word gaps.",R2:"Cut on cue edges, never mid-word.",R3:"Hook (0:00 to 1:00): a new picture every 2.5 to 4 s, first change by 0:03.",R4:"Slow zoom on stills, 100 to 108%, alternate the direction.",R5:"A video clip goes on a motion word inside its own act (clip 2.1 belongs to act 2).",R6:"An infographic goes at its brief's sentence, for the brief's length.",R7:"A label at the first mention of a genus name or a period, 3.5 s, using only words from the narration.",R8:"An ambience bed from the first place word of an act (cave, river, plain, forest…).",R9:"An impact sound on an impact word (snap, crack, crush, bite).",R10:"A creature sound in the pause after a sound word (call, roar, growl).",R11:"A low riser that ends on a reveal or death word (vanished, extinct, gone).",R12:"A soft whoosh 4 frames before each infographic.",R13:"At most about 2 sound effects a minute, and none in the first 3 s of a sentence with a number.",R14:"Act start: whoosh, new music bed, optional title card for 2 to 3 s.",R15:"One music bed per act, 18 to 24 dB under the voice. Mood from the act's place and its danger words.",R16:"A 1 s pause at every act end, built into the edit guide.",R17:"Music 6 dB lower during each pause.",R18:"Last 20 s: end screen, no new graphics, calm pictures, music resolves.",R19:"Optional: export at about -14 LUFS, true peak -1 dB.",check:"The script check: a long stretch with no number, no danger word and no question."};
 const ED_WHY={R1:"shot length",R2:"cut on cue edges",R3:"fast hook",R4:"slow zoom",R5:"clip in its own act",R6:"infographic at its sentence",R7:"label at first mention",R8:"ambience from a place word",R9:"impact word",R10:"creature sound",R11:"riser on a reveal word",R12:"whoosh before infographic",R13:"sound effect limit",R14:"act start",R15:"one music bed per act",R16:"act pause",R17:"music lower in pauses",R18:"end screen",R19:"loudness"};
@@ -4530,43 +4561,80 @@ function edPreviewHTML(P){const t=Math.max(0,Math.min(P.total||0,ED.playT||0)),s
     <audio id="ed-pv-amb" hidden></audio>
     <audio id="ed-pv-sfx" hidden></audio>
   </div>`}
+function edSlotInfo(S,slot){
+  const sl=slot||ED.vbSlot||"primary";
+  const all=S?.hero_refs;
+  if(all&&all[sl])return all[sl];
+  return sl==="primary"?(S?.hero_ref||{file:"",sub:"03 Images",bible:null}):{file:"",sub:"03 Images",bible:null};
+}
 function edVisualBibleHTML(id,P,S){
-  const folder=work(id).folder||"",hr=S?.hero_ref||{},bible=hr.bible&&typeof hr.bible==="object"?hr.bible:{};
-  const species=bible.species||scTopic(id)||"",appearance=bible.appearance||"",lighting=bible.lighting||outlineOf(id)?.flow_style||"";
+  const folder=work(id).folder||"",slot=ED.vbSlot||"primary";
+  const slotMeta=[["primary","Main Creature"],["secondary","Co-Subject / Scale"],["environment","Habitat / Biome"]];
+  const hr=edSlotInfo(S,slot),bible=hr.bible&&typeof hr.bible==="object"?hr.bible:{};
+  const species=bible.species||(slot==="primary"?scTopic(id)||"":""),appearance=bible.appearance||"",lighting=bible.lighting||(slot==="primary"?outlineOf(id)?.flow_style||"":"");
   const refUrl=hr.file&&folder?edMediaUrl(folder,hr.sub||"03 Images",hr.file)+"?t="+encodeURIComponent(bible.updated_at||"1"):"";
   const vbSt=ED.vbMsgId===id&&ED.vbMsg?`<div class="status${ED.vbErr?" err":""}" id="s-ed-vb" role="status">${esc(ED.vbMsg)}</div>`:`<div class="status" id="s-ed-vb" role="status"></div>`;
   const busy=!!ED.vbBusy||!!ED.auto||!!ED.genShot;
-  return `<input type="file" id="ed-hero-in" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden><div class="vd-tbar"><div><h3 id="ed-vb-h">Creature Visual Bible &amp; Reference Lock ${hr.file?'<span class="cov-tag ok">Reference Locked</span>':'<span class="cov-tag">Optional</span>'}</h3><p class="note" style="margin:2px 0 0">1. Auto-fill or edit traits below → 2. Generate or Upload 1 Hero Reference → 3. Every <strong>Generate</strong>, <strong>Fill Hook Gaps</strong> &amp; <strong>Regenerate AI</strong> shot locks onto that look.</p></div>
-    <div class="chips"><button type="button" class="btn ghost sm" id="ed-bible-ai"${busy?" disabled":""}>${ED.vbBusy==="ai"?"Drafting Bible…":"Auto-fill from Script"}</button><button type="button" class="btn sm" id="ed-hero-gen"${!folder||busy?" disabled":""}>${ED.vbBusy==="gen"?"Generating Hero Ref…":"Generate Hero Reference"}</button><button type="button" class="btn ghost sm" id="ed-hero-upload"${!folder||busy?" disabled":""}>${ED.vbBusy==="up"?"Uploading…":"Upload Ref Image"}</button><button type="button" class="btn ghost sm" id="ed-bible-save"${!folder||busy?" disabled":""}>Save Visual Bible</button>${hr.file?`<button type="button" class="btn ghost sm" id="ed-hero-clear"${busy?" disabled":""}>Clear Reference</button>`:""}</div></div>
+  const lockedCount=slotMeta.filter(([k])=>!!edSlotInfo(S,k).file).length;
+  const slotTabs=`<div class="vb-slots" role="group" aria-label="Visual Bible reference slots">${slotMeta.map(([k,lbl])=>{const has=!!edSlotInfo(S,k).file;return `<button type="button" class="btn ghost sm" data-ed-vbslot="${k}" aria-pressed="${slot===k}">${lbl}${has?" ✓":""}</button>`}).join("")}</div>`;
+  const appPlaceholder=slot==="environment"?"e.g. foggy Pliocene East African riverbank, muddy reeds, dark basalt cliffs, overcast sky":slot==="secondary"?"e.g. early Pleistocene hominin, lean upright posture, weathered skin, crouched near cave mouth":"e.g. giant Pleistocene otter size of a lion (200kg), massive hyena-like skull, dark waterlogged pelt — not a thin modern river otter";
+  return `<input type="file" id="ed-hero-in" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden><div class="vd-tbar"><div><h3 id="ed-vb-h">Creature Visual Bible &amp; Multi-Subject Lock ${lockedCount?`<span class="cov-tag ok">${lockedCount}/3 Locked</span>`:'<span class="cov-tag">Optional</span>'}</h3><p class="note" style="margin:2px 0 0">Lock up to 3 plates (Main Creature, Co-Subject / Scale, Habitat). Shots can choose <strong>Main</strong>, <strong>Co-Subj</strong>, <strong>Main + Co</strong>, or <strong>Biome</strong>.</p>${slotTabs}</div>
+    <div class="chips"><button type="button" class="btn ghost sm" id="ed-bible-ai"${busy?" disabled":""}>${ED.vbBusy==="ai"?"Drafting Bible…":"Auto-fill from Script"}</button><button type="button" class="btn sm" id="ed-hero-gen"${!folder||busy?" disabled":""}>${ED.vbBusy==="gen"?"Generating Hero Ref…":"Generate Hero Reference"}</button><button type="button" class="btn ghost sm" id="ed-hero-upload"${!folder||busy?" disabled":""}>${ED.vbBusy==="up"?"Uploading…":"Upload Ref Image"}</button><button type="button" class="btn ghost sm" id="ed-bible-save"${!folder||busy?" disabled":""}>Save Visual Bible</button>${hr.file?`<button type="button" class="btn ghost sm" id="ed-hero-clear"${busy?" disabled":""}>Clear Slot</button>`:""}</div></div>
     ${vbSt}
     <div class="vb-grid" style="margin-top:8px">
-      <div>${refUrl?`<img class="vb-ref" src="${esc(refUrl)}" alt="Locked hero reference">`:`<div class="vb-ref-empty"><div>No Hero Reference locked yet.<br>Click <strong>Auto-fill from Script</strong>, then <strong>Generate</strong> / <strong>Upload Ref</strong>, or click <strong>Lock Ref</strong> on any shot below.</div></div>`}</div>
+      <div>${refUrl?`<img class="vb-ref" src="${esc(refUrl)}" alt="Locked hero reference (${esc(slot)})">`:`<div class="vb-ref-empty"><div>No reference locked in <strong>${esc(slotMeta.find(x=>x[0]===slot)?.[1]||slot)}</strong> yet.<br>Click <strong>Auto-fill from Script</strong>, then <strong>Generate</strong> / <strong>Upload Ref</strong>, or <strong>Lock Ref</strong> on any shot below.</div></div>`}</div>
       <div class="vb-fields">
-        <label>Species / Subject<input id="ed-vb-species" value="${esc(species)}" placeholder="e.g. Pachycrocuta brevirostris"></label>
-        <label>Key anatomy, markings &amp; palette<textarea id="ed-vb-app" rows="2" placeholder="e.g. giant Pleistocene otter size of a lion (200kg), massive hyena-like skull, blunt bone-crushing molars, dark waterlogged pelt, muscular webbed paws — not a thin modern river otter">${esc(appearance)}</textarea></label>
+        <label>${slot==="environment"?"Biome / Location":"Species / Subject"}<input id="ed-vb-species" value="${esc(species)}" placeholder="${slot==="environment"?"e.g. Zhoukoudian Limestone Cave":"e.g. Pachycrocuta brevirostris"}"></label>
+        <label>${slot==="environment"?"Terrain, flora & atmosphere":"Key anatomy, markings & palette"}<textarea id="ed-vb-app" rows="2" placeholder="${appPlaceholder}">${esc(appearance)}</textarea></label>
         <label>Documentary lighting &amp; lens look<input id="ed-vb-light" value="${esc(lighting)}" placeholder="e.g. Prehistoric Planet dusk rim light, dusty cave cavern atmosphere"></label>
       </div>
     </div>`}
-function edCoverageHTML(P){const placed=new Map(),folder=work(P.id).folder||"",auditMap=(ED.audit&&ED.audit[P.id])||{};
+function edPreFlightHTML(id,P,S){
+  const placed=new Map();P.clips.forEach(c=>{const idx=P.shots.findIndex(s=>c.t>=s.start-0.1&&c.t<s.end);if(idx>=0)placed.set(idx,c)});
+  const cov=P.shots.filter((_,i)=>placed.get(i)?.found).length,tot=P.shots.length;
+  const auditMap=(ED.audit&&ED.audit[id])||{},flagged=Object.values(auditMap).filter(x=>x&&!x.ok).length;
+  const sndMatch=P.sfx.concat(P.amb,P.music).filter(x=>x.lib).length;
+  const vbLocks=["primary","secondary","environment"].filter(k=>!!edSlotInfo(S,k).file).length;
+  const subsMode=ED.rcSubs||"off";
+  return `<div class="pf-bar" aria-label="Final export pre-flight check">
+    <div class="pf-pills">
+      <span class="note" style="font-weight:700">Pre-flight:</span>
+      <span class="cov-tag ${cov===tot?"ok":cov>0?"":"gap"}">V1 Shots ${cov}/${tot}</span>
+      <span class="cov-tag ${flagged?"gap":"ok"}">${flagged?`QA ${flagged} Flagged`:Object.keys(auditMap).length?"QA Clean":"QA Not Run"}</span>
+      <span class="cov-tag ${sndMatch?"ok":"gap"}">Audio ${sndMatch} Matched</span>
+      <span class="cov-tag ${vbLocks?"ok":""}">Visual Bible ${vbLocks}/3</span>
+    </div>
+    <select id="ed-rc-subs" aria-label="Burn-in documentary captions">
+      <option value="off"${subsMode==="off"?" selected":""}>Captions: Off (SRT separate)</option>
+      <option value="full"${subsMode==="full"?" selected":""}>Burn Full Documentary Captions</option>
+      <option value="hook"${subsMode==="hook"?" selected":""}>Burn First 60s Hook Captions</option>
+    </select>
+  </div>`}
+function edCoverageHTML(P){const placed=new Map(),folder=work(P.id).folder||"",auditMap=(ED.audit&&ED.audit[P.id])||{},S=ED.scan[P.id]||{};
   P.clips.forEach(c=>{const idx=P.shots.findIndex(s=>c.t>=s.start-0.1&&c.t<s.end);if(idx>=0)placed.set(idx,c)});
   const f=ED.cov||"all",covered=P.shots.filter((_,i)=>placed.get(i)?.found).length;
+  const vbLockedCount=["primary","secondary","environment"].filter(k=>!!edSlotInfo(S,k).file).length;
+  const shotRefMap=(ED.shotRef&&ED.shotRef[P.id])||{};
   let flaggedCount=0;
+  const hookImgs=P.shots.filter((s,i)=>{const c=placed.get(i);return s.start<60&&c?.found&&/\.(jpe?g|png|webp)$/i.test(c.file)}).length;
   const rows=P.shots.map((s,i)=>{const c=placed.get(i),ok=!!c?.found,isImg=ok&&/\.(jpe?g|png|webp)$/i.test(c.file),kind=!c?"Gap":!ok?`Missing ${c.n}`:isImg?"Image":c.file.startsWith("still-")?"Moving Still":"Video Clip";
-    const prompt=P.pics?.[i]||s.text,shotKey=c?c.n:`s${i+1}`,busyShot=ED.genShot===shotKey,qa=ok?auditMap[shotKey]:null;
+    const prompt=P.pics?.[i]||s.text,shotKey=c?c.n:`s${i+1}`,busyShot=ED.genShot===shotKey,busyAnim=ED.genShot==="anim:"+shotKey,qa=ok?auditMap[shotKey]:null;
+    const curRef=shotRefMap[shotKey]||"primary";
     if(qa&&!qa.ok)flaggedCount++;
     if(f==="gaps"&&ok)return "";if(f==="placed"&&!ok)return "";if(f==="flagged"&&(!qa||qa.ok))return "";
     const thumb=ok&&folder?(isImg?`<button type="button" class="cov-thumb-btn" data-ed-seek="${s.start.toFixed(2)}" title="Jump preview to Shot ${i+1}"><img class="cov-thumb" src="${edMediaUrl(folder,c.sub||"03 Images",c.file)}" alt="" loading="lazy"></button>`:`<button type="button" class="cov-thumb-btn" data-ed-seek="${s.start.toFixed(2)}" title="Jump preview to Shot ${i+1}"><video class="cov-thumb" src="${edMediaUrl(folder,c.sub||"04 Video clips",c.file)}#t=0.5" muted playsinline preload="metadata"></video></button>`):`<div class="cov-thumb-gap" aria-hidden="true">Gap</div>`;
     const qaTag=qa?`<span class="cov-tag ${qa.ok?"ok":"gap"}" title="${esc((qa.issues||[]).join("; ")||"Verified")}">QA ${qa.score}/5${qa.ok?"":" · Flagged"}</span>`:"";
     const qaNote=qa&&!qa.ok&&qa.issues?.length?`<span class="qa-note">QA: ${esc(qa.issues.join("; "))}${qa.fix?` — Fix: ${esc(qa.fix)}`:""}</span>`:"";
+    const refSel=vbLockedCount>=2?`<select class="cov-ref-sel" data-ed-refslot="${esc(shotKey)}" aria-label="Visual Bible reference for Shot ${i+1}"><option value="primary"${curRef==="primary"?" selected":""}>Ref: Main</option><option value="secondary"${curRef==="secondary"?" selected":""}>Ref: Co-Subj</option><option value="both"${curRef==="both"?" selected":""}>Ref: Main+Co</option><option value="environment"${curRef==="environment"?" selected":""}>Ref: Biome</option></select>`:"";
     return `<div class="cov-row${ED.playT>=s.start&&ED.playT<s.end?" on":""}">
       ${thumb}
       <div class="cov-main"><b><span class="vd-mono">${edClock(s.start)}–${edClock(s.end)}</span><span class="cov-tag ${ok?"ok":"gap"}">${esc(kind)}</span>${qaTag}<span>Shot ${i+1}${ok?` · ${esc(c.file)}`:""}</span></b><span title="${esc(prompt)}">${esc(prompt)}</span>${qaNote}</div>
-      <div class="chips"><button type="button" class="btn ghost sm" data-ed-seek="${s.start.toFixed(2)}">Preview</button><button type="button" class="btn ghost sm" data-ed-attach="${esc(shotKey)}"${ED.auto||ED.genShot?" disabled":""}>${ok?"Replace file":"Attach file"}</button><button type="button" class="btn ghost sm" data-ed-stock="${esc(shotKey)}" data-ed-prompt="${esc(prompt)}"${ED.auto||ED.genShot?" disabled":""}>Stock</button>${ok?`${isImg?`<button type="button" class="btn ghost sm" data-ed-lock-ref="${esc(c.file)}" data-ed-sub="${esc(c.sub||"03 Images")}"${ED.auto||ED.genShot||ED.vbBusy?" disabled":""}>Lock Ref</button>`:""}<button type="button" class="btn ghost sm" data-ed-regen="${esc(shotKey)}" data-ed-prompt="${esc(prompt)}" data-ed-file="${esc(c.file)}" data-ed-sub="${esc(c.sub||"04 Video clips")}"${ED.auto||ED.genShot?" disabled":""}>${busyShot?"Regenerating…":"Regenerate AI"}</button><button type="button" class="btn ghost sm" data-ed-rm-shot="${esc(shotKey)}" data-ed-file="${esc(c.file)}" data-ed-sub="${esc(c.sub||"04 Video clips")}"${ED.auto||ED.genShot?" disabled":""}>Remove</button>`:`<button type="button" class="btn ghost sm" data-ed-copy="${esc(prompt)}">Copy prompt</button><button type="button" class="btn sm" data-ed-gen="${esc(shotKey)}" data-ed-prompt="${esc(prompt)}"${ED.auto||ED.genShot?" disabled":""}>${busyShot?"Generating…":"Generate"}</button>`}</div>
+      <div class="chips">${refSel}<button type="button" class="btn ghost sm" data-ed-seek="${s.start.toFixed(2)}">Preview</button><button type="button" class="btn ghost sm" data-ed-attach="${esc(shotKey)}"${ED.auto||ED.genShot?" disabled":""}>${ok?"Replace file":"Attach file"}</button><button type="button" class="btn ghost sm" data-ed-stock="${esc(shotKey)}" data-ed-prompt="${esc(prompt)}"${ED.auto||ED.genShot?" disabled":""}>Stock</button>${ok?`${isImg?`<button type="button" class="btn ghost sm" data-ed-animate="${esc(shotKey)}" data-ed-prompt="${esc(prompt)}" data-ed-file="${esc(c.file)}" data-ed-sub="${esc(c.sub||"03 Images")}"${ED.auto||ED.genShot?" disabled":""}>${busyAnim?"Animating…":"Animate (I2V)"}</button><button type="button" class="btn ghost sm" data-ed-lock-ref="${esc(c.file)}" data-ed-sub="${esc(c.sub||"03 Images")}"${ED.auto||ED.genShot||ED.vbBusy?" disabled":""}>Lock Ref</button>`:""}<button type="button" class="btn ghost sm" data-ed-regen="${esc(shotKey)}" data-ed-prompt="${esc(prompt)}" data-ed-file="${esc(c.file)}" data-ed-sub="${esc(c.sub||"04 Video clips")}"${ED.auto||ED.genShot?" disabled":""}>${busyShot?"Regenerating…":"Regenerate AI"}</button><button type="button" class="btn ghost sm" data-ed-rm-shot="${esc(shotKey)}" data-ed-file="${esc(c.file)}" data-ed-sub="${esc(c.sub||"04 Video clips")}"${ED.auto||ED.genShot?" disabled":""}>Remove</button>`:`<button type="button" class="btn ghost sm" data-ed-copy="${esc(prompt)}">Copy prompt</button><button type="button" class="btn sm" data-ed-gen="${esc(shotKey)}" data-ed-prompt="${esc(prompt)}"${ED.auto||ED.genShot?" disabled":""}>${busyShot?"Generating…":"Generate"}</button>`}</div>
     </div>`}).filter(Boolean);
   const covSt=ED.covMsgId===P.id&&ED.covMsg?`<div class="status${ED.covErr?" err":""}" id="s-ed-cov" role="status">${esc(ED.covMsg)}</div>`:"";
   const hookLeft=P.shots.filter((s,i)=>s.start<60&&!placed.get(i)?.found).length,gapsLeft=P.shots.length-covered;
   return `<input type="file" id="ed-attach-in" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,.mp4,.mov,.m4v,.jpg,.jpeg,.png,.webp" hidden><div class="vd-tbar"><h3 id="ed-cov-h">V1 Shot Coverage (${covered} / ${P.shots.length} covered)</h3>
-    <div class="chips"><button type="button" class="btn ghost sm" id="ed-audit-vis"${!covered||ED.auto||ED.genShot?" disabled":""}>${ED.genShot==="audit"?"Auditing Visuals…":"Audit Visuals"}</button>${flaggedCount?`<button type="button" class="btn sm" id="ed-regen-flagged"${ED.auto||ED.genShot?" disabled":""}>Regenerate Flagged (${flaggedCount})</button>`:""}<button type="button" class="btn ghost sm" id="ed-fetch-stock"${!gapsLeft||ED.auto||ED.genShot?" disabled":""}>${ED.genShot==="stock"?"Fetching Stock B-Roll…":`Auto-Fetch Stock B-Roll (${gapsLeft})`}</button><button type="button" class="btn ghost sm" id="ed-clear-stock"${!folder||ED.auto||ED.genShot?" disabled":""}>${ED.genShot==="clear"?"Clearing Stock…":"Clear Stock Files"}</button><button type="button" class="btn ghost sm" id="ed-fill-hook"${!hookLeft||ED.auto||ED.genShot?" disabled":""}>${ED.genShot==="hook"?"Filling Hook (60s)…":hookLeft?`Fill Hook Gaps (${hookLeft})`:"Hook (60s) Full"}</button>
+    <div class="chips"><button type="button" class="btn ghost sm" id="ed-anim-hook"${!hookImgs||ED.auto||ED.genShot?" disabled":""}>${ED.genShot==="animhook"?"Animating Hook…":hookImgs?`Animate Hook (${hookImgs})`:"Hook Animated"}</button><button type="button" class="btn ghost sm" id="ed-audit-vis"${!covered||ED.auto||ED.genShot?" disabled":""}>${ED.genShot==="audit"?"Auditing Visuals…":"Audit Visuals"}</button>${flaggedCount?`<button type="button" class="btn sm" id="ed-regen-flagged"${ED.auto||ED.genShot?" disabled":""}>Regenerate Flagged (${flaggedCount})</button>`:""}<button type="button" class="btn ghost sm" id="ed-fetch-stock"${!gapsLeft||ED.auto||ED.genShot?" disabled":""}>${ED.genShot==="stock"?"Fetching Stock B-Roll…":`Auto-Fetch Stock B-Roll (${gapsLeft})`}</button><button type="button" class="btn ghost sm" id="ed-clear-stock"${!folder||ED.auto||ED.genShot?" disabled":""}>${ED.genShot==="clear"?"Clearing Stock…":"Clear Stock Files"}</button><button type="button" class="btn ghost sm" id="ed-fill-hook"${!hookLeft||ED.auto||ED.genShot?" disabled":""}>${ED.genShot==="hook"?"Filling Hook (60s)…":hookLeft?`Fill Hook Gaps (${hookLeft})`:"Hook (60s) Full"}</button>
     <div class="seg" role="group" aria-label="Shot coverage filter">
       <button type="button" data-ed-cov="all" aria-pressed="${f==="all"}">All (${P.shots.length})</button>
       <button type="button" data-ed-cov="gaps" aria-pressed="${f==="gaps"}">Gaps (${P.shots.length-covered})</button>
@@ -4733,6 +4801,7 @@ function edDetail(){const id=ED.id,p=plans().find(x=>x.id===id);if(!p)return;con
     ${tlSt(cuesKey)}${tlSt(rcKey)}
     ${msg}${sent&&!(ED.msgId===id&&ED.msg)?`<p class="note ed-sent">Sent ${esc(vdWhen(sent.at))} as ${esc(sent.file)}. A new send makes a new file and a new sequence; your cuts in the old one stay.</p>`:""}${banner}
     ${readyStrip}
+    ${edPreFlightHTML(id,P,S)}
     <div class="subtabs" id="ed-tabs" role="tablist" aria-label="Editing sections">
       <button type="button" role="tab" aria-selected="${tab==="tl"}" data-ed-tab="tl">Timeline &amp; Markers</button>
       <button type="button" role="tab" aria-selected="${tab==="guide"}" data-ed-tab="guide">Premiere Guide &amp; Files <span class="ct">${steps.filter(([k])=>done[k]).length}/${steps.length}</span></button>
@@ -4827,7 +4896,8 @@ function edRoughCutPayload(id,P){const w=work(id),placed=new Map();
     ...P.A.map(a=>({kind:"act",text:(a.name||`Act ${a.i+1}`).slice(0,68),subtitle:topic.slice(0,64),start:Math.round((a.start+0.35)*1000)/1000,end:Math.round(Math.min(a.end,a.start+4.8)*1000)/1000})),
     ...P.labels.slice(0,20).map(l=>({kind:"label",text:String(l.label||"").slice(0,64),subtitle:"",start:Math.round(l.t*1000)/1000,end:Math.round(Math.min(P.total,l.t+4.5)*1000)/1000}))
   ].filter(x=>x.text&&x.end>x.start+0.5);
-  return {_id:id,kind:"roughcut",folder:w.folder,acts:P.A.map(a=>a.file),act_secs:P.A.map(a=>Math.round(a.secs*1000)/1000),shots,pause:ED_GAP,duck_bgm:true,audio_beds,overlays,text_overlays}}
+  const rcSubs=ED.rcSubs||"off";
+  return {_id:id,kind:"roughcut",folder:w.folder,acts:P.A.map(a=>a.file),act_secs:P.A.map(a=>Math.round(a.secs*1000)/1000),shots,pause:ED_GAP,duck_bgm:true,burn_captions:rcSubs!=="off",hook_captions_only:rcSubs==="hook",audio_beds,overlays,text_overlays}}
 function edStopPlay(){ED.playing=false;clearInterval(ED.timer);ED.timer=0;ED.lastSfxKey="";
   ["#ed-pv-audio","#ed-pv-bgm","#ed-pv-amb","#ed-pv-sfx"].forEach(sel=>{const el=$(sel);if(el)el.pause()});
   const b=$("#ed-pv-play");if(b)b.textContent="Play preview"}
@@ -4943,17 +5013,39 @@ $("#p-edit").addEventListener("click",async e=>{const t=e.target;let b;
       else{await edScan(id,true);ED.covMsg=`Moved ${file||`Shot ${shot}`} into _removed/.`;ED.covErr=false;ED.msg=ED.covMsg;ED.err=false}
     }finally{ED.genShot="";edRender()}return}
   if((b=t.closest("[data-ed-regen]"))){const id=ED.id,w=work(id),shot=b.dataset.edRegen,prompt=b.dataset.edPrompt||"",file=b.dataset.edFile||"",sub=b.dataset.edSub||"";if(!w.folder||!shot||ED.auto||ED.genShot)return;
+    const ref_slot=(ED.shotRef?.[id]?.[shot])||"primary";
     ED.genShot=shot;ED.covMsg=`Regenerating documentary AI image for Shot ${shot}…`;ED.covErr=false;ED.covMsgId=id;ED.msg=ED.covMsg;ED.err=false;ED.msgId=id;edRender();
-    try{const r=await pkPost("/api/edit/autofill-shot",{folder:w.folder,shot,prompt,overwrite:true,replace_file:file,replace_sub:sub,topic:scTopic(id)||"",style:outlineOf(id)?.flow_style||""});
+    try{const r=await pkPost("/api/edit/autofill-shot",{folder:w.folder,shot,prompt,ref_slot,overwrite:true,replace_file:file,replace_sub:sub,topic:scTopic(id)||"",style:outlineOf(id)?.flow_style||""});
       if(r.error){ED.covMsg=r.error;ED.covErr=true;ED.msg=r.error;ED.err=true}
-      else{if(ED.audit?.[id])delete ED.audit[id][shot];await edScan(id,true);ED.covMsg=`Regenerated 03 Images\\${r.file} for Shot ${shot}${r.ref_locked?" (Hero Ref locked)":""}.`;ED.covErr=false;ED.msg=ED.covMsg;ED.err=false}
+      else{if(ED.audit?.[id])delete ED.audit[id][shot];await edScan(id,true);ED.covMsg=`Regenerated 03 Images\\${r.file} for Shot ${shot}${r.ref_locked?` (Ref: ${r.ref_slot||ref_slot})`:""}.`;ED.covErr=false;ED.msg=ED.covMsg;ED.err=false}
+    }finally{ED.genShot="";edRender()}return}
+  if((b=t.closest("[data-ed-animate]"))){const id=ED.id,w=work(id),shot=b.dataset.edAnimate,prompt=b.dataset.edPrompt||"",file=b.dataset.edFile||"",sub=b.dataset.edSub||"03 Images";if(!w.folder||!shot||ED.auto||ED.genShot)return;
+    ED.genShot="anim:"+shot;ED.covMsg=`Animating Shot ${shot} with Veo 3.1 Image-to-Video…`;ED.covErr=false;ED.covMsgId=id;ED.msg=ED.covMsg;ED.err=false;ED.msgId=id;edRender();
+    try{const r=await pkPost("/api/edit/animate-shot",{folder:w.folder,shot,prompt,file,sub,topic:scTopic(id)||"",style:outlineOf(id)?.flow_style||""});
+      if(r.error){ED.covMsg=r.error;ED.covErr=true;ED.msg=r.error;ED.err=true}
+      else{await edScan(id,true);ED.covMsg=`Animated Shot ${shot} → 04 Video clips\\${r.file} (${r.mode||"veo3-i2v"}).`;ED.covErr=false;ED.msg=ED.covMsg;ED.err=false}
+    }finally{ED.genShot="";edRender()}return}
+  if(t.closest("#ed-anim-hook")){const id=ED.id,w=work(id),P=edPlan(id);if(!w.folder||ED.auto||ED.genShot)return;
+    const placed=new Map();P.clips.forEach(c=>{const idx=P.shots.findIndex(s=>c.t>=s.start-0.1&&c.t<s.end);if(idx>=0)placed.set(idx,c)});
+    const todo=P.shots.map((s,i)=>({s,i,c:placed.get(i)})).filter(x=>x.s.start<60&&x.c?.found&&/\.(jpe?g|png|webp)$/i.test(x.c.file));
+    if(!todo.length)return;
+    ED.genShot="animhook";ED.covErr=false;ED.covMsgId=id;ED.msgId=id;edRender();
+    try{let okN=0;
+      for(let k=0;k<todo.length;k++){const {s,i,c}=todo[k],prompt=P.pics?.[i]||s.text;
+        ED.covMsg=`Animating Hook ${k+1} of ${todo.length} (Shot ${c.n}, Veo 3.1 I2V)…`;const el=$("#s-ed-cov");if(el){el.className="status";el.textContent=ED.covMsg}
+        const r=await pkPost("/api/edit/animate-shot",{folder:w.folder,shot:c.n,prompt,file:c.file,sub:c.sub||"03 Images",topic:scTopic(id)||"",style:outlineOf(id)?.flow_style||""});
+        if(r.error){ED.covMsg=r.error;ED.covErr=true;ED.msg=r.error;ED.err=true;return}
+        okN++;
+      }
+      await edScan(id,true);ED.covMsg=`Animated ${okN} Hook shot${okN===1?"":"s"} into 04 Video clips.`;ED.covErr=false;ED.msg=ED.covMsg;ED.err=false;
     }finally{ED.genShot="";edRender()}return}
   if((b=t.closest("[data-ed-stock]"))){openStockModal(b.dataset.edStock,b.dataset.edPrompt||"");return}
   if((b=t.closest("[data-ed-gen]"))){const id=ED.id,w=work(id),shot=b.dataset.edGen,prompt=b.dataset.edPrompt||"";if(!w.folder||!shot||ED.auto||ED.genShot)return;
+    const ref_slot=(ED.shotRef?.[id]?.[shot])||"primary";
     ED.genShot=shot;ED.covMsg=`Generating image for Shot ${shot}…`;ED.covErr=false;ED.covMsgId=id;ED.msg=ED.covMsg;ED.err=false;ED.msgId=id;edRender();
-    try{const r=await pkPost("/api/edit/autofill-shot",{folder:w.folder,shot,prompt,topic:scTopic(id)||"",style:outlineOf(id)?.flow_style||""});
+    try{const r=await pkPost("/api/edit/autofill-shot",{folder:w.folder,shot,prompt,ref_slot,topic:scTopic(id)||"",style:outlineOf(id)?.flow_style||""});
       if(r.error){ED.covMsg=r.error;ED.covErr=true;ED.msg=r.error;ED.err=true}
-      else{await edScan(id,true);ED.covMsg=`Saved 03 Images\\${r.file} for Shot ${shot}${r.ref_locked?" (Hero Ref locked)":""}.`;ED.covErr=false;ED.msg=ED.covMsg;ED.err=false}
+      else{await edScan(id,true);ED.covMsg=`Saved 03 Images\\${r.file} for Shot ${shot}${r.ref_locked?` (Ref: ${r.ref_slot||ref_slot})`:""}.`;ED.covErr=false;ED.msg=ED.covMsg;ED.err=false}
     }finally{ED.genShot="";edRender()}return}
   if((b=t.closest("[data-ed-cov]"))){ED.cov=b.dataset.edCov;edRender();return}
   if((b=t.closest("[data-ed-copy]"))){try{await navigator.clipboard.writeText(b.dataset.edCopy);b.textContent="Copied";setTimeout(()=>b.textContent="Copy prompt",1200)}catch{}return}
@@ -4973,47 +5065,48 @@ $("#p-edit").addEventListener("click",async e=>{const t=e.target;let b;
   if((b=t.closest("#ed-fc-sync")))return fcAction("sync",ED.id,$("#s-ed"));
   if((b=t.closest("#ed-fc-export")))return fcAction("export",ED.id,$("#s-ed"));
   if((b=t.closest("#ed-sync-voice")))return edSyncVoice(ED.id);
+  if((b=t.closest("[data-ed-vbslot]"))){ED.vbSlot=b.dataset.edVbslot;edRender();return}
   if(t.closest("#ed-hero-upload")){$("#ed-hero-in")?.click();return}
-  if(t.closest("#ed-bible-ai")){const id=ED.id,w=work(id);if(ED.vbBusy||ED.auto||ED.genShot)return;
+  if(t.closest("#ed-bible-ai")){const id=ED.id,w=work(id),slot=ED.vbSlot||"primary";if(ED.vbBusy||ED.auto||ED.genShot)return;
     const topic=($("#ed-vb-species")?.value.trim()||scTopic(id)||plans().find(x=>x.id===id)?.title||"").trim();
-    if(!topic){ED.vbMsg="Enter a Species / Subject first.";ED.vbErr=true;ED.vbMsgId=id;edRender();return}
+    if(!topic){ED.vbMsg="Enter a Subject first.";ED.vbErr=true;ED.vbMsgId=id;edRender();return}
     const n=narrOf(id),excerpt=n?narrText(n).slice(0,1800):(w.hook||""),st=$("#s-ed-vb"),btn=t.closest("#ed-bible-ai");
     ED.vbBusy="ai";ED.vbMsgId=id;ED.vbErr=false;
-    const d=await ask(st,btn,`Build a strict paleontology Visual Bible for an AI image generator so every shot keeps identical anatomy, scale, and atmosphere (no generic modern lookalikes).
-Species / Subject: ${JSON.stringify(topic)}
+    const slotHint=slot==="environment"?"focus strictly on the main prehistoric biome/habitat terrain, flora, geology, weather & lens mood (no animals)":slot==="secondary"?"focus on the co-subject/rival/human scale figure that appears alongside the main creature":"focus on the main prehistoric creature species (exact anatomy, scale, fur/skin, skull proportions, and NOT like modern lookalike)";
+    const d=await ask(st,btn,`Build a strict paleontology Visual Bible for slot "${slot}" (${slotHint}) so every shot keeps identical visual continuity.
+Subject: ${JSON.stringify(topic)}
 Current style hint: ${JSON.stringify($("#ed-vb-light")?.value.trim()||outlineOf(id)?.flow_style||"")}
 Episode excerpt: ${JSON.stringify(excerpt)}
-Return crisp concrete visual descriptions only (colors, fur/skin texture, skull/jaw/limb proportions, body mass, specific habitat light, and 1 short "not like modern ..." contrast if needed).
-JSON shape: {"species":"scientific and common name","appearance":"40-65 word physical anatomy, markings, scale & texture spec","lighting":"20-35 word camera, biome & lighting spec"}`,null,"Drafting Visual Bible from script…");
+JSON shape: {"species":"concise subject or biome name","appearance":"40-65 word physical visual spec","lighting":"20-35 word camera, biome & lighting spec"}`,null,"Drafting Visual Bible from script…");
     ED.vbBusy="";
     if(d&&(d.appearance||d.species)){
       const species=(d.species||topic).trim(),appearance=(d.appearance||"").trim(),lighting=(d.lighting||$("#ed-vb-light")?.value||"").trim();
       if(w.folder){
-        const r=await pkPost("/api/edit/hero-ref",{folder:w.folder,action:"save_bible",species,appearance,lighting});
-        if(!r.error){await edScan(id,true);ED.vbMsg="Visual Bible drafted & saved from your script! Now click Generate Hero Reference (or Upload Ref Image) to lock the look.";ED.vbErr=false}
+        const r=await pkPost("/api/edit/hero-ref",{folder:w.folder,slot,action:"save_bible",species,appearance,lighting});
+        if(!r.error){await edScan(id,true);ED.vbMsg=`Visual Bible (${slot}) drafted & saved! Click Generate Hero Reference or Upload Ref Image to lock it.`;ED.vbErr=false}
         else{ED.vbMsg=r.error;ED.vbErr=true}
       }
     }
     edRender();return}
   if(t.closest("#ed-hero-gen")||t.closest("#ed-bible-save")||t.closest("#ed-hero-clear")){
-    const id=ED.id,w=work(id);if(!w.folder||ED.vbBusy||ED.auto||ED.genShot)return;
+    const id=ED.id,w=work(id),slot=ED.vbSlot||"primary";if(!w.folder||ED.vbBusy||ED.auto||ED.genShot)return;
     const action=t.closest("#ed-hero-gen")?"generate":t.closest("#ed-bible-save")?"save_bible":"clear";
-    const species=$("#ed-vb-species")?.value.trim()||scTopic(id)||"";
+    const species=$("#ed-vb-species")?.value.trim()||(slot==="primary"?scTopic(id)||"":"");
     const appearance=$("#ed-vb-app")?.value.trim()||"";
     const lighting=$("#ed-vb-light")?.value.trim()||outlineOf(id)?.flow_style||"";
     ED.vbBusy=action==="generate"?"gen":action;ED.vbMsgId=id;ED.vbErr=false;
-    ED.vbMsg=action==="generate"?"Generating Hero Reference plate…":action==="clear"?"Clearing Hero Reference…":"Saving Visual Bible…";
+    ED.vbMsg=action==="generate"?`Generating ${slot} reference plate…`:action==="clear"?`Clearing ${slot} slot…`:`Saving ${slot} Visual Bible…`;
     edRender();
-    try{const r=await pkPost("/api/edit/hero-ref",{folder:w.folder,action,species,appearance,lighting});
+    try{const r=await pkPost("/api/edit/hero-ref",{folder:w.folder,slot,action,species,appearance,lighting});
       if(r.error){ED.vbMsg=r.error;ED.vbErr=true}
-      else{await edScan(id,true);ED.vbMsg=action==="clear"?"Hero Reference cleared (moved to _removed/).":action==="save_bible"?"Visual Bible saved and linked to future shot generations.":"Hero Reference generated & locked! Every new shot will match this creature look.";ED.vbErr=false}
+      else{await edScan(id,true);ED.vbMsg=action==="clear"?`Cleared ${slot} reference (moved to _removed/).`:action==="save_bible"?`Saved ${slot} Visual Bible.`:"Reference generated & locked in "+slot+" slot!";ED.vbErr=false}
     }finally{ED.vbBusy="";edRender()}return}
-  if((b=t.closest("[data-ed-lock-ref]"))){const id=ED.id,w=work(id),file=b.dataset.edLockRef,sub=b.dataset.edSub||"03 Images";if(!w.folder||!file||ED.vbBusy||ED.auto||ED.genShot)return;
-    ED.vbBusy="promote";ED.vbMsgId=id;ED.vbErr=false;ED.vbMsg=`Locking ${file} as Hero Reference…`;edRender();
-    try{const species=$("#ed-vb-species")?.value.trim()||scTopic(id)||"",lighting=$("#ed-vb-light")?.value.trim()||outlineOf(id)?.flow_style||"";
-      const r=await pkPost("/api/edit/hero-ref",{folder:w.folder,action:"promote",file,sub,species,lighting});
+  if((b=t.closest("[data-ed-lock-ref]"))){const id=ED.id,w=work(id),slot=ED.vbSlot||"primary",file=b.dataset.edLockRef,sub=b.dataset.edSub||"03 Images";if(!w.folder||!file||ED.vbBusy||ED.auto||ED.genShot)return;
+    ED.vbBusy="promote";ED.vbMsgId=id;ED.vbErr=false;ED.vbMsg=`Locking ${file} into ${slot} slot…`;edRender();
+    try{const species=$("#ed-vb-species")?.value.trim()||(slot==="primary"?scTopic(id)||"":""),lighting=$("#ed-vb-light")?.value.trim()||outlineOf(id)?.flow_style||"";
+      const r=await pkPost("/api/edit/hero-ref",{folder:w.folder,slot,action:"promote",file,sub,species,lighting});
       if(r.error){ED.vbMsg=r.error;ED.vbErr=true;ED.covMsg=r.error;ED.covErr=true;ED.covMsgId=id}
-      else{await edScan(id,true);ED.vbMsg=`Locked ${file} as Episode Hero Reference!`;ED.vbErr=false;ED.covMsg=`Locked ${file} as Hero Reference.`;ED.covErr=false;ED.covMsgId=id}
+      else{await edScan(id,true);ED.vbMsg=`Locked ${file} into ${slot} slot!`;ED.vbErr=false;ED.covMsg=`Locked ${file} into ${slot} slot.`;ED.covErr=false;ED.covMsgId=id}
     }finally{ED.vbBusy="";edRender()}return}
   if(t.closest("#ed-audit-vis")){const id=ED.id,w=work(id),P=edPlan(id);if(!w.folder||ED.auto||ED.genShot)return;
     const placed=new Map();P.clips.forEach(c=>{const idx=P.shots.findIndex(s=>c.t>=s.start-0.1&&c.t<s.end);if(idx>=0)placed.set(idx,c)});
@@ -5096,13 +5189,15 @@ JSON shape: {"species":"scientific and common name","appearance":"40-65 word phy
     const r=await pkPost("/api/video/open",{name,...(sub?{sub}:{})});st.className=r.error?"status err":"status";st.textContent=r.error||`Opened ${sub||"the video folder"} in Explorer.`}});
 $("#p-edit").addEventListener("toggle",e=>{if(e.target.classList?.contains("ed-rules"))ED.rules=e.target.open},true);
 $("#p-edit").addEventListener("change",async e=>{
-  if(e.target.id==="ed-hero-in"){const f=e.target.files?.[0],id=ED.id,w=work(id);e.target.value="";if(!f||!w.folder)return;
-    const species=$("#ed-vb-species")?.value.trim()||scTopic(id)||"",lighting=$("#ed-vb-light")?.value.trim()||outlineOf(id)?.flow_style||"";
-    ED.vbBusy="up";ED.vbMsgId=id;ED.vbErr=false;ED.vbMsg=`Uploading ${f.name} as Hero Reference…`;edRender();
-    try{const res=await fetch(`/api/edit/hero-ref-upload?folder=${encodeURIComponent(w.folder)}&species=${encodeURIComponent(species)}&lighting=${encodeURIComponent(lighting)}`,{method:"POST",headers:{"X-Terra":"1"},body:f});
+  if(e.target.id==="ed-rc-subs"){ED.rcSubs=e.target.value||"off";return}
+  if(e.target.dataset?.edRefslot){const id=ED.id;ED.shotRef=ED.shotRef||{};ED.shotRef[id]=ED.shotRef[id]||{};ED.shotRef[id][e.target.dataset.edRefslot]=e.target.value;return}
+  if(e.target.id==="ed-hero-in"){const f=e.target.files?.[0],id=ED.id,w=work(id),slot=ED.vbSlot||"primary";e.target.value="";if(!f||!w.folder)return;
+    const species=$("#ed-vb-species")?.value.trim()||(slot==="primary"?scTopic(id)||"":""),lighting=$("#ed-vb-light")?.value.trim()||outlineOf(id)?.flow_style||"";
+    ED.vbBusy="up";ED.vbMsgId=id;ED.vbErr=false;ED.vbMsg=`Uploading ${f.name} into ${slot} slot…`;edRender();
+    try{const res=await fetch(`/api/edit/hero-ref-upload?folder=${encodeURIComponent(w.folder)}&slot=${encodeURIComponent(slot)}&species=${encodeURIComponent(species)}&lighting=${encodeURIComponent(lighting)}`,{method:"POST",headers:{"X-Terra":"1"},body:f});
       const j=await res.json().catch(()=>({error:"Upload failed."}));
       if(!res.ok||j.error){ED.vbMsg=j.error||"Could not upload reference image.";ED.vbErr=true}
-      else{await edScan(id,true);ED.vbMsg=`Uploaded ${f.name} → locked as 03 Images\\${j.file}!`;ED.vbErr=false}
+      else{await edScan(id,true);ED.vbMsg=`Uploaded ${f.name} → locked in ${slot} (03 Images\\${j.file})!`;ED.vbErr=false}
     }catch(err){ED.vbMsg=String(err);ED.vbErr=true}
     ED.vbBusy="";edRender();return}
   if(e.target.id==="ed-attach-in"){const f=e.target.files?.[0],id=ED.id,w=work(id),shot=ED.attachShot;if(!f||!w.folder||!shot)return;
@@ -5274,7 +5369,8 @@ $("#yt-up-go")?.addEventListener("click",async e=>{const id=mkId(),w=mkW(),p=mkP
   if(!CFG.yt_connected){st.className="status err";st.textContent="Connect YouTube in Settings first.";return}
   if(!w.folder){st.className="status err";st.textContent="No video folder found for this video.";return}
   const vfile=$("#yt-up-file")?.value||"";if(!vfile){await ytUpScan();if(!$("#yt-up-file")?.value){st.className="status err";st.textContent="Pick an exported .mp4/.mov file first.";return}}
-  const title=(w.pick||p?.title||"").trim(),description=(w.seo?.description||"").trim(),tags=w.seo?.tags||[];
+  const title=(w.pick||p?.title||"").trim();let description=(w.seo?.description||"").trim();const tags=w.seo?.tags||[];
+  if(description&&!/\b00?:00\b/.test(description)&&edCanPlan(id)){const ch=edPlan(id).A.map(a=>`${edChap(a.start)} ${a.name.replace(/^act\s*\d+\s*[·:.-]?\s*/i,"")}`).join("\n");if(ch)description+=`\n\nChapters:\n${ch}`}
   if(!title){st.className="status err";st.textContent="Choose a video title first.";return}
   b.disabled=true;st.className="status";st.textContent=`Uploading ${$("#yt-up-file").value} as ${$("#yt-up-priv").value} draft… this may take a few minutes for large videos.`;out.innerHTML="";
   const r=await pkPost("/api/yt/upload-draft",{folder:w.folder,video_file:$("#yt-up-file").value,title,description,tags,privacy:$("#yt-up-priv").value,thumb_file:$("#yt-up-thumb")?.value||"",include_srt:!!$("#yt-up-srt")?.checked});
@@ -6659,7 +6755,13 @@ function syncFpUi(){
   if($("#fp-photo-box"))$("#fp-photo-box").hidden=kind!=="photo";
   if($("#fp-video-box"))$("#fp-video-box").hidden=kind!=="reel"&&kind!=="video";
   if($("#fp-vtitle"))$("#fp-vtitle").closest("label").hidden=kind!=="video";
-  if($("#fp-submit"))$("#fp-submit").textContent=mode==="schedule"?"Schedule on Facebook":"Publish Now to Facebook";
+  const igRow=$("#fp-ig-row"),igLbl=$("#fp-ig-label");
+  if(igRow){
+    const showIg=!!CFG.ig_connected&&kind==="photo"&&mode==="now";
+    igRow.hidden=!showIg;
+    if(igLbl&&CFG.ig_username)igLbl.textContent=`Also publish Photo Card to Instagram Business (@${CFG.ig_username})`;
+  }
+  if($("#fp-submit"))$("#fp-submit").textContent=mode==="schedule"?"Schedule on Facebook":"Publish Now";
   if($("#fp-cmt-note"))$("#fp-cmt-note").textContent=mode==="schedule"
     ?"On Scheduled posts, First Comment is saved as a 1-click button on the Planner card once the post goes live."
     :"First Comment will be posted automatically right after the post goes live.";
@@ -6785,7 +6887,8 @@ $("#fb-pub-form")?.addEventListener("submit",async e=>{
       first_comment:$("#fp-comment").value.trim(),
       scheduled_unix,
       media_rel,
-      image_data_url
+      image_data_url,
+      also_instagram:!!($("#fp-also-ig")?.checked&&!$("#fp-ig-row")?.hidden)
     })
   });
   btn.disabled=false;
@@ -6805,6 +6908,7 @@ $("#fb-pub-form")?.addEventListener("submit",async e=>{
   }
   st.className="status";
   st.textContent=(res.scheduled?`Scheduled on Facebook (ID ${res.post_id}) for ${schedLabel}.`:`Published live to Facebook (ID ${res.post_id}).`)
+    +(res.ig_result?.id?` + Published to Instagram (ID ${res.ig_result.id}).`:res.ig_warning?` Instagram note: ${res.ig_warning}`:"")
     +(res.comment_id?" First comment posted.":res.comment_error?` First comment note: ${res.comment_error}`:"");
 });
 

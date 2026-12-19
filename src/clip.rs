@@ -1650,7 +1650,11 @@ fn build_audio_mix_graph(beds: &[(&str, f64, f64, f64)], duck_bgm: bool) -> Stri
             (_, true) => "-15dB",
             _ => "-18dB",
         };
-        let fade = (dur * 0.15).clamp(0.05, 0.6);
+        let fade = if *track == "A2" {
+            (dur * 0.08).clamp(0.02, 0.04)
+        } else {
+            (dur * 0.15).clamp(0.08, 0.4)
+        };
         let out_st = (dur - fade).max(0.0);
         let delay_ms = (start.max(0.0) * 1000.0).round() as u64;
         graph.push_str(&format!(
@@ -1690,6 +1694,70 @@ fn build_audio_mix_graph(beds: &[(&str, f64, f64, f64)], duck_bgm: bool) -> Stri
     graph
 }
 
+/// Parses an SRT timecode (`HH:MM:SS,mmm`) into seconds.
+fn parse_srt_secs(tc: &str) -> Option<f64> {
+    let t = tc.trim().replace(',', ".");
+    let mut parts = t.split(':');
+    let h: f64 = parts.next()?.parse().ok()?;
+    let m: f64 = parts.next()?.parse().ok()?;
+    let s: f64 = parts.next()?.parse().ok()?;
+    Some(h * 3600.0 + m * 60.0 + s)
+}
+
+fn fmt_ass_time(secs: f64) -> String {
+    let total_cs = (secs.max(0.0) * 100.0).round() as u64;
+    let cs = total_cs % 100;
+    let s = (total_cs / 100) % 60;
+    let m = (total_cs / 6000) % 60;
+    let h = total_cs / 360000;
+    format!("{h}:{m:02}:{s:02}.{cs:02}")
+}
+
+/// Converts an SRT subtitle string into a clean 1920x1080 ASS documentary subtitle file.
+/// When `hook_only` is true, keeps only cues starting inside the first 60s and styles them with subtle amber accent.
+fn srt_to_documentary_ass(srt_text: &str, hook_only: bool) -> String {
+    let (primary, font_size, margin_v) = if hook_only {
+        ("&H0048C5FF", 56, 86)
+    } else {
+        ("&H00FFFFFF", 46, 68)
+    };
+    let mut out = format!(
+        "[Script Info]\nScriptType: v4.00+\nPlayResX: 1920\nPlayResY: 1080\nWrapStyle: 0\n\n\
+         [V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n\
+         Style: Doc,Arial,{font_size},{primary},&H000000FF,&H00121212,&H80000000,1,0,0,0,100,100,0,0,1,3,1,2,120,120,{margin_v},1\n\n\
+         [Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+    );
+    let normalized = srt_text.replace("\r\n", "\n");
+    for block in normalized.split("\n\n") {
+        let lines: Vec<&str> = block.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+        let Some(t_idx) = lines.iter().position(|l| l.contains("-->")) else {
+            continue;
+        };
+        let Some((a, b)) = lines[t_idx].split_once("-->") else {
+            continue;
+        };
+        let (Some(st), Some(en)) = (parse_srt_secs(a), parse_srt_secs(b)) else {
+            continue;
+        };
+        if en <= st + 0.05 || (hook_only && st >= 60.0) {
+            continue;
+        }
+        let text = lines[t_idx + 1..]
+            .join(" ")
+            .replace(['{', '}'], "")
+            .replace('\\', "/");
+        if text.is_empty() {
+            continue;
+        }
+        out.push_str(&format!(
+            "Dialogue: 0,{},{},Doc,,0,0,0,,{text}\n",
+            fmt_ass_time(st),
+            fmt_ass_time(en)
+        ));
+    }
+    out
+}
+
 /// Renders a complete 1920x1080 final documentary MP4 directly into 08 Premiere using local FFmpeg.
 /// Features alternating Ken Burns slow zoom, act fades, A1-A4 mix with BGM sidechain ducking at -14 LUFS,
 /// V2 infographics overlays, and V3 lower-third title/label cards.
@@ -1707,6 +1775,8 @@ fn t_roughcut(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
     }
     let pause = v["pause"].as_f64().filter(|p| (0.0..=5.0).contains(p)).unwrap_or(1.0);
     let want_duck = v["duck_bgm"].as_bool().unwrap_or(true);
+    let burn_captions = v["burn_captions"].as_bool().unwrap_or(false);
+    let hook_captions_only = v["hook_captions_only"].as_bool().unwrap_or(false);
     let work = b.join("work");
     fs::create_dir_all(&work).map_err(|e| video::why(&e))?;
 
@@ -2070,10 +2140,32 @@ fn t_roughcut(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
         None
     };
 
+    let ass_path = work.join(format!("rc-subs-{id}.ass"));
+    let ass_filter = if burn_captions {
+        let srt_src = [
+            d.join(video::SUBS[7]).join("subtitles-youtube.srt"),
+            d.join(video::NARR).join("subtitle.srt"),
+        ]
+        .into_iter()
+        .find(|p| p.is_file());
+        srt_src
+            .and_then(|p| fs::read_to_string(p).ok())
+            .map(|txt| srt_to_documentary_ass(&txt, hook_captions_only))
+            .filter(|ass| ass.contains("Dialogue:"))
+            .and_then(|ass| {
+                fs::write(&ass_path, ass).ok()?;
+                let esc = esc_drawtext(&ass_path.display().to_string().replace('\\', "/"));
+                Some(format!("ass='{esc}'"))
+            })
+    } else {
+        None
+    };
+
     let out = work.join(format!("rough-cut-{id}.mp4"));
     let mut overlays_applied = 0usize;
     let mut labels_applied = 0usize;
-    let run_composite = |include_v3: bool| -> bool {
+    let mut captions_applied = false;
+    let run_composite = |include_v3: bool, include_ass: bool| -> bool {
         let mut oc = ff(b, "ffmpeg");
         oc.arg("-y").arg("-i").arg(&v1_out);
         let mut ov_graph = String::from("[0:v]format=yuv420p[base0];");
@@ -2089,15 +2181,19 @@ fn t_roughcut(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
             ));
         }
         let last_idx = valid_overlays.len();
+        let mut chain_parts: Vec<String> = Vec::new();
         if include_v3 {
             if let Some(ref txt_f) = v3_chain {
-                ov_graph.push_str(&format!("[base{last_idx}]{txt_f},format=yuv420p[vout]"));
-            } else {
-                ov_graph.push_str(&format!("[base{last_idx}]format=yuv420p[vout]"));
+                chain_parts.push(txt_f.clone());
             }
-        } else {
-            ov_graph.push_str(&format!("[base{last_idx}]format=yuv420p[vout]"));
         }
+        if include_ass {
+            if let Some(ref af) = ass_filter {
+                chain_parts.push(af.clone());
+            }
+        }
+        chain_parts.push("format=yuv420p".into());
+        ov_graph.push_str(&format!("[base{last_idx}]{}[vout]", chain_parts.join(",")));
         oc.args([
             "-filter_complex",
             &ov_graph,
@@ -2121,23 +2217,31 @@ fn t_roughcut(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
         ff_run(oc).is_ok() && out.is_file()
     };
 
-    let final_src = if !valid_overlays.is_empty() || v3_chain.is_some() {
+    let final_src = if !valid_overlays.is_empty() || v3_chain.is_some() || ass_filter.is_some() {
         update(id, |j| {
-            j.msg = format!("Compositing V2/V3 layers ({} infographics, {} titles)", valid_overlays.len(), valid_labels.len());
+            j.msg = format!("Compositing V2/V3 layers ({} infographics, {} titles{})", valid_overlays.len(), valid_labels.len(), if ass_filter.is_some() { ", captions" } else { "" });
             j.pct = 92.0;
         });
-        if v3_chain.is_some() && run_composite(true) {
+        if (v3_chain.is_some() || ass_filter.is_some()) && run_composite(v3_chain.is_some(), ass_filter.is_some()) {
             overlays_applied = valid_overlays.len();
             labels_applied = valid_labels.len();
+            captions_applied = ass_filter.is_some();
             &out
         } else {
             let _ = fs::remove_file(&out);
-            if !valid_overlays.is_empty() && run_composite(false) {
+            if v3_chain.is_some() && run_composite(true, false) {
                 overlays_applied = valid_overlays.len();
+                labels_applied = valid_labels.len();
                 &out
             } else {
                 let _ = fs::remove_file(&out);
-                &v1_out
+                if !valid_overlays.is_empty() && run_composite(false, false) {
+                    overlays_applied = valid_overlays.len();
+                    &out
+                } else {
+                    let _ = fs::remove_file(&out);
+                    &v1_out
+                }
             }
         }
     } else {
@@ -2147,6 +2251,7 @@ fn t_roughcut(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
     let saved = place(final_src, &d.join(video::SUBS[7]), "rough-cut.mp4");
     cleanup(&narr_out, &mixed_out, &v1_out, &list_file, &blank_path, &segs);
     let _ = fs::remove_file(&out);
+    let _ = fs::remove_file(&ass_path);
     let saved = saved?;
     Ok(json!({
         "file": saved,
@@ -2155,6 +2260,7 @@ fn t_roughcut(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
         "ducked": used_ducking,
         "overlays": overlays_applied,
         "labels": labels_applied,
+        "captions_burned": captions_applied,
     }))
 }
 
@@ -2395,5 +2501,17 @@ mod tests {
         assert!(f.contains("Act 1\\: Cold Open"));
         assert!(f.contains("Smilodon\u{2019}s Ambush"));
         assert!(f.contains("12\\,000 YA"));
+    }
+
+    #[test]
+    fn srt_to_documentary_ass_formats_full_and_hook_only() {
+        let srt = "1\n00:00:02,500 --> 00:00:06,200\nInside the dark cave.\n\n2\n00:01:15,000 --> 00:01:19,500\nLater across the plain.\n";
+        let full = srt_to_documentary_ass(srt, false);
+        assert!(full.contains("Dialogue: 0,0:00:02.50,0:00:06.20,Doc,,0,0,0,,Inside the dark cave."));
+        assert!(full.contains("Later across the plain."));
+        let hook = srt_to_documentary_ass(srt, true);
+        assert!(hook.contains("Inside the dark cave."));
+        assert!(!hook.contains("Later across the plain."));
+        assert!(hook.contains("&H0048C5FF"));
     }
 }
