@@ -125,17 +125,18 @@ pub fn find_antigravity_cli() -> Option<PathBuf> {
     #[cfg(windows)]
     {
         let mut candidates = Vec::new();
-        if let Some(home) = std::env::var_os("USERPROFILE") {
-            let h = PathBuf::from(home);
-            candidates.push(h.join(".local").join("bin").join("agy.exe"));
-            candidates.push(h.join(".antigravity").join("bin").join("agy.exe"));
-        }
         if let Some(local) = std::env::var_os("LOCALAPPDATA") {
             let l = PathBuf::from(local);
+            candidates.push(l.join("agy").join("bin").join("agy.exe"));
             candidates.push(l.join("Programs").join("antigravity-cli").join("agy.exe"));
             candidates.push(l.join("Programs").join("antigravity").join("bin").join("agy.exe"));
             candidates.push(l.join("Programs").join("antigravity").join("resources").join("bin").join("agy.exe"));
             candidates.push(l.join("antigravity").join("agy.exe"));
+        }
+        if let Some(home) = std::env::var_os("USERPROFILE") {
+            let h = PathBuf::from(home);
+            candidates.push(h.join(".local").join("bin").join("agy.exe"));
+            candidates.push(h.join(".antigravity").join("bin").join("agy.exe"));
         }
         if let Some(appdata) = std::env::var_os("APPDATA") {
             candidates.push(PathBuf::from(appdata).join("npm").join("agy.cmd"));
@@ -180,10 +181,11 @@ pub fn status() -> Value {
 
 pub fn antigravity_args(model: &str, test: bool) -> Vec<String> {
     let mut args = vec![
-        "-p".to_string(),
-        "Follow the instructions provided on stdin and reply only with the requested output.".to_string(),
+        "--disable-slash-commands".to_string(),
+        "--input-format".to_string(),
+        "stream-json".to_string(),
         "--output-format".to_string(),
-        "text".to_string(),
+        "stream-json".to_string(),
     ];
     let m = model.trim();
     if !m.is_empty() {
@@ -195,6 +197,53 @@ pub fn antigravity_args(model: &str, test: bool) -> Vec<String> {
         args.push("low".to_string());
     }
     args
+}
+
+pub fn parse_antigravity_stream(raw: &str) -> Result<String, String> {
+    let mut last_result_ok: Option<String> = None;
+    let mut last_result_err: Option<String> = None;
+    let mut deltas = String::new();
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let Ok(v) = serde_json::from_str::<Value>(trimmed) else {
+            continue;
+        };
+        match v["event"].as_str() {
+            Some("step_update") => {
+                let su = &v["step_update"];
+                if su["step_type"].as_str() == Some("agent_response") {
+                    if let Some(d) = su["text_delta"].as_str() {
+                        deltas.push_str(d);
+                    }
+                }
+            }
+            Some("result") => {
+                let res = &v["result"];
+                let is_err = res["status"].as_str() == Some("ERROR");
+                let err_msg = res["error"].as_str().map(str::trim).filter(|s| !s.is_empty());
+                if is_err || err_msg.is_some() {
+                    last_result_err = Some(err_msg.unwrap_or("Antigravity CLI returned an error.").to_string());
+                } else if let Some(resp) = res["response"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                    last_result_ok = Some(resp.to_string());
+                }
+            }
+            _ => {}
+        }
+    }
+    if let Some(ok) = last_result_ok {
+        return Ok(ok);
+    }
+    if let Some(err) = last_result_err {
+        return Err(err);
+    }
+    let delta_trimmed = deltas.trim();
+    if !delta_trimmed.is_empty() {
+        return Ok(delta_trimmed.to_string());
+    }
+    Err("Antigravity CLI returned no response.".into())
 }
 
 pub fn claude_args(model: &str, test: bool) -> Vec<String> {
@@ -399,6 +448,13 @@ fn run_piped(
 
     let clean = strip_ansi(&raw_out).trim().to_string();
     if !status.success() || clean.is_empty() {
+        if provider_id == "antigravity_cli" && !clean.is_empty() {
+            if let Err(e) = parse_antigravity_stream(&clean) {
+                if !e.contains("returned no response") {
+                    return Err((502, friendly_cli_error(provider_id, "", &e, status.code())));
+                }
+            }
+        }
         return Err((502, friendly_cli_error(provider_id, &clean, &raw_err, status.code())));
     }
     if provider_id == "claude_cli"
@@ -418,20 +474,24 @@ pub fn generate_antigravity(model_override: &str, prompt: &str, test: bool) -> (
     };
     let args = antigravity_args(model_override, test);
     let timeout = if test { 90 } else { 360 };
+    let stdin_payload = format!("{}\n", json!({"event": "user", "message": {"content": prompt}}));
     match run_piped(
         &exe,
         &[],
         &args,
-        prompt,
+        &stdin_payload,
         timeout,
         "Antigravity CLI",
         "antigravity_cli",
         &[("AGY_CLI_NONINTERACTIVE_HEADLESS", "true")],
     ) {
-        Ok(text) => {
-            let m = if model_override.trim().is_empty() { "Antigravity CLI (default)" } else { model_override.trim() };
-            (200, json!({"text": text, "model": m, "provider": "antigravity_cli", "usage": {}}))
-        }
+        Ok(raw_ndjson) => match parse_antigravity_stream(&raw_ndjson) {
+            Ok(text) => {
+                let m = if model_override.trim().is_empty() { "Antigravity CLI (default)" } else { model_override.trim() };
+                (200, json!({"text": text, "model": m, "provider": "antigravity_cli", "usage": {}}))
+            }
+            Err(err) => (502, json!({"error": friendly_cli_error("antigravity_cli", "", &err, Some(1))})),
+        },
         Err((code, msg)) => (code, json!({"error": msg})),
     }
 }
@@ -486,15 +546,37 @@ mod tests {
     #[test]
     fn antigravity_args_sets_print_text_optional_model_and_test_effort() {
         let a1 = antigravity_args("", false);
-        assert_eq!(a1[0], "-p");
-        assert!(!a1[1].is_empty());
-        assert!(a1.windows(2).any(|w| w == ["--output-format", "text"]));
+        assert!(a1.contains(&"--disable-slash-commands".to_string()));
+        assert!(a1.windows(2).any(|w| w == ["--input-format", "stream-json"]));
+        assert!(a1.windows(2).any(|w| w == ["--output-format", "stream-json"]));
         assert!(!a1.contains(&"--model".to_string()));
         assert!(!a1.contains(&"--effort".to_string()));
 
         let a2 = antigravity_args("gemini-4-hydrogen", true);
         assert!(a2.windows(2).any(|w| w == ["--model", "gemini-4-hydrogen"]));
         assert!(a2.windows(2).any(|w| w == ["--effort", "low"]));
+    }
+
+    #[test]
+    fn parse_antigravity_stream_extracts_response_and_errors() {
+        let ok_ndjson = concat!(
+            "{\"event\":\"init\",\"conversation_id\":\"abc\"}\n",
+            "{\"event\":\"step_update\",\"step_update\":{\"step_type\":\"agent_response\",\"text_delta\":\"O\"}}\n",
+            "{\"event\":\"step_update\",\"step_update\":{\"step_type\":\"agent_response\",\"text_delta\":\"K\"}}\n",
+            "{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"response\":\"OK\\n\"}}\n"
+        );
+        assert_eq!(parse_antigravity_stream(ok_ndjson).unwrap(), "OK");
+
+        let delta_only = concat!(
+            "{\"event\":\"step_update\",\"step_update\":{\"step_type\":\"agent_response\",\"text_delta\":\"Hello \"}}\n",
+            "{\"event\":\"step_update\",\"step_update\":{\"step_type\":\"agent_response\",\"text_delta\":\"world\"}}\n"
+        );
+        assert_eq!(parse_antigravity_stream(delta_only).unwrap(), "Hello world");
+
+        let err_ndjson = "{\"event\":\"result\",\"result\":{\"status\":\"ERROR\",\"response\":\"\",\"error\":\"unauthenticated\"}}\n";
+        assert_eq!(parse_antigravity_stream(err_ndjson).unwrap_err(), "unauthenticated");
+
+        assert!(parse_antigravity_stream("").is_err());
     }
 
     #[test]
