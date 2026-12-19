@@ -1152,7 +1152,7 @@
         </details>
         <details class="fold" style="margin-top:10px"><summary>Pronunciation dictionary (prehistoric names &amp; scientific terms)</summary>
           <p class="note">One rule per line: <code>Term = Phonetic spelling</code>. Applied automatically before sending text to ElevenLabs, Gemini TTS, or VoiceStudio without changing your script or subtitles.</p>
-          <textarea id="cfg-pron" rows="4" placeholder="Pachycrocuta = Packy-kro-kyoo-tah&#10;Enhydriodon = En-high-dry-oh-don&#10;Zhoukoudian = Joe-koh-dyen"></textarea>
+          <textarea id="cfg-pron" aria-label="Pronunciation dictionary" rows="4" placeholder="Pachycrocuta = Packy-kro-kyoo-tah&#10;Enhydriodon = En-high-dry-oh-don&#10;Zhoukoudian = Joe-koh-dyen"></textarea>
         </details>
         <div class="chips"><button class="btn" type="submit">Save</button></div>
         <p class="note" id="cfg-adir"></p>
