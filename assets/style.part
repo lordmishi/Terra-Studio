@@ -773,6 +773,7 @@ details.mtable{margin-top:12px}details.mtable summary,#yt-setup summary,#fb-setu
 .vd-pane .box h4,.vd-pane form.tool h4{font:700 16px/1.25 var(--f-display);margin:0}
 .vd-pane .mk-auto{background:var(--pan2);display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;justify-content:space-between;border-radius:var(--r-card);padding:14px 16px}
 .vd-pane .panel{grid-template-columns:minmax(0,300px) minmax(0,1fr)}
+@container (max-width:619px){.vd-pane .panel{grid-template-columns:minmax(0,1fr)}}
 .vd-nextbar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
 .vd-nextbar .note{margin:0}
 
@@ -1227,7 +1228,7 @@ dialog::backdrop{background:var(--scrim)}
   .idea2{grid-template-columns:56px minmax(0,1fr)}.idea-act{grid-column:2;display:flex;flex-wrap:wrap;gap:6px}
 }
 @media (max-width:900px){
-  .panel,.vd-pane .panel,.ed-cols,.tl-two,.tl-form,.gthumbs,.gphone,.gpos,.soc-card-grid{grid-template-columns:minmax(0,1fr)}
+  .panel,.ed-cols,.tl-two,.tl-form,.gthumbs,.gphone,.gpos,.soc-card-grid{grid-template-columns:minmax(0,1fr)}
   .vd-phases{grid-template-columns:repeat(2,minmax(0,1fr))}
   .ed-files li{grid-template-columns:minmax(0,1fr)}
   .soc-card-prev{order:-1}

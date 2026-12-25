@@ -29,7 +29,7 @@ jobs:
       - name: Prove the check catches broken pages
         run: npm run self-test
 
-      - name: Check every view in both themes, desktop and phone
+      - name: Check every view in both themes, default and smallest window
         run: npm run check -- --shots shots
 
       - name: Keep screenshots when a check fails

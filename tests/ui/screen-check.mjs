@@ -2,7 +2,7 @@
 // duplicate IDs, page errors, sideways overflow, low text contrast and controls without a name.
 //
 //   npm ci && npx playwright install chromium      (once, inside tests/ui)
-//   npm run check                                  every view, both themes, desktop and phone
+//   npm run check                                  every view, both themes, default and smallest window
 //   npm run check -- --only edit                   only views whose name contains "edit"
 //   npm run check -- --shots shots                 also save a screenshot of every view
 //   npm run self-test                              breaks the page on purpose; passes only if each break is caught
@@ -25,7 +25,8 @@ const AXE = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.mi
 const ORIGIN = "http://terra.test";
 const STATIC = { "/logo.png": ["logo.png", "image/png"], "/fonts/archivo.woff2": ["archivo.woff2", "font/woff2"], "/fonts/familjen.woff2": ["familjen.woff2", "font/woff2"] };
 
-const CONFIGS = [["desktop", { width: 1440, height: 900 }], ["phone", { width: 390, height: 844 }]]
+// The default and the smallest size of the app's own window, as set in src/main.rs.
+const CONFIGS = [["default", { width: 1440, height: 920 }], ["smallest", { width: 1024, height: 680 }]]
   .flatMap(([size, viewport]) => [["forest", "terang"], ["charcoal", "batu"]].map(([theme, skin]) => ({ name: `${size}-${theme}`, viewport, skin })));
 
 // [name, code run in the page to open it, selector that must be visible once it is open]
