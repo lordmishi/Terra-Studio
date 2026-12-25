@@ -237,13 +237,14 @@
         </div>
         <div class="box">
           <h4>Thumbnail text</h4>
-          <p class="sub">At most 4 words. One animal, one threat, big contrast. This text adds to the title, it does not repeat it.</p>
+          <p class="sub">At most 4 words. The style decides the lettering here and the image later; your last choice is used for new videos.</p>
+          <label style="margin-top:12px">Thumbnail style<select data-thstyle></select></label>
           <div id="mk-topts" class="topts" role="radiogroup" aria-label="Thumbnail text options"></div>
           <div data-runw="thumbtx" style="margin-top:10px"></div>
           <div class="chips" style="margin-top:8px"><button type="button" class="btn ghost" id="mk-thumbtx-ai" data-run="thumbtx" data-runcopy="Copy prompt for thumbnail text">Suggest thumbnail text from the title</button></div>
           <div class="status" id="s-thumbtx" role="status"></div>
           <label for="mk-thumbtext" style="margin-top:12px">Thumbnail text<input id="mk-thumbtext" maxlength="40" placeholder="ATE OUR ANCESTORS"></label>
-          <div class="mk-thumb" id="mk-thumbprev" aria-hidden="true"><span></span></div>
+          <canvas class="mk-thumb" id="mk-thumbprev" width="640" height="360" aria-hidden="true"></canvas>
           <p class="note" id="mk-thumbnote"></p>
           <div class="tnext" id="mk-tnext" hidden><p class="note" id="mk-tnext-t"></p><button type="button" class="btn" data-vd-go="hook">Next: Hook (first 60 s) →</button></div>
         </div>
@@ -279,7 +280,7 @@
         <label for="script-words">Target words<input id="script-words" type="number" min="500" max="8000" step="100" value="4000"></label>
         <label for="script-acts">Number of acts<input id="script-acts" type="number" min="3" max="7" value="5"></label>
       </div>
-      <div class="chips" id="script-len" role="group" aria-label="Script length options"><button type="button" class="btn ghost" data-w="3000">3,000 words · 11 min</button><button type="button" class="btn ghost" data-w="4000">4,000 words · 15 min</button><button type="button" class="btn ghost" data-w="5000">5,000 words · 19 min</button></div>
+      <div class="chips" id="script-len" role="group" aria-label="Script length options"><button type="button" class="btn ghost" data-w="3000">3,000 words · 11 min</button><button type="button" class="btn ghost" data-w="4000">4,000 words · 15 min</button><button type="button" class="btn ghost" data-w="5000">5,000 words · 19 min</button><button type="button" class="btn ghost" data-w="5500">5,500 words · 21 min</button></div>
       <p class="note" id="script-len-note"></p>
       <label for="script-tone">Tone
         <select id="script-tone"><option>Cinematic, awe and mystery</option><option>Investigative, evidence-led</option><option>Survival drama</option><option>Calm, sleep-friendly narration</option></select>
@@ -318,6 +319,8 @@
       <div class="box" id="mk-gen">
         <h4>Finished thumbnails</h4>
         <p class="sub">One click: AI writes 3 concepts, Google Flow or Gemini draws them, the app puts the text on top. Pick one and save it.</p>
+        <div class="gstyle"><canvas id="gen-style-cv" width="640" height="360" aria-hidden="true"></canvas>
+          <div><label for="gen-style">Thumbnail style<select id="gen-style" data-thstyle aria-describedby="gen-style-note"></select></label><p class="note" id="gen-style-note"></p></div></div>
         <div class="mk-auto" style="margin-top:12px">
           <div><b id="gen-h">Make 3 thumbnails with Gemini</b><span id="gen-p"></span></div>
           <div class="chips"><button type="button" class="btn ghost" id="gen-flow" hidden>Open Google Flow</button><button type="button" class="btn ghost" id="gen-flow-all" hidden>Send all 3 to Flow</button><button type="button" class="btn" id="gen-go" data-run="gen">Make 3 thumbnails</button></div>
@@ -327,7 +330,7 @@
         <div class="gthumbs" id="gen-list" hidden></div>
         <div class="gpos" id="gen-posrow" hidden>
           <label for="gen-pos">Text position
-            <select id="gen-pos"><option value="tl">Top left</option><option value="bl">Bottom left</option><option value="tr">Top right</option><option value="none">No text</option></select>
+            <select id="gen-pos"><option value="tl">Top left</option><option value="tc">Top centre</option><option value="bl">Bottom left</option><option value="tr">Top right</option><option value="none">No text</option></select>
           </label>
           <p class="note">The app adds the text, not the AI, so the letters are always right and can be changed without a new image.</p>
         </div>
@@ -365,8 +368,9 @@
         <p class="hint">Free fallback: three concepts with image prompts you can copy into Google Flow, with the composition and why people would click.</p>
         <label for="thumb-topic">Video topic<input id="thumb-topic" required></label>
         <label for="thumb-title">Title in use (optional)<input id="thumb-title"></label>
-        <label for="thumb-style">Visual style
-          <select id="thumb-style"><option>Photoreal cinematic</option><option>Painted illustration</option><option>Dark documentary, high contrast</option><option>Bold minimal graphic</option></select>
+        <label for="thumb-tstyle">Thumbnail style<select id="thumb-tstyle" data-thstyle></select></label>
+        <label for="thumb-style">Picture type
+          <select id="thumb-style"><option>Photoreal cinematic</option><option>Painted illustration</option></select>
         </label>
         <div data-runw="thumb"></div>
         <button class="btn" type="submit" data-run="thumb">Make concepts</button>
@@ -1459,10 +1463,10 @@ document.addEventListener("click",e=>{const g=e.target.closest("[data-goto]");if
 
 /* Terra house rules: the same rules as the Terra skill file that Claude Desktop reads (assets/terra-skill.md). */
 const TERRA_RULES=`House rules for this channel:
-- Topics: lead with a giant prehistoric mammal predator, with a threat-to-humans or size/record angle; only use the threat angle when the evidence supports it, and say when evidence is debated. Never repeat an animal the channel already made or already has in the calendar.
-- Titles: under 60 characters, name the animal or what it was, one hook (threat, record or a number), honest, no ALL CAPS words, no "shocking", no question-only titles.
-- Thumbnails: one animal, big, facing the viewer or attacking; a human or ancestor for scale when the angle is a threat; 2 to 4 words of large high-contrast text that does not repeat the title; dark natural palette; no arrows, circles or shocked faces.
-- Scripts: 3,000 to 5,000 words (4,000 is about 15 minutes), 5 acts, each act ends with an open loop; cold open with danger in the first 15 seconds; something to hold on to every 80 words; numbers in digits; never invent numbers or quotes.`;
+- Topics: lead with a giant prehistoric mammal predator, with a threat-to-humans or size/record angle; only use the threat angle when the evidence supports it, and say when evidence is debated. Other angles that suit the channel: a fossil find or study that changed what we thought, a matchup between two animals, a lost world told through one animal. Never repeat an animal the channel already made or already has in the calendar.
+- Titles: under 60 characters, name the animal or what it was, one hook (threat, record, a number, or new evidence that changed the picture), honest, at most one word in capitals for emphasis, no "shocking", no question-only titles.
+- Thumbnails: follow the thumbnail style named in the request. Without one: one animal, big, facing the viewer or attacking, dark natural palette, 2 to 4 words of large text that does not repeat the title. Always: a human or ancestor for scale when the angle is a threat; no arrows, circles or shocked faces.
+- Scripts: 3,000 to 5,500 words (4,000 is about 15 minutes), 5 acts, each act ends with an open loop; cold open with danger in the first 15 seconds; something to hold on to every 80 words; numbers in digits; never invent numbers or quotes.`;
 /* prompt context from the profile */
 function channelContext(){
   const p=CFG.profile||{},lines=[];
@@ -2033,7 +2037,7 @@ function flowApplyStatus(st){
       const vid=item.stem;
       if(vid){
         const w=work(vid);
-        w.gen=w.gen||{concepts:[],imgs:[],pick:null,pos:"tl"};
+        genFix(w);
         w.gen.imgs=w.gen.imgs||[];
         w.gen.imgs[item.slot]={file:item.file,v:item.v};
         GENBUSY.delete(vid+":"+item.slot);
@@ -2649,12 +2653,10 @@ JSON shape: {"keywords":{"primary":"","secondary":[""]},"titles":[{"text":"","an
   if(data?.titles){work(id).seo={...data,at:Date.now()};saveWork();if(mkId()===id){renderSEO(data);if(lastNarr)pkRender(lastNarr)}}});
 
 /* Thumbnail */
-function renderThumb(list){$("#o-thumb").innerHTML=head("Thumbnail concepts")+`<div class="thumbs">${list.map((c,i)=>{const id="tp"+i+Math.random().toString(36).slice(2,6);return `<article class="card"><div class="thumb-text">${esc(c.text)}</div><h3 style="margin-top:12px">${esc(c.name)}</h3><p><strong>Composition:</strong> ${esc(c.composition)}</p><p class="note"><strong>Why people click:</strong> ${esc(c.why)}</p><div class="copybox" style="margin-top:52px"><button type="button" class="btn ghost" data-copy="${id}" data-label="Copy for Flow">Copy for Flow</button><pre id="${id}">${esc(c.prompt)}</pre></div></article>`}).join("")}</div><p class="note">Quick rules: at most 4 words, one big subject, high contrast, still readable at small phone size. The thumbnail text adds to the title, it does not repeat it.</p>`}
+function renderThumb(list){$("#o-thumb").innerHTML=head("Thumbnail concepts")+`<div class="thumbs">${list.map((c,i)=>{const id="tp"+i+Math.random().toString(36).slice(2,6);return `<article class="card"><div class="thumb-text">${esc(c.text||"No text")}</div><h3 style="margin-top:12px">${esc(c.name)}</h3><p><strong>Composition:</strong> ${esc(c.composition)}</p><p class="note"><strong>Why people click:</strong> ${esc(c.why)}</p><div class="copybox" style="margin-top:52px"><button type="button" class="btn ghost" data-copy="${id}" data-label="Copy for Flow">Copy for Flow</button><pre id="${id}">${esc(c.prompt)}</pre></div></article>`}).join("")}</div><p class="note">Quick rules: one big subject, still readable at small phone size, at most 4 words if there is text.</p>`}
 $("#f-thumb").addEventListener("submit",async e=>{e.preventDefault();const id=mkId();
-  const data=await ask($("#s-thumb"),e.submitter||$("#f-thumb .btn"),`Create 3 distinct YouTube thumbnail concepts. Topic: ${val("#thumb-topic")}. Video title: ${val("#thumb-title")||"not decided"}. Visual style: ${$("#thumb-style").value}.
-Each concept: "name" short English label, "text" overlay of max 4 words, uppercase, that complements (not repeats) the title, "composition" one sentence, "why" one sentence in English on why it gets clicks, "prompt" a detailed text-to-image prompt in English for Google Flow / Imagen (16:9, leave empty space for the overlay text, do not render any text in the image, accurate anatomy and details).
-JSON shape: {"concepts":[{"name":"","text":"","composition":"","why":"","prompt":""}]}`,null);
-  if(data?.concepts?.length){work(id).flowThumb={at:Date.now(),list:data.concepts};saveWork();if(mkId()===id)renderThumb(data.concepts)}});
+  const g=genW(),data=await ask($("#s-thumb"),e.submitter||$("#f-thumb .btn"),conceptAsk(val("#thumb-topic"),val("#thumb-title"),$("#thumb-style").value,g,""),null);
+  if(data?.concepts?.length){data.concepts=data.concepts.map(c=>({...c,prompt:imgPrompt(c,g)}));work(id).flowThumb={at:Date.now(),list:data.concepts};saveWork();if(mkId()===id)renderThumb(data.concepts)}});
 
 /* Shorts */
 function renderShorts(list){$("#o-shorts").innerHTML=head("Shorts ideas")+list.map(s=>`<div class="card"><h3>${esc(s.title)}</h3><p><strong>Seconds 0 to 2:</strong> ${esc(s.hook)}</p><p class="note">${esc(s.outline)}</p><div class="meta"><span>${esc(s.length)}</span><span>CTA: ${esc(s.cta)}</span></div></div>`).join("")}
@@ -3652,7 +3654,7 @@ function packDone(id,n){const p=work(id).pack;if(!p?.done||!n)return false;retur
 function vdInfo(id){const p=plans().find(x=>x.id===id),w=work(id),n=narrOf(id),o=outlineOf(id),A=w.at||{},R={},nT=narrText(n),words=wordsOf(nT),tk=takesOf(id),u=takeInUse(id);
   const r=(...a)=>a.filter(Boolean).join(" · ");
   if((w.topic||"").trim())R.topic=r(w.topic.trim(),vdDay(A.topic));
-  if(w.pick&&(w.thumb||"").trim())R.titles=r("Picked: "+w.pick,vdDay(A.titles));
+  if(w.pick&&((w.thumb||"").trim()||w.gen?.style==="clean"))R.titles=r("Picked: "+w.pick,vdDay(A.titles));
   const hw=wordsOf(w.hook);if(hw)R.hook=r(`${Math.round(hw/140*60)} s`,vdDay(A.hook));
   if(o?.acts?.length)R.outline=r(plural(o.acts.length,"act"),vdDay(LAST[oKey(id)]?.at));
   if(words)R.script=r(plural(words,"word"),vdWhen(LAST[nKey(id)]?.at));
@@ -3773,7 +3775,7 @@ function vdHead(I,k){const [,t,d]=vdStepMeta(k),{w,p,n,o,R}=I,done=!!R[k],nx=k==
   if(!done){h+=`<p class="sub">${esc(d)}</p>`;const need=VD_NEED[k];if(need&&!R[need])h+=`<p class="vd-need">Comes after <b>${esc(vdName(need))}</b>, which is not done yet. <button type="button" class="linkish" data-vs-go="${need}">Go to ${esc(vdName(need))}</button></p>`;return h}
   const F=[],act=[];let extra="";const fact=(a,b)=>F.push([a,b]);
   if(k==="topic"){fact("Topic",w.topic.trim());fact("Upload",fmtShort(p.date))}
-  else if(k==="titles"){fact("Title",w.pick);fact("Thumbnail text",w.thumb.trim());fact("Title length",plural(w.pick.length,"character"))}
+  else if(k==="titles"){fact("Title",w.pick);fact("Thumbnail text",thText(w)||"None (no-text style)");fact("Title length",plural(w.pick.length,"character"))}
   else if(k==="hook"){const hw=wordsOf(w.hook);fact("Words",nf(hw));fact("Read aloud",`about ${Math.round(hw/140*60)} s`);extra=`<div class="vd-peek">${esc(w.hook.trim())}</div>`;act.push(`<button type="button" class="btn ghost" data-vd-copy="hook">Copy</button>`)}
   else if(k==="outline"){const sum=o.acts.reduce((a,x)=>a+(+x.words||0),0),fl=o.acts.reduce((a,x)=>a+(x.flow_prompts||[]).filter(Boolean).length,0);fact("Acts",String(o.acts.length));fact("Planned words",nf(sum));fact("Flow prompts",String(fl));if(o.cold_open)extra=`<div class="vd-peek">${esc(o.cold_open)}</div>`}
   else if(k==="script"){fact("Words",nf(I.words));fact("Read aloud",`about ${Math.round(I.words/140)} min`);fact("Written",vdWhen(LAST[nKey(p.id)]?.at)||"–");extra=`<div class="vd-peek">${esc(narrText(n).slice(0,420))}…</div>`;act.push(`<button type="button" class="btn ghost" data-vd-copy="script">Copy script</button>`)}
@@ -3910,7 +3912,7 @@ async function autoFill(btn,newTopic,stEl,copy){const startId=mkId(),w=mkW(),top
   const done=[...longForm().map(v=>v.t),...plans().map(p=>p.title)].slice(-80).join("; ");
   const d=await ask(st,btn,`${topic?`Plan the package for a documentary about: ${topic}.`:`Pick the single best next documentary topic for this channel and plan its package. Do not repeat or closely overlap: ${done||"none"}.${aniAvoid().length?` Do not pick any of these animals, the channel already has a video about each: ${aniAvoid().join("; ")}.`:""}`}
 What works on this channel: ${patternText()||"giant prehistoric mammal predators framed as a threat to humans"}. Viewers of recent videos left in the first minute, so the opening matters most.
-Return: "subject" the animal's usual name; "mammal","predator","threat","size" honest true/false about the animal and the angle; "why" one English sentence on why this topic fits the channel; "titles" 5 title options, best first, each under 60 characters, naming the animal, with a size or number people can picture and a threat or rivalry angle where the evidence supports it; "thumb" thumbnail text of at most 4 words, uppercase, adding information the best title does not repeat; "hook" the first 60 seconds of narration (120-160 words, English): name the animal in the first sentence, state the danger before 15 seconds, say the thumbnail words before 15 seconds, promise a specific payoff at the end, no channel intro, no "subscribe", accurate facts with uncertain claims phrased carefully.
+Return: "subject" the animal's usual name; "mammal","predator","threat","size" honest true/false about the animal and the angle; "why" one English sentence on why this topic fits the channel; "titles" 5 title options, best first, each under 60 characters, naming the animal, with a size or number people can picture and a threat or rivalry angle where the evidence supports it; "thumb" thumbnail text, uppercase: ${THUMB_STYLES[newTopic?thDefault():genW().style].words}; "hook" the first 60 seconds of narration (120-160 words, English): name the animal in the first sentence, state the danger before 15 seconds, say the thumbnail words before 15 seconds, promise a specific payoff at the end, no channel intro, no "subscribe", accurate facts with uncertain claims phrased carefully.
 JSON shape: {"subject":"","mammal":true,"predator":true,"threat":true,"size":true,"why":"","titles":[""],"thumb":"","hook":""}`,null,undefined,copy);
   if(!d?.titles?.length)return false;
   // The package belongs to the video that was open when the button was pressed, not to the one open now.
@@ -3939,7 +3941,7 @@ $("#mk-thumbtext").addEventListener("input",e=>{mkW().thumb=e.target.value;stamp
 $("#mk-hook").addEventListener("input",e=>{mkW().hook=e.target.value;stamp(mkW(),"hook");saveWork();renderRules()});
 function titleChecks(t){const k=topicKey();return [[t.length<=60,"≤60"],[SIZE.test(t),"Size"],[THREAT.test(t),"Threat"],[!!k&&t.toLowerCase().includes(k),"Name"]]}
 /* 2.9.2: lock the chosen title, then thumbnail text options made from it */
-function renderTNext(){const w=mkW(),el=$("#mk-tnext");if(!el)return;const ok=!!(w.locked&&w.pick&&(w.thumb||"").trim());el.hidden=!ok;if(ok)$("#mk-tnext-t").textContent="Title and thumbnail text are set.";}
+function renderTNext(){const w=mkW(),el=$("#mk-tnext");if(!el)return;const ok=!!(w.locked&&w.pick&&((w.thumb||"").trim()||w.gen?.style==="clean"));el.hidden=!ok;if(ok)$("#mk-tnext-t").textContent=w.gen?.style==="clean"?"The title is set. This style needs no thumbnail text.":"Title and thumbnail text are set.";}
 function renderTLock(){renderTNext();const w=mkW(),on=!!(w.locked&&w.pick);$("#mk-tlock").hidden=!on;$("#mk-tedit").hidden=on;if(on)$("#mk-tlock-t").textContent=w.pick;$("#mk-tuse").disabled=!w.pick;renderTOpts()}
 function renderTOpts(){const w=mkW(),o=w.thumbOpts,el=$("#mk-topts");if(!el)return;
   if(!o?.list?.length||o.for!==w.pick){el.innerHTML="";return}
@@ -3947,24 +3949,27 @@ function renderTOpts(){const w=mkW(),o=w.thumbOpts,el=$("#mk-topts");if(!el)retu
   el.onchange=e=>{const x=o.list[+e.target.value];if(!x)return;w.thumb=x.text;stamp(w,"titles");saveWork();$("#mk-thumbtext").value=x.text;renderThumbPrev();renderRules();renderTNext();$("#mk-tnext button")?.focus()}}
 async function thumbTextAI(btn){const id=mkId(),w=mkW(),title=w.pick,st=$("#s-thumbtx");if(!title){st.className="status err";st.textContent="Pick and use a title first.";return}
   const d=await ask(st,btn,`Write 5 thumbnail text options for this YouTube video. Title: ${JSON.stringify(title)}. Topic: ${JSON.stringify(w.topic||mkPlan()?.title||"")}.
-Rules: 2 to 4 words each, uppercase, big and readable on a phone; add something the title does not say and never repeat its words; one clear idea (threat, size you can picture, or a mystery); honest about the animal: no threat to humans unless the evidence supports it, no invented numbers. Vary the angle.
+Rules: uppercase, each one ${THUMB_STYLES[genW().style].words}; one clear idea (threat, size you can picture, new evidence, or a mystery); ${TH_SHARED}. Vary the angle.
 JSON shape: {"options":[{"text":"","why":"one short English sentence on the angle"}]}`,null);
   if(!d?.options?.length||mkId()!==id)return;const list=d.options.map(x=>({text:String(x.text||"").trim().toUpperCase().slice(0,40),why:String(x.why||"").slice(0,160)})).filter(x=>x.text);
   w.thumbOpts={for:title,list};saveWork();renderTOpts()}
 $("#mk-thumbtx-ai").addEventListener("click",e=>thumbTextAI(e.currentTarget));
 $("#mk-tuse").addEventListener("click",()=>{const w=mkW();if(!w.pick)return;w.locked=true;stamp(w,"titles");saveWork();renderTLock();
   // In app mode the options come at once; in copy mode the person presses the button so the paste box is expected.
-  if(!(w.thumbOpts?.for===w.pick)&&!runCopy("thumbtx"))thumbTextAI($("#mk-thumbtx-ai"));else $("#mk-thumbtx-ai").focus()});
+  if(genW().style==="clean")$("#mk-tnext button")?.focus();else if(!(w.thumbOpts?.for===w.pick)&&!runCopy("thumbtx"))thumbTextAI($("#mk-thumbtx-ai"));else $("#mk-thumbtx-ai").focus()});
 $("#mk-tunlock").addEventListener("click",()=>{const w=mkW();w.locked=false;saveWork();renderTLock();$("#mk-titles").focus()});
 function renderTitles(){const w=mkW(),list=(w.titles||[]).map(s=>s.trim()).filter(Boolean);
   $("#mk-tlist").innerHTML=list.map((t,i)=>{const c=titleChecks(t);return `<label class="trow"><input type="radio" name="mk-pick-title" value="${i}" ${w.pick===t?"checked":""}><span class="t">${esc(t)}<small>${t.length} characters</small></span><span class="checks">${c.map(([ok,k])=>`<i class="${ok?"y":""}">${k}<span class="sr">${ok?" passed":" not yet"}</span></i>`).join("")}</span></label>`}).join("");
   $("#mk-tlist").onchange=e=>{w.pick=list[+e.target.value];stamp(w,"titles");saveWork();$("#thumb-title").value=w.pick;["#script-topic","#seo-topic","#thumb-topic","#shorts-topic"].forEach(s=>$(s).value=w.pick);renderThumbPrev();renderTLock()};renderTLock()}
 function renderThumbPrev(){const w=mkW(),t=(w.thumb||"").trim(),words=t.split(/\s+/).filter(Boolean),pick=(w.pick||"").toLowerCase();
-  $("#mk-thumbprev span").textContent=t||"Thumbnail text";$("#mk-thumbprev").classList.toggle("ph",!t);
-  const rep=words.filter(x=>x.length>3&&pick.includes(x.toLowerCase()));
-  $("#mk-thumbnote").textContent=!t?"Type text to see a preview.":words.length>4?`${words.length} words, too many for a phone screen. Cut it to 4 words or fewer.`:rep.length?`The word "${rep.join(", ")}" is already in the title. A thumbnail is stronger when it adds new information.`:`${words.length} words, good.`}
+  const g=genW(),cv=$("#mk-thumbprev");cv.classList.toggle("ph",!t&&g.style!=="clean");thFonts(g.style).then(()=>{if(genW()===g)drawThumb(cv,null,(w.thumb||"").trim()||"Thumbnail text",genPos(g),g.style,true)});
+  if(g.style==="clean"){$("#mk-thumbnote").textContent="This style puts no text on the image, so this field can stay empty.";return}
+  const rep=g.style==="epic"?[]:words.filter(x=>x.length>3&&pick.includes(x.toLowerCase()));
+  $("#mk-thumbnote").textContent=!t?"Type text to see a preview.":words.length>4?`${words.length} words, too many for a phone screen. Cut it to 4 words or fewer.`:g.style==="epic"&&words.length>2?`${words.length} words. Thin letters need 1 or 2 words to stay readable.`:rep.length?`The word "${rep.join(", ")}" is already in the title. A thumbnail is stronger when it adds new information.`:`${words.length} words, good.`}
 /* Thumbnail images: Gemini draws the background, the app adds the text so the letters are always right. */
-const genW=()=>{const w=mkW();return w.gen=w.gen||{concepts:[],imgs:[],pick:null,pos:"tl"}};
+// Thumbnails made before styles existed keep the classic look; an empty one takes the last style chosen.
+const genFix=w=>{const g=w.gen=w.gen||{concepts:[],imgs:[],pick:null};if(!THUMB_STYLES[g.style]){const old=g.concepts?.length;g.style=old?"classic":thDefault();if(!old||!g.pos)g.pos=THUMB_STYLES[g.style].pos}return g};
+const genW=()=>genFix(mkW());
 const GENBUSY=new Set(),GIMG={};
 const loadImg=u=>GIMG[u]=GIMG[u]||new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>{delete GIMG[u];rej()};i.src=u});
 const genUrl=x=>`/api/gen/${encodeURIComponent(x.file)}?v=${x.v}`;
@@ -3973,44 +3978,120 @@ function genBar(){const g=genW(),has=g.imgs?.some(x=>x?.file),price=IMG_PRICE[im
   $("#gen-h").textContent=has?"Want 3 new images?":"Make 3 thumbnails with "+imgWho();
   $("#gen-p").textContent=imgFlow()?`3 concepts go straight into Terra Studio's Google Flow window (free). Generate and download each image there; it appears below automatically.`:`3 images${price?", about "+usd(price*3)+",":""} is taken from your Google Cloud credit. ${imgSpentText()}`;
   delete b.dataset.plain;setRunTxt(b,(has?"Make 3 new":"Make 3 thumbnails")+tag)}
+/* Thumbnail styles. One choice per video drives the image prompt, the wording and the lettering.
+   look: what the image AI is told. words: what the text AI is told. Lines are set by drawThumb.
+   "classic" is the look from before styles existed, so thumbnails made earlier do not change. */
+const TH_SHARED="honest about the animal: no threat to humans unless the evidence supports it, no invented numbers";
+const THUMB_STYLES={
+  terra:{name:"Terra close-up, white and yellow",pos:"tl",font:'"Anton"',weight:400,track:0,w:.52,h:.62,max:230,gap:.13,fill:"#FFFFFF",last:"#FFE000",scrim:"0,0,0",fit:1,
+    bg:["#060706","#2B332E"],note:"Condensed capitals, the last line in the channel's yellow, on a dark face with bare teeth. Closest to the channel's own most viewed videos.",
+    look:"Close-up of one animal's head, filling at least half the frame height, mouth open with bare teeth, photographic fur and wet detail, near-black or foggy background, one beam or rim of cold light, muted natural colours.",
+    space:"almost black and empty",
+    words:"2 to 4 words that break into two short beats, where the last word or two is the key one (that part is printed in yellow); add something the title does not say and never repeat its words"},
+  red:{name:"Dark close-up, white and red",pos:"tl",font:'"Anton"',weight:400,track:0,w:.52,h:.62,max:230,gap:.13,fill:"#FFFFFF",last:"#EC1F27",scrim:"0,0,0",fit:1,
+    bg:["#050404","#3A0A0A"],note:"Condensed capitals, the last line in red, on a near-black close-up with a red edge light. Suits predators, new evidence and matchups.",
+    look:"Extreme close-up of the animal's head or its most telling detail (eye, teeth, claw, bone), photographic skin and fur texture, near-black background, one hard key light and a thin deep red rim light along the edge of the subject, muted natural colours everywhere else.",
+    space:"almost black and empty",
+    words:"2 to 4 words that break into two short beats, a plain statement whose last word or two is the turn (that part is printed in red); add something the title does not say and never repeat its words"},
+  epic:{name:"Lost world, thin wide capitals",pos:"tc",font:'"Jost"',weight:300,track:.2,w:.74,h:.4,max:150,gap:.42,fill:"#FFFFFF",last:"#FFFFFF",scrim:"10,18,28",fit:0,
+    bg:["#5E7F9C","#4C5A35"],note:"Thin, widely spaced capitals over a bright landscape, like a film title. Suits an era, a lost world or one giant animal. Use 1 or 2 words; thin letters get hard to read on a phone.",
+    look:"Sweeping prehistoric landscape in clear natural daylight, deep focus, mountains or forest far behind, the animal large in the foreground with others of its world in the distance for scale, rich but believable colour, the look of a big-budget nature documentary.",
+    space:"open sky or soft, even background",
+    words:"1 or 2 words only, like a film title: the name of the animal, people, era or lost world. It may repeat the name in the title"},
+  clean:{name:"No text, the image tells it",pos:"none",font:"",bg:["#8A7B5E","#2E2A20"],note:"No lettering at all. The image has to carry the idea and the title does the talking. Suits a giant animal or a scene that explains itself.",
+    look:"One instantly readable scene that tells the story without words: a single giant animal filling most of the frame, seen from low down, or one clear moment between two subjects, natural light, crisp detail, strong silhouette against a simpler background.",
+    space:"",
+    words:"2 to 4 words that add something the title does not say and never repeat its words"},
+  serif:{name:"Classic serif, ivory and accent",pos:"tl",font:'"Libre Caslon Text"',weight:700,track:.01,w:.56,h:.58,max:150,gap:.36,fill:"#F6EDD9",last:"accent",scrim:"12,9,6",fit:0,
+    bg:["#16110B","#5A4326"],note:"Ivory serif capitals with no outline; the last line takes a colour from the image itself. A quieter, museum-like look.",
+    look:"Quiet, painterly natural-history photograph of one animal, soft directional light, restrained palette with one warm accent colour, gentle falloff into shadow.",
+    space:"in soft shadow and uncluttered",
+    words:"2 to 4 words, calm and exact rather than loud; add something the title does not say and never repeat its words"},
+  classic:{name:"Bold outline, white and orange (earlier look)",pos:"tl",font:"Archivo",weight:800,bg:["#14110D","#3A2A16"],note:"The look Terra Studio used before: wide bold capitals with a dark outline and an orange last line.",
+    look:"Cinematic, high contrast, one large clear subject.",
+    space:"darker and uncluttered",
+    words:"2 to 4 words, big and readable on a phone; add something the title does not say and never repeat its words"}};
+const thDefault=()=>{const s=store.get("thst","terra");return THUMB_STYLES[s]?s:"terra"};
+const thText=w=>w.gen?.style==="clean"?"":(w.thumb||"").trim();
+const genPos=g=>g.style==="clean"?"none":g.pos||"tl";
+const thFonts=async s=>{const S=THUMB_STYLES[s];if(S?.font)try{await document.fonts.load(`${S.weight} 100px ${S.font}`)}catch{}};
 // At most 3 lines; short lines keep the letters large on a phone.
 function thumbLines(t){const words=(t||"").trim().toUpperCase().split(/\s+/).filter(Boolean);if(!words.length)return [];
   for(let lim=10;lim<40;lim+=2){const lines=[];let cur="";for(const w of words){if(cur&&(cur+" "+w).length>lim){lines.push(cur);cur=w}else cur=cur?cur+" "+w:w}lines.push(cur);if(lines.length<=3)return lines}
   return [words.join(" ")]}
-function drawThumb(cv,img,text,pos){const c=cv.getContext("2d"),W=cv.width,H=cv.height;c.shadowColor="transparent";c.fillStyle="#14110D";c.fillRect(0,0,W,H);
+// One or two lines, split where the longer line is shortest.
+function thumbSplit(t){const w=(t||"").trim().toUpperCase().split(/\s+/).filter(Boolean);if(w.length<2)return w;
+  let best=null;for(let i=1;i<w.length;i++){const l=[w.slice(0,i).join(" "),w.slice(i).join(" ")],m=Math.max(l[0].length,l[1].length);if(!best||m<best.m)best={m,l}}return best.l}
+// The strongest colour in the image, warm ones first, brightened until it reads on a dark ground.
+function thumbAccent(img){const c=document.createElement("canvas");c.width=48;c.height=27;const x=c.getContext("2d",{willReadFrequently:true});x.drawImage(img,0,0,48,27);
+  const d=x.getImageData(0,0,48,27).data,H=Array(24).fill(0);let sat=0,n=0;
+  for(let i=0;i<d.length;i+=4){const r=d[i]/255,g=d[i+1]/255,b=d[i+2]/255,mx=Math.max(r,g,b),df=mx-Math.min(r,g,b);if(mx<.12||df<.04)continue;
+    const h=((mx===r?(g-b)/df+6:mx===g?(b-r)/df+2:(r-g)/df+4)%6)*60,s=df/mx;H[Math.floor(h/15)%24]+=s*s*mx*(h<60||h>=345?2:1);sat+=s;n++}
+  const k=H.indexOf(Math.max(...H));return n<40||sat/n<.12?"#E3A857":`hsl(${k*15+7} ${k<4||k===23?72:38}% 66%)`}
+// sample: draw a stand-in background, for the previews shown before there is an image.
+function drawThumb(cv,img,text,pos,style="classic",sample){const c=cv.getContext("2d"),W=cv.width,H=cv.height,S=THUMB_STYLES[style]||THUMB_STYLES.classic,u=W/1280;
+  c.shadowColor="transparent";c.shadowBlur=c.shadowOffsetY=0;c.letterSpacing="0px";if("fontStretch" in c)c.fontStretch="normal";c.fillStyle="#14110D";c.fillRect(0,0,W,H);
   if(img){const s=Math.max(W/img.naturalWidth,H/img.naturalHeight),w=img.naturalWidth*s,h=img.naturalHeight*s;c.drawImage(img,(W-w)/2,(H-h)/2,w,h)}
-  const lines=pos==="none"?[]:thumbLines(text);if(!lines.length)return;
-  const right=pos==="tr",bottom=pos==="bl",u=W/1280;
-  const g=c.createLinearGradient(right?W:0,0,right?W*.3:W*.7,0);g.addColorStop(0,"rgba(8,6,4,.78)");g.addColorStop(1,"rgba(8,6,4,0)");c.fillStyle=g;c.fillRect(0,0,W,H);
+  else if(sample){const g=c.createLinearGradient(0,0,style==="epic"||style==="clean"?0:W,H);g.addColorStop(.25,S.bg[0]);g.addColorStop(1,S.bg[1]);c.fillStyle=g;c.fillRect(0,0,W,H)}
+  if(style==="clean"||pos==="none")return;
+  const lines=S===THUMB_STYLES.classic?thumbLines(text):thumbSplit(text);if(!lines.length)return;
+  const right=pos==="tr",bottom=pos==="bl",mid=pos==="tc",x=mid?W/2:right?W-64*u:64*u;c.textAlign=mid?"center":right?"right":"left";
+  if(S===THUMB_STYLES.classic)return drawClassic(c,W,H,u,lines,x,right,bottom,mid);
+  const g=mid?c.createLinearGradient(0,0,0,H*.5):c.createLinearGradient(right?W:0,0,right?W*.35:W*.65,0),a=style==="epic"?.38:.8;
+  g.addColorStop(0,`rgba(${S.scrim},${a})`);g.addColorStop(1,`rgba(${S.scrim},0)`);c.fillStyle=g;c.fillRect(0,0,W,H);
+  c.textBaseline="alphabetic";
+  const set=s=>{c.font=`${S.weight} ${s}px ${S.font}, "Arial Narrow", Arial, sans-serif`;c.letterSpacing=S.track*s+"px"};
+  set(100);const wide=lines.map(l=>c.measureText(l).width-S.track*100),cap=c.measureText("H").actualBoundingBoxAscent/100;
+  let size=wide.map(w=>W*S.w/w*100);const least=Math.min(...size);
+  // fit: the shorter line grows toward the width of the longer one, so both edges line up.
+  size=size.map(s=>Math.min(S.fit?s:least,least*1.4,S.max*u));
+  const tall=()=>size.reduce((t,s,i)=>t+s*cap+(i?s*S.gap*cap:0),0),over=tall()/(H*S.h);if(over>1)size=size.map(s=>s/over);
+  let y=bottom?H-60*u-tall():60*u;const last=S.last==="accent"?(img?thumbAccent(img):"#E3A857"):S.last;
+  lines.forEach((l,i)=>{const s=size[i];set(s);y+=s*cap*(i?1+S.gap:1);
+    // The browser adds the spacing after the last letter too; shift by it so the line sits on its margin.
+    const dx=mid?S.track*s/2:right?S.track*s:0;c.fillStyle=i===lines.length-1&&(lines.length>1||S.fit)?last:S.fill;
+    c.shadowColor=style==="epic"?"rgba(0,0,0,.55)":"rgba(0,0,0,.8)";c.shadowBlur=26*u;c.shadowOffsetY=4*u;c.fillText(l,x+dx,y);c.shadowBlur=6*u;c.shadowOffsetY=2*u;c.fillText(l,x+dx,y)});
+  c.shadowColor="transparent"}
+function drawClassic(c,W,H,u,lines,x,right,bottom,mid){
+  const g=mid?c.createLinearGradient(0,0,0,H*.7):c.createLinearGradient(right?W:0,0,right?W*.3:W*.7,0);g.addColorStop(0,"rgba(8,6,4,.78)");g.addColorStop(1,"rgba(8,6,4,0)");c.fillStyle=g;c.fillRect(0,0,W,H);
   if("fontStretch" in c)c.fontStretch="expanded";
   const font=s=>`800 ${s}px Archivo, "Arial Black", Arial, sans-serif`;let size=168*u;
   for(;size>56*u;size-=4*u){c.font=font(size);if(Math.max(...lines.map(l=>c.measureText(l).width))<=W*.6&&lines.length*size*.96<=H*.66)break}
-  c.font=font(size);c.textBaseline="top";c.textAlign=right?"right":"left";c.lineJoin="round";
-  const lh=size*.96,x=right?W-64*u:64*u,y0=bottom?H-56*u-lines.length*lh:56*u;
+  c.font=font(size);c.textBaseline="top";c.lineJoin="round";
+  const lh=size*.96,y0=bottom?H-56*u-lines.length*lh:56*u;
   lines.forEach((l,i)=>{const y=y0+i*lh;c.shadowColor="rgba(0,0,0,.55)";c.shadowBlur=size*.12;c.shadowOffsetY=size*.04;c.lineWidth=size*.07;c.strokeStyle="rgba(8,6,4,.6)";c.strokeText(l,x,y);
     c.shadowColor="transparent";c.fillStyle=i===lines.length-1&&lines.length>1?"#F2A230":"#fff";c.fillText(l,x,y)})}
-function renderGen(){const g=genW(),id=mkId(),cs=(g.concepts||[]).slice(0,3);genBar();$("#gen-pos").value=g.pos||"tl";
-  $("#gen-list").hidden=$("#gen-posrow").hidden=!cs.length;
+function renderGen(){const g=genW(),id=mkId(),cs=(g.concepts||[]).slice(0,3);genBar();$("#gen-pos").value=g.pos||"tl";renderStyle();
+  $("#gen-list").hidden=!cs.length;$("#gen-posrow").hidden=!cs.length||g.style==="clean";
   $("#gen-list").innerHTML=cs.map((c,i)=>{const x=g.imgs?.[i]||{},busy=GENBUSY.has(id+":"+i);
     return `<article class="gth${genOn(i)?" pick":""}" data-slot="${i}"><div class="gimg">${x.file?`<canvas width="1280" height="720" role="img" aria-label="Thumbnail ${i+1}: ${esc(c.name)}"></canvas>`:""}${busy||!x.file?`<div class="gph${busy?" busy":""}">${busy?imgWait():esc(x.err||"No image yet")}</div>`:""}</div>
-    <h3>${i+1}. ${esc(c.name)}</h3><p>${esc(c.composition)}</p>\n    <label>Text on image<input maxlength="40" data-g="text" value="${esc(c.text)}"></label>
+    <h3>${i+1}. ${esc(c.name)}</h3><p>${esc(c.composition)}</p>\n    ${g.style==="clean"?"":`<label>Text on image<input maxlength="40" data-g="text" value="${esc(c.text)}"></label>`}
     <div class="chips"><button type="button" class="btn${genOn(i)?"":" ghost"}" data-g="pick"${x.file?"":" disabled"}>${genOn(i)?"Selected":"Pick this"}</button><button type="button" class="btn ghost" data-g="save"${x.file?"":" disabled"}>Save JPG</button><button type="button" class="btn ghost" data-g="redo"${busy&&!imgFlow()?" disabled":""}>${imgFlow()?(x.file?"Redo in Flow":"Send to Flow"):(x.file?"Redo":"Try again")}${IMG_PRICE[imgModel()]?` (about ${usd(IMG_PRICE[imgModel()])})`:""}</button></div>
     <p class="note" data-g="msg" role="status">${x.file&&x.err?esc(x.err):""}</p></article>`}).join("");
   paintGen().then(renderPhone)}
-async function paintGen(only){const g=genW();try{await document.fonts.load("800 100px Archivo")}catch{}
+async function paintGen(only){const g=genW();await thFonts(g.style);
   for(const art of document.querySelectorAll("#gen-list .gth")){const i=+art.dataset.slot,cv=art.querySelector("canvas"),x=g.imgs?.[i];if(!cv||!x?.file||(only!=null&&only!==i))continue;
-    try{drawThumb(cv,await loadImg(genUrl(x)),g.concepts[i]?.text,g.pos||"tl")}catch{drawThumb(cv,null,g.concepts[i]?.text,g.pos||"tl")}}}
+    try{drawThumb(cv,await loadImg(genUrl(x)),g.concepts[i]?.text,genPos(g),g.style)}catch{drawThumb(cv,null,g.concepts[i]?.text,genPos(g),g.style)}}}
 let genSimDark=false;
 function renderPhone(){const g=genW(),w=mkW(),cv=g.pick!=null&&$(`#gen-list [data-slot="${g.pick}"] canvas`);$("#gen-phone").hidden=!cv;if(!cv)return;
   const src=cv.toDataURL("image/jpeg",.86),t=w.pick||mkPlan()?.title||w.topic||"";$("#gen-feed-img").src=$("#gen-side-img").src=src;
   $("#gen-feed-title").textContent=$("#gen-side-title").textContent=t;$("#gen-feed-ch").textContent=(CFG.profile?.name||"Your channel")+" · new";
   $("#gen-feed-box")?.classList.toggle("dark",genSimDark);$("#gen-side-box")?.classList.toggle("dark",genSimDark);
   const tb=$("#gen-sim-theme");if(tb){tb.textContent=genSimDark?"Preview: Dark Mode":"Preview: Light Mode";tb.setAttribute("aria-pressed",String(genSimDark))}}
-const imgPrompt=(c,pos)=>{const side=pos==="tr"?"right":"left",other=pos==="tr"?"left":"right";
-  return `${c.prompt}\n\nFormat: wide 16:9 YouTube thumbnail background, cinematic, high contrast, one large clear subject on the ${other} side of the frame. Keep the ${side} third of the frame darker and uncluttered because a headline is added there later. Scientifically plausible anatomy. Do not render any text, letters, numbers, captions, logos, watermarks or borders anywhere in the image.`};
+const imgPrompt=(c,g)=>{const S=THUMB_STYLES[g.style]||THUMB_STYLES.classic,pos=genPos(g),room=S.space||"simple";
+  const frame=pos==="none"?"The subject fills most of the frame, with no space reserved for text.":pos==="tc"?`Keep the top third of the frame ${room} because a headline is added there later; the subject sits below it.`
+    :`One large subject on the ${pos==="tr"?"left":"right"} side of the frame. Keep the ${pos==="tr"?"right":"left"} third ${room} because a headline is added there later.`;
+  return `${c.prompt}\n\nLook (this wins where it differs from the lines above): ${S.look}\nFormat: wide 16:9 YouTube thumbnail background, one clear idea that still reads at phone size. ${frame} Keep important detail out of the bottom right corner. Scientifically plausible anatomy. Do not render any text, letters, numbers, captions, logos, watermarks or borders anywhere in the image.`};
+// The request for 3 concepts, shared by the one-click button and the manual form.
+const conceptAsk=(topic,title,kind,g,main)=>{const S=THUMB_STYLES[g.style]||THUMB_STYLES.classic,no=genPos(g)==="none";
+  return `Create 3 distinct YouTube thumbnail concepts. Topic: ${topic}. Video title: ${title||"not decided"}. Picture type: ${kind}.
+Thumbnail style, the same for all three: ${S.name}. ${S.look}
+${no?'There is no overlay text: the image alone must make people curious, so "text" is an empty string.':main?`The overlay text "${main}" is already chosen: concept 1 uses exactly that text; concepts 2 and 3 each use a different text so they can be A/B tested.`:"Each concept has its own overlay text."}
+Each concept: "name" short English label, ${no?"":`"text" the overlay, uppercase: ${S.words}; ${TH_SHARED}, `}"composition" one sentence in English, "why" one sentence in English on why it gets clicks, "prompt" a detailed text-to-image prompt in English for the subject, moment, setting and light in this style (accurate anatomy and details; do not mention any text or empty space, the app adds that).
+JSON shape: {"concepts":[{"name":"","text":"","composition":"","why":"","prompt":""}]}`};
 async function genImage(i,vid,gg){const id=vid??mkId(),g=gg||genW(),c=g.concepts[i],k=id+":"+i;if(!c||(GENBUSY.has(k)&&!imgFlow()))return false;
   GENBUSY.add(k);if(mkId()===id)renderGen();
-  const j=await api("/api/image",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...(id?{id}:{}),slot:i,prompt:imgPrompt(c,g.pos)})});
+  const j=await api("/api/image",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...(id?{id}:{}),slot:i,prompt:imgPrompt(c,g)})});
   if(j.flow){flowApplyStatus(j.status);flowStartWatch();if(mkId()===id){const st=$("#s-gen");if(st){st.className="status";st.textContent=`Thumbnail ${i+1} sent to Google Flow. Generate and download it there.`}}return true}
   GENBUSY.delete(k);g.imgs=g.imgs||[];
   if(j.error)g.imgs[i]={...(g.imgs[i]||{}),err:j.error};else{g.imgs[i]={file:j.file,v:j.v};addImg(1,j.model,j.provider).catch(()=>{})}
@@ -4025,17 +4106,14 @@ async function genAll(btn){const id=mkId(),w=mkW(),g=genW(),st=$("#s-gen");
   if(g.imgs?.some(x=>x?.file)&&!btn.dataset.arm){btn.dataset.arm="1";btn.textContent="Click again to replace";setTimeout(()=>{if(btn.dataset.arm){delete btn.dataset.arm;genBar()}},5000);return}
   delete btn.dataset.arm;genBar();
   const main=(w.thumb||"").trim();
-  const d=await ask(st,btn,`Create 3 distinct YouTube thumbnail concepts. Topic: ${w.topic||topic}. Video title: ${w.pick||"not decided"}. Visual style: ${$("#thumb-style").value}.
-${main?`The overlay text "${main}" is already chosen: concept 1 uses exactly that text; concepts 2 and 3 each use a different text so they can be A/B tested.`:"Each concept has its own overlay text."}
-Each concept: "name" short English label, "text" overlay of max 4 words, uppercase, that complements (not repeats) the title, "composition" one sentence in English, "why" one sentence in English on why it gets clicks, "prompt" a detailed text-to-image prompt in English (16:9, one large subject on the right two thirds, the left third dark and empty for the overlay text, do not render any text in the image, accurate anatomy and details).
-JSON shape: {"concepts":[{"name":"","text":"","composition":"","why":"","prompt":""}]}`,null);
+  const d=await ask(st,btn,conceptAsk(w.topic||topic,w.pick,$("#thumb-style").value,g,main),null);
   if(!d?.concepts?.length)return;
-  w.flowThumb={at:Date.now(),list:d.concepts};if(mkW()===w)renderThumb(d.concepts);
+  const flowList=d.concepts.map(c=>({...c,prompt:imgPrompt(c,g)}));w.flowThumb={at:Date.now(),list:flowList};if(mkW()===w)renderThumb(flowList);
   g.concepts=d.concepts.slice(0,3).map(c=>({name:String(c.name||"Concept"),text:String(c.text||main).slice(0,40),composition:String(c.composition||""),prompt:String(c.prompt||c.composition||topic)}));
-  g.imgs=[];g.pick=null;saveWork();if(mkId()===id)renderGen();
+  g.imgs=[];g.pick=null;g.made=g.style;saveWork();if(mkId()===id)renderGen();
   if(imgFlow()){
     g.concepts.forEach((_,i)=>GENBUSY.add(id+":"+i));if(mkId()===id)renderGen();
-    const items=g.concepts.map((c,i)=>({id:String(i+1),slot:i,stem:id||"free",kind:"thumbnail",label:`Thumbnail ${i+1} of ${g.concepts.length}: ${c.name}`,prompt:imgPrompt(c,g.pos)}));
+    const items=g.concepts.map((c,i)=>({id:String(i+1),slot:i,stem:id||"free",kind:"thumbnail",label:`Thumbnail ${i+1} of ${g.concepts.length}: ${c.name}`,prompt:imgPrompt(c,g)}));
     const stRes=await pkPost("/api/flow/send",{kind:"thumbnail",id:id||"free",items});
     if(stRes.error){g.concepts.forEach((_,i)=>GENBUSY.delete(id+":"+i));if(mkId()===id)renderGen();jobSay(id,st,stRes.error,true);return}
     flowApplyStatus(stRes);flowStartWatch();
@@ -4065,7 +4143,7 @@ $("#gen-go").addEventListener("click",e=>genAll(e.currentTarget));
 $("#gen-flow")?.addEventListener("click",async()=>{const st=$("#s-gen");const j=await api("/api/flow/open",{method:"POST"});flowApplyStatus(j);flowStartWatch();if(st){st.className="status";st.textContent="Google Flow window opened."}});
 $("#gen-flow-all")?.addEventListener("click",async()=>{const id=mkId(),g=genW(),st=$("#s-gen");if(!g.concepts?.length)return;
   const list=g.concepts.slice(0,3);list.forEach((_,i)=>GENBUSY.add(id+":"+i));renderGen();
-  const items=list.map((c,i)=>({id:String(i+1),slot:i,stem:id||"free",kind:"thumbnail",label:`Thumbnail ${i+1} of ${list.length}: ${c.name}`,prompt:imgPrompt(c,g.pos)}));
+  const items=list.map((c,i)=>({id:String(i+1),slot:i,stem:id||"free",kind:"thumbnail",label:`Thumbnail ${i+1} of ${list.length}: ${c.name}`,prompt:imgPrompt(c,g)}));
   const j=await pkPost("/api/flow/send",{kind:"thumbnail",id:id||"free",items});
   if(j.error){list.forEach((_,i)=>GENBUSY.delete(id+":"+i));renderGen();if(st){st.className="status err";st.textContent=j.error}return}
   flowApplyStatus(j);flowStartWatch();if(st){st.className="status";st.textContent=`All ${list.length} thumbnail prompts sent to Google Flow.`}});
@@ -4076,7 +4154,7 @@ $("#gen-save-all")?.addEventListener("click",async()=>{const id=mkId(),arts=[...
   if(st){st.className=saved?"status":"status err";st.textContent=saved?`Saved ${saved} thumbnail variations into 06 Thumbnail for YouTube Test & Compare.`:"No rendered thumbnails found to save."}});
 $("#gen-ctr-btn")?.addEventListener("click",async e=>{const btn=e.currentTarget,g=genW(),w=mkW(),out=$("#gen-ctr-out"),cv=g.pick!=null&&$(`#gen-list [data-slot="${g.pick}"] canvas`);
   if(!cv||!out)return;btn.disabled=true;out.innerHTML=`<p class="note">Running AI CTR Critic on selected thumbnail…</p>`;
-  try{const r=await pkPost("/api/thumb/critique",{image_data_url:cv.toDataURL("image/jpeg",.9),title:w.pick||mkPlan()?.title||"",thumb_text:g.concepts?.[g.pick]?.text||w.thumb||"",topic:w.topic||""});
+  try{const r=await pkPost("/api/thumb/critique",{image_data_url:cv.toDataURL("image/jpeg",.9),title:w.pick||mkPlan()?.title||"",thumb_text:genPos(g)==="none"?"":g.concepts?.[g.pick]?.text||w.thumb||"",no_text:genPos(g)==="none",topic:w.topic||""});
     if(r.error){out.innerHTML=`<div class="ctr-card"><span class="cov-tag gap">Error</span><p class="note">${esc(r.error)}</p></div>`;return}
     const cls=r.score>=8?"ok":r.score>=6?"":"gap",rdCls=r.readability_168px==="Pass"?"ok":"gap";
     out.innerHTML=`<div class="ctr-card"><div class="ctr-head"><span class="cov-tag ${cls}">CTR Score ${r.score}/10</span><span class="cov-tag ${rdCls}">168px: ${esc(r.readability_168px||"Check")}</span><span class="note">${esc(r.mode||"check")}</span></div>
@@ -4084,6 +4162,12 @@ $("#gen-ctr-btn")?.addEventListener("click",async e=>{const btn=e.currentTarget,
       ${r.curiosity_gap?`<p class="note" style="margin:0"><b>Curiosity gap:</b> ${esc(r.curiosity_gap)}</p>`:""}
       ${Array.isArray(r.fixes)&&r.fixes.length?`<ul>${r.fixes.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:""}</div>`;
   }finally{btn.disabled=false}});
+function renderStyle(){const g=genW(),S=THUMB_STYLES[g.style],moved=g.imgs?.some(x=>x?.file)&&(g.made||"classic")!==g.style;
+  document.querySelectorAll("[data-thstyle]").forEach(el=>{if(!el.options.length)el.innerHTML=Object.entries(THUMB_STYLES).map(([k,v])=>`<option value="${k}">${esc(v.name)}</option>`).join("");el.value=g.style});
+  $("#gen-style-note").textContent=S.note+(moved?` The lettering has changed, but these images were made for "${THUMB_STYLES[g.made||"classic"].name}". Make 3 new ones for the full look.`:"");
+  const cv=$("#gen-style-cv"),t=(mkW().thumb||"").trim()||"LOST WORLD";thFonts(g.style).then(()=>{if(genW()===g)drawThumb(cv,null,t,genPos(g),g.style,true)})}
+document.addEventListener("change",async e=>{const el=e.target.closest?.("[data-thstyle]");if(!el)return;const w=mkW(),g=genW();g.style=el.value;g.pos=THUMB_STYLES[g.style].pos;store.set("thst",g.style);saveWork();
+  renderThumbPrev();renderRules();renderTNext();vdSoon();renderGen();if(g.pick!=null&&g.imgs?.[g.pick]?.file){await paintGen(g.pick);if(mkW()===w)applyPick(g.pick)}});
 $("#gen-pos").addEventListener("change",async e=>{const g=genW();g.pos=e.target.value;saveWork();await paintGen();if(g.pick!=null)applyPick(g.pick)});
 $("#gen-list").addEventListener("input",e=>{if(e.target.dataset.g!=="text")return;const g=genW(),i=+e.target.closest(".gth").dataset.slot;g.concepts[i].text=e.target.value;saveWork();
   paintGen(i).then(()=>{if(g.pick===i){renderPhone();clearTimeout(genTextTimer);genTextTimer=setTimeout(()=>applyPick(i),900)}})});
@@ -4093,7 +4177,7 @@ $("#gen-list").addEventListener("click",async e=>{const b=e.target.closest("butt
   if(b.dataset.g==="save"){const cv=art.querySelector("canvas");if(!cv)return;b.disabled=true;const s=await saveJpg(i,await thumbBlob(cv));b.disabled=false;
     msg.className=s.path?"note":"note err";msg.textContent=s.path?"Saved in "+s.path:(s.error||"The JPG could not be saved.");if(s.path){$("#gen-saved").textContent="Last file: "+s.path;thumbFollow([mkId()])}}});
 function renderRules(){const w=mkW(),txt=(w.hook||"").trim(),words=txt.split(/\s+/).filter(Boolean),f25=words.slice(0,25).join(" ").toLowerCase(),f35=words.slice(0,35).join(" "),k=topicKey();
-  const thumbW=(w.thumb||"").toLowerCase().split(/\s+/).filter(x=>x.length>=3&&!["the","and","our","for","with","that","this","from","was"].includes(x));
+  const thumbW=thText(w).toLowerCase().split(/\s+/).filter(x=>x.length>=3&&!["the","and","our","for","with","that","this","from","was"].includes(x));
   const R=!txt?[[null,"Write the opening in the box beside this. The checks appear as you type."]]:[
     [k?f25.includes(k):null,k?"Animal named in the first 10 seconds":"Animal named in the first 10 seconds: fill in the Topic step first"],
     [HOOK_DANGER.test(f35),"Danger or threat named before 0:15"],
@@ -4103,13 +4187,13 @@ function renderRules(){const w=mkW(),txt=(w.hook||"").trim(),words=txt.split(/\s
     [words.length>=110&&words.length<=170,`Right length for 60 seconds (110 to 170 words, now ${words.length})`]];
   $("#mk-rules").innerHTML=R.map(([ok,t])=>`<li><span class="${ok===true?"y":ok===false?"n":"u"}" aria-hidden="true">${ok===true?"✓":ok===false?"✗":"–"}</span><span>${esc(t)}<span class="sr">${ok===true?", passed":ok===false?", not yet":""}</span></span></li>`).join("");
   $("#mk-hook-len").textContent=words.length?`${words.length} words, about ${Math.round(words.length/140*60)} seconds read aloud (140 words per minute).`:""}
-function hookForScript(){const w=mkW(),h=(w.hook||"").trim();let s="";if(w.pick)s+=`Video title: ${w.pick}. `;if(w.thumb)s+=`Thumbnail text: ${w.thumb}. `;if(h.split(/\s+/).length>=20)s+=`Use this exact opening, word for word, as the cold open and first part of act 1: """${h}"""\n`;return s}
+function hookForScript(){const w=mkW(),h=(w.hook||"").trim();let s="";if(w.pick)s+=`Video title: ${w.pick}. `;if(thText(w))s+=`Thumbnail text: ${thText(w)}. `;if(h.split(/\s+/).length>=20)s+=`Use this exact opening, word for word, as the cold open and first part of act 1: """${h}"""\n`;return s}
 $("#mk-titles-ai").addEventListener("click",async e=>{const w=mkW(),topic=w.topic||mkPlan()?.title||"";const st=$("#s-titles");if(!topic){st.className="status err";st.textContent="Fill in the topic first.";return}
   const d=await ask(st,e.currentTarget,`Write 5 YouTube title options for a documentary about: ${topic}. What works on this channel: ${patternText()||"giant prehistoric predators framed as a threat to humans"}. Each under 60 characters, honest, naming the animal, ideally with a size or number people can picture and a threat or rivalry angle. Vary the angle.
 JSON shape: {"titles":[""]}`,null);
   if(d?.titles?.length){const cur=(w.titles||[]).map(s=>s.trim()).filter(Boolean);w.titles=[...cur,...d.titles.filter(t=>!cur.includes(t))];saveWork();if(mkW()===w){$("#mk-titles").value=w.titles.join("\n");renderTitles()}}});
 $("#mk-hook-ai").addEventListener("click",async e=>{const w=mkW(),topic=w.topic||mkPlan()?.title||"",st=$("#s-hook");if(!topic){st.className="status err";st.textContent="Fill in the topic first.";return}
-  const d=await ask(st,e.currentTarget,`Write 2 alternative openings (the first 60 seconds, 120-160 words each, spoken narration) for a documentary about ${topic}.${w.pick?" Title: "+w.pick+".":""}${w.thumb?" Thumbnail text: "+w.thumb+".":""}
+  const d=await ask(st,e.currentTarget,`Write 2 alternative openings (the first 60 seconds, 120-160 words each, spoken narration) for a documentary about ${topic}.${w.pick?" Title: "+w.pick+".":""}${thText(w)?" Thumbnail text: "+thText(w)+".":""}
 Rules from where this channel's viewers dropped off: name and show the animal in the first sentence; state the danger or threat before 15 seconds; say the thumbnail words before 15 seconds; promise a specific payoff at the end; no channel intro, no "subscribe", no "millions of years ago" warm-up. Keep every fact accurate; phrase uncertain claims carefully.
 ${(w.hook||"").trim()?"Current draft to improve:\n"+w.hook.trim():""}
 JSON shape: {"hooks":[{"text":"","why":"one sentence in English on what changed"}]}`,null);
@@ -5327,7 +5411,7 @@ $("#mk-upcheck").addEventListener("click",async e=>{const id=mkId(),w=mkW(),p=mk
   const thumbs=await ucThumbs().catch(()=>0);const local=ucLocal({...w,thumbs},p);ucRender(local);
   const f=narrOf(id),script=narrText(f);
   if(!script){st.className="status";st.textContent="The script is not written yet, so only the title, description, tags and thumbnails were checked.";return}
-  const d=await ask(st,btn,`Check this video before upload. Title: ${JSON.stringify(w.pick||p?.title||"")}. Thumbnail text: ${JSON.stringify(w.thumb||"")}.
+  const d=await ask(st,btn,`Check this video before upload. Title: ${JSON.stringify(w.pick||p?.title||"")}. Thumbnail text: ${w.gen?.style==="clean"?"none, by design":JSON.stringify(w.thumb||"")}.
 Description: ${JSON.stringify((w.seo?.description||"").slice(0,4000))}
 Tags: ${JSON.stringify(w.seo?.tags||[])}
 First 30 seconds (opening hook): ${JSON.stringify(script.slice(0,600))}

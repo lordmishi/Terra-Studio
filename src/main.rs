@@ -888,6 +888,15 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
         (Method::Get, "/fonts/familjen.woff2") => {
             respond(req, 200, "font/woff2", include_bytes!("../assets/familjen.woff2").to_vec())
         }
+        (Method::Get, "/fonts/anton.woff2") => {
+            respond(req, 200, "font/woff2", include_bytes!("../assets/anton.woff2").to_vec())
+        }
+        (Method::Get, "/fonts/jost.woff2") => {
+            respond(req, 200, "font/woff2", include_bytes!("../assets/jost.woff2").to_vec())
+        }
+        (Method::Get, "/fonts/caslon.woff2") => {
+            respond(req, 200, "font/woff2", include_bytes!("../assets/caslon.woff2").to_vec())
+        }
         (Method::Get, "/logo.png") => {
             respond(req, 200, "image/png", include_bytes!("../assets/logo.png").to_vec())
         }
@@ -2369,7 +2378,9 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                 Err(e) => return respond_json(req, 400, json!({"error": e})),
             };
             let title = v["title"].as_str().unwrap_or("").trim();
-            let thumb_text = v["thumb_text"].as_str().unwrap_or("").trim();
+            // The no-text thumbnail style: having no words is the design, not something to fix.
+            let no_text = v["no_text"].as_bool() == Some(true);
+            let thumb_text = if no_text { "none, by design (do not suggest adding text)" } else { v["thumb_text"].as_str().unwrap_or("").trim() };
             let topic = v["topic"].as_str().unwrap_or("").trim();
             let img_bytes = if let Some(durl) = v["image_data_url"].as_str().filter(|s| !s.is_empty()) {
                 facebook::decode_data_url_image(durl).map(|(b, _, _)| b)
@@ -2392,7 +2403,7 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                 _ => "image/jpeg",
             };
             let mut warnings: Vec<String> = Vec::new();
-            let words = thumb_text.split_whitespace().count();
+            let words = if no_text { 0 } else { thumb_text.split_whitespace().count() };
             if w > 0 && w < 1280 {
                 warnings.push(format!("Low resolution ({w}x{h}px). Aim for 1280x720 or higher."));
             }
@@ -2456,7 +2467,7 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                 "score": base_score,
                 "readability_168px": if words <= 4 { "Pass" } else { "Borderline" },
                 "contrast": "Add a Gemini API key in Settings for full visual contrast & focal-point scoring.",
-                "curiosity_gap": if !thumb_text.is_empty() && !title.is_empty() { "Check that text complements (does not repeat) your title." } else { "Add a concise 2-4 word thumbnail hook." },
+                "curiosity_gap": if no_text { "No text by design: check that the image alone raises a question the title answers." } else if !thumb_text.is_empty() && !title.is_empty() { "Check that text complements (does not repeat) your title." } else { "Add a concise 2-4 word thumbnail hook." },
                 "fixes": warnings.clone(),
                 "warnings": warnings,
             }))

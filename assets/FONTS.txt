@@ -1,4 +1,7 @@
 archivo.woff2: Archivo, Copyright 2020 The Archivo Project Authors (https://github.com/Omnibus-Type/Archivo)
 familjen.woff2: Familjen Grotesk, Copyright 2022 The Familjen Grotesk Project Authors (https://github.com/Familjen-Grotesk/Familjen-Grotesk)
-Both are licensed under the SIL Open Font License 1.1: https://openfontlicense.org
-Latin subsets as served by Google Fonts.
+anton.woff2: Anton, Copyright 2020 The Anton Project Authors (https://github.com/googlefonts/AntonFont.git)
+jost.woff2: Jost (weight 300), Copyright 2020 The Jost Project Authors (https://github.com/indestructible-type/Jost)
+caslon.woff2: Libre Caslon Text (weight 700), Copyright 2012 The Libre Caslon Text Project Authors (https://github.com/impallari/Libre-Caslon-Text)
+All are licensed under the SIL Open Font License 1.1: https://openfontlicense.org
+Latin subsets as served by Google Fonts (Anton, Jost and Libre Caslon Text via Fontsource 5.3.1).

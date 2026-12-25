@@ -20,18 +20,23 @@ General prehistory and natural history documentary channel template. Nothing is 
 
 ## Title rules
 - Under 60 characters. Name the animal, or make what it was immediately visual.
-- One clear hook: threat, rivalry, record, or concrete number.
-- Clickable yet honest. No "SHOCKING", no ALL CAPS clickbait, no question-only titles.
+- One clear hook: threat, rivalry, record, concrete number, or new evidence that changed the picture.
+- Clickable yet honest. No "SHOCKING", at most one word in capitals for emphasis, no question-only titles.
 - Give 5 options, strongest first.
 
 ## Thumbnail rules
 - One big focal subject, high contrast, readable at mobile feed size.
-- 2-4 words of overlay text, uppercase, adding context rather than repeating the title.
-- Natural, cinematic palette. No red arrows, no circles, no fake reaction faces.
+- Pick one style per video, the same names as in Terra Studio's Thumbnail step:
+  - **Terra close-up, white and yellow** (default): one animal's head filling at least half the frame height, bare teeth, near-black or foggy background with one beam of light; 2-4 words in two beats, the last line yellow, not repeating the title.
+  - **Dark close-up, white and red**: near-black extreme close-up with a red rim light; 2-4 words in two beats, the last line red, not repeating the title.
+  - **Lost world, thin wide capitals**: bright landscape with the animal in front; 1-2 words like a film title, may repeat the name.
+  - **No text**: one giant animal or a scene that explains itself.
+  - **Classic serif, ivory and accent**: quiet natural light; 2-4 calm words, not repeating the title.
+- No red arrows, no circles, no fake reaction faces.
 - Generate 3 variants for YouTube Studio **Test & Compare**; upload and start tests manually in Studio.
 
 ## Script rules
-- **Length: 3,000-5,000 words** (default 4,000 words, roughly 15 minutes at documentary narration pace).
+- **Length: 3,000-5,500 words** (default 4,000 words, roughly 15 minutes at documentary narration pace; 5,500 is about 21 minutes).
 - **5 acts.** Each act ends on an open question or forward pointer that the next act answers.
   1. Cold open: immediate scene and stakes in the first 15 seconds. No "welcome back", no "in this video", no early subscribe pitch.
   2. Context: size, era, habitat, with concrete numbers in digits.
