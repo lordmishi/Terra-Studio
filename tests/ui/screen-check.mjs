@@ -8,7 +8,7 @@
 //   npm run self-test                              breaks the page on purpose; passes only if each break is caught
 //
 // A new view goes in VIEWS below. A new local API call goes in fixtures.mjs.
-import { readFileSync, mkdirSync } from "node:fs";
+import { readFileSync, readdirSync, mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -23,7 +23,9 @@ const asset = name => readFileSync(path.join(ASSETS, name));
 const PAGE = ["head", "style", "mid", "body", "tail"].map(p => asset(`${p}.part`).toString("utf8")).join("");
 const AXE = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
 const ORIGIN = "http://terra.test";
-const STATIC = { "/logo.png": ["logo.png", "image/png"], "/fonts/archivo.woff2": ["archivo.woff2", "font/woff2"], "/fonts/familjen.woff2": ["familjen.woff2", "font/woff2"] };
+// The logo, and any font that is in assets. A font the page asks for that is not there fails the check.
+const FILES = { "/logo.png": ["logo.png", "image/png"] };
+for (const f of readdirSync(ASSETS)) if (f.endsWith(".woff2")) FILES[`/fonts/${f}`] = [f, "font/woff2"];
 
 // The default and the smallest size of the app's own window, as set in src/main.rs.
 const CONFIGS = [["default", { width: 1440, height: 920 }], ["smallest", { width: 1024, height: 680 }]]
@@ -68,7 +70,7 @@ async function openApp(browser, { viewport, skin }, html = PAGE) {
     const url = new URL(route.request().url()), method = route.request().method();
     if (url.origin !== ORIGIN) { errors.push(`request to the internet: ${url.origin}`); return route.abort(); }
     if (url.pathname === "/") return route.fulfill({ contentType: "text/html; charset=utf-8", body: html });
-    const file = STATIC[url.pathname];
+    const file = FILES[url.pathname];
     if (file) return route.fulfill({ contentType: file[1], body: asset(file[0]) });
     // Clips and voice files: an empty answer is enough, because no view plays them.
     if (/^\/api\/(vmedia|audio)\//.test(url.pathname)) return route.fulfill({ contentType: "video/mp4", body: "" });
