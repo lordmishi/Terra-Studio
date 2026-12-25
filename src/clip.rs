@@ -1899,6 +1899,9 @@ fn t_roughcut(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
     let ops = plan_roughcut_frames(&shot_specs, &js_act_secs, &real_act_secs, pause, 30);
 
     let mut segs = Vec::with_capacity(ops.len());
+    // Shots shown as black: `empty` had no visual, `broken` had a file FFmpeg could not use.
+    let mut empty = 0usize;
+    let mut broken: Vec<String> = Vec::new();
     let total_shots = shots.len();
     let v1_out = work.join(format!("rough-cut-v1-{id}.mp4"));
     let cleanup = |narr: &Path, mixed: &Path, v1: &Path, list: &Path, blank: &Path, items: &[PathBuf]| {
@@ -2001,6 +2004,7 @@ fn t_roughcut(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
                                 Ok(()) => Ok(()),
                                 Err(_) => {
                                     let _ = fs::remove_file(&seg);
+                                    broken.push(file.to_string());
                                     render_blank(&seg, frames)
                                 }
                             }
@@ -2059,6 +2063,7 @@ fn t_roughcut(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
                                         Ok(()) => Ok(()),
                                         Err(_) => {
                                             let _ = fs::remove_file(&seg);
+                                            broken.push(file.to_string());
                                             render_blank(&seg, frames)
                                         }
                                     }
@@ -2066,7 +2071,14 @@ fn t_roughcut(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
                             }
                         }
                     }
-                    None => render_blank(&seg, frames),
+                    None => {
+                        if file.is_empty() {
+                            empty += 1;
+                        } else {
+                            broken.push(file.to_string());
+                        }
+                        render_blank(&seg, frames)
+                    }
                 };
                 if let Err(e) = encoded {
                     cleanup(&narr_out, &mixed_out, &v1_out, &list_file, &blank_path, &segs);
@@ -2256,6 +2268,8 @@ fn t_roughcut(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
     Ok(json!({
         "file": saved,
         "shots": total_shots,
+        "empty": empty,
+        "broken": broken,
         "beds": beds_mixed,
         "ducked": used_ducking,
         "overlays": overlays_applied,

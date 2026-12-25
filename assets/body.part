@@ -1252,6 +1252,7 @@
             <option value="Facebook">Facebook</option>
             <option value="Instagram">Instagram</option>
             <option value="YT Shorts">YT Shorts</option>
+            <option value="TikTok">TikTok</option>
           </select>
         </label>
         <label for="sl-format">Format
@@ -1486,8 +1487,19 @@ function autoWins(){if(!YT||!YT.videos)return "";const top=longForm().sort((a,b)
 /* rough cost: USD per million tokens (input, output), shown in rupiah at a fixed rate */
 const PRICE={"claude-opus-5-5":[4,20],"claude-sonnet-5-5":[2,10],"claude-haiku-5-5":[0.1,0.5]},KURS=16500;
 function costRp(model,u,provider){if(provider==="gemini")return 0;const k=Object.keys(PRICE).find(m=>(model||"").startsWith(m));if(!u)return 0;const [i,o]=k?PRICE[k]:[5,25];return (u.input_tokens*i+u.output_tokens*o)/1e6*KURS}
-let LAST={};
-async function remember(key,data,at){LAST[key]={at:at||Date.now(),data};const j=await api("/api/last",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({key,value:LAST[key]})});
+let LAST={},LOADED=false,LOADERR="";
+/* Saves and reloads take turns, so a reload never lands in the middle of a save. A key stays in UNSAVED until the
+   server has its newest value; a reload keeps those over the server's copy and sends them again. */
+let line=Promise.resolve();const UNSAVED=new Set();
+const inLine=f=>{const p=line.then(f,f);line=p.catch(()=>{});return p};
+// What the server holds for "work" and "plans", to tell what changed there (sent from Claude) from what changed here.
+let BASEW={},BASEP=new Set();
+function remember(key,data,at){LAST[key]={at:at||Date.now(),data};UNSAVED.add(key);return inLine(()=>saveKey(key))}
+async function saveKey(key){if(!UNSAVED.has(key))return{ok:true};
+  // Before the first load nothing is sent: the load sends it afterwards, merged with what was saved before.
+  if(!LOADED&&!LOADERR)return{ok:true};
+  const value=LAST[key],body=JSON.stringify({key,value}),j=LOADED?await api("/api/last",{method:"POST",headers:{"Content-Type":"application/json"},body}):{error:LOADERR};
+  if(!j?.error){if(LAST[key]===value)UNSAVED.delete(key);if(key==="work")BASEW=JSON.parse(body).value.data||{};if(key==="plans")BASEP=new Set((JSON.parse(body).value.data||[]).map(p=>p.id))}
   const bn=$("#banner-save");if(j?.error){$("#banner-save-t").textContent=`Your latest work could not be saved (${j.error}). It is kept only until the app is closed, so keep the app open and try the step again.`;bn.hidden=false;bn.dataset.key=key}else if(bn&&bn.dataset.key===key)bn.hidden=true;return j}
 function spentText(){const s=LAST._spent?.data;const m=new Date().toISOString().slice(0,7);return s&&s.month===m?`Estimated AI cost this month: Rp${nf(Math.round(s.rp))} of ${s.n} runs.`:"No AI cost this month yet."}
 async function addSpent(rp){const m=new Date().toISOString().slice(0,7);let s=LAST._spent?.data;if(!s||s.month!==m)s={month:m,rp:0,n:0};s.rp+=rp;s.n+=1;await remember("_spent",s);const el=$("#cfg-spent");if(el)el.textContent=spentText()}
@@ -2707,7 +2719,7 @@ function renderGrowth(){
   MONTHS=monthly();
   const r=anaRange(),st=ytStatsFor(r);
   $("#g-seg")?.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.r===r));
-  $("#g-range").textContent="YouTube Studio data"+(YT.range?", "+YT.range:"")+(YT.imported_at?", imported "+new Date(YT.imported_at).toLocaleDateString("en-US"):"");
+  $("#g-range").textContent="YouTube Studio data"+(YT.range?", "+YT.range.replace(" sampai "," to "):"")+(YT.imported_at?", imported "+new Date(YT.imported_at).toLocaleDateString("en-US"):"");
   const rh=$("#g-rep-h");if(rh)rh.textContent=r==="all"?"Channel report (all time)":`Channel report (last ${r} days)`;
   const k=[];
   if(st.views!=null)k.push([nf(st.views),r==="all"?"total views":`views (${st.lbl})`]);
@@ -3050,7 +3062,7 @@ $("#cfg-itest").addEventListener("click",async e=>{const st=$("#s-image"),b=e.cu
   const j=await api("/api/image",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:"test",slot:0,prompt:"A giant prehistoric cave hyena standing at the mouth of a dark cave at dusk, warm orange light from inside the cave, photorealistic, cinematic, wide 16:9 frame. No text, letters, logos or watermarks."})});
   b.disabled=false;
   if(j.error){st.className="status err";st.textContent=j.error;
-    if(/tidak tersedia/.test(j.error)){const m=await api("/api/image-models",{method:"POST"});const s=$("#cfg-imodel");
+    if(/not available/.test(j.error)){const m=await api("/api/image-models",{method:"POST"});const s=$("#cfg-imodel");
       (m.models||[]).forEach(n=>{if(![...s.options].some(o=>o.value===n))s.insertAdjacentHTML("beforeend",`<option value="${esc(n)}">${esc(n)}</option>`)});
       if(m.models?.length)st.textContent+=" The models available for this key have been added to the list above.";}
     return}
@@ -3190,12 +3202,15 @@ $("#backup-file").addEventListener("change",async e=>{const f=e.target.files[0];
   if(j.app!=="terra-studio"){st.className="status err";st.textContent="That file is not a Terra Studio backup.";return}
   pendingBackup=j;$("#backup-confirm-text").textContent=`Replace the current data with the backup from ${new Date(j.created*1000).toLocaleDateString("en-US",{day:"numeric",month:"long",year:"numeric"})}?`;$("#backup-confirm").hidden=false});
 $("#backup-no").addEventListener("click",()=>{pendingBackup=null;$("#backup-confirm").hidden=true});
-$("#backup-yes").addEventListener("click",async()=>{if(!pendingBackup)return;const st=$("#s-app");const j=await api("/api/restore",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(pendingBackup)});pendingBackup=null;$("#backup-confirm").hidden=true;
-  if(j.error){st.className="status err";st.textContent=j.error;return}st.className="status";st.textContent="Backup restored.";scThumbCache={};await loadConfig();await loadData();await loadLast();renderDash();if(!$("#p-social").hidden)renderSocial();if(!$("#p-growth").hidden&&anaTab==="social")renderSocialAnalytics()});
+$("#backup-yes").addEventListener("click",async()=>{if(!pendingBackup)return;const st=$("#s-app"),b=pendingBackup;pendingBackup=null;$("#backup-confirm").hidden=true;st.className="status";st.textContent="Restoring the backup…";
+  // Everything in memory belongs to the old data. Nothing of it may be saved over the backup, so the page starts again from what was restored.
+  const j=await inLine(async()=>{clearTimeout(workTimer);const r=await api("/api/restore",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)});if(!r.error)LOADED=false;return r});
+  if(j.error){st.className="status err";st.textContent=j.error;return}
+  store.set("restored",true);location.reload()});
 $("#data-clear").addEventListener("click",()=>$("#data-clear-confirm").hidden=false);
 $("#data-clear-no").addEventListener("click",()=>$("#data-clear-confirm").hidden=true);
 $("#data-clear-yes").addEventListener("click",async()=>{await api("/api/data",{method:"DELETE"});$("#data-clear-confirm").hidden=true;$("#s-app").className="status";$("#s-app").textContent="Studio data deleted.";await loadData()});
-$("#app-quit").addEventListener("click",async()=>{await fetch("/api/quit",{method:"POST",headers:{"X-Terra":"1"}}).catch(()=>{});document.body.innerHTML='<div class="wrap"><h1>Terra Studio is closed.</h1><p class="sub">You can close this window.</p></div>'});
+$("#app-quit").addEventListener("click",async()=>{await window.terraClose();document.body.innerHTML='<div class="wrap"><h1>Terra Studio is closed.</h1><p class="sub">You can close this window.</p></div>'});
 
 async function loadData(){const j=await api("/api/data");YT=(j&&!j.error&&(j.videos||j.daily))?j:null;
   if(YT&&YT.daily?.length){const ld=new Date(YT.daily[YT.daily.length-1][0]+"T12:00:00"),dim=new Date(ld.getFullYear(),ld.getMonth()+1,0).getDate();YT.partialLast=ld.getDate()<dim}
@@ -3613,9 +3628,25 @@ function loadWork(){const W=LAST.work?.data||{};
     if(acts.some(a=>a?.cues))saveCues(k,W);else acts.forEach((a,i)=>{if(a&&c[i])a.cues=c[i]})}
   return W}
 const work=id=>{WORK=WORK||loadWork();const k=id||"free";return WORK[k]=WORK[k]||{}};
-const workOut=()=>JSON.parse(JSON.stringify(WORK,(k,v)=>k==="cues"?undefined:v));
+// The start-up migration saves before any screen has read WORK; saving it unread would replace every video's work with null.
+const workOut=()=>{WORK=WORK||loadWork();return JSON.parse(JSON.stringify(WORK,(k,v)=>k==="cues"?undefined:v))};
 const flushWork=()=>{clearTimeout(workTimer);vdSoon();return remember("work",workOut()).catch(()=>{})};
 const saveWork=()=>{clearTimeout(workTimer);vdSoon();workTimer=setTimeout(()=>remember("work",workOut()).catch(()=>{}),600)};
+/* Same content, whatever the key order, and with numbers as the server reads them back. Subtitle cues live elsewhere. */
+const canon=v=>JSON.stringify(v,(k,x)=>k==="cues"?undefined:typeof x==="number"?+x.toPrecision(12):x&&typeof x==="object"&&!Array.isArray(x)?Object.fromEntries(Object.entries(x).sort((a,b)=>a[0]<b[0]?-1:1)):x);
+const workDirty=()=>!!WORK&&canon(WORK)!==canon(BASEW);
+/* Brings what changed on the server into WORK, field by field and in place: running jobs hold on to these objects,
+   and edits made here that are not saved yet stay. */
+function mergeWork(S){if(WORK)for(const [id,s] of Object.entries(S)){const b=BASEW[id]||{},w=WORK[id]=WORK[id]||{};
+    for(const f of Object.keys(s||{})){if(canon(s[f])===canon(b[f]))continue;
+      w[f]=f==="at"?{...w.at,...s.at}:structuredClone(s[f]);
+      if(f==="pack")(w.pack?.acts||[]).forEach((a,i)=>{const c=LAST[cKey(id)]?.data?.[i];if(a&&c)a.cues=c})}}
+  BASEW=structuredClone(S)}
+/* Saves the last edits now instead of a moment later. The window's close button calls terraClose. */
+const saveNow=()=>{clearTimeout(workTimer);if(workDirty())remember("work",workOut()).catch(()=>{});return line};
+window.terraClose=async()=>{await Promise.race([saveNow(),new Promise(r=>setTimeout(r,3000))]);
+  await fetch("/api/quit",{method:"POST",headers:{"X-Terra":"1"}}).catch(()=>{})};
+addEventListener("blur",()=>{if(LOADED)saveNow()});
 const mkId=()=>{const id=store.get("mk","");return plans().some(p=>p.id===id)?id:""};
 const mkPlan=()=>plans().find(p=>p.id===mkId());
 const mkW=()=>work(mkId());
@@ -4080,7 +4111,7 @@ $("#gen-ctr-btn")?.addEventListener("click",async e=>{const btn=e.currentTarget,
     if(r.error){out.innerHTML=`<div class="ctr-card"><span class="cov-tag gap">Error</span><p class="note">${esc(r.error)}</p></div>`;return}
     const cls=r.score>=8?"ok":r.score>=6?"":"gap",rdCls=r.readability_168px==="Pass"?"ok":"gap";
     out.innerHTML=`<div class="ctr-card"><div class="ctr-head"><span class="cov-tag ${cls}">CTR Score ${r.score}/10</span><span class="cov-tag ${rdCls}">168px: ${esc(r.readability_168px||"Check")}</span><span class="note">${esc(r.mode||"check")}</span></div>
-      ${r.contrast?`<p class="note" style="margin:0"><b>Contrast:</b> ${esc(r.contrast)}</p>`:""}
+      ${r.ai_error?`<p class="note" style="margin:0">Only the size and the text were checked, because the AI check did not run. ${esc(r.ai_error)}</p>`:r.contrast?`<p class="note" style="margin:0"><b>Contrast:</b> ${esc(r.contrast)}</p>`:""}
       ${r.curiosity_gap?`<p class="note" style="margin:0"><b>Curiosity gap:</b> ${esc(r.curiosity_gap)}</p>`:""}
       ${Array.isArray(r.fixes)&&r.fixes.length?`<ul>${r.fixes.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:""}</div>`;
   }finally{btn.disabled=false}});
@@ -4845,6 +4876,10 @@ function edLimitsBody(){return `<li><b>Times come from the Audio &amp; Edit pack
 function edLimits(){return `<details class="fold card ed-card ed-lim"><summary>Honest limits &amp; workflow notes</summary><ul>${edLimitsBody()}</ul></details>`}
 function edFocus(){if(!ED.focus)return;const f=ED.focus;ED.focus=false;(f==="check"?$("#ed-chk-h"):$("#ed-h"))?.focus();if(f==="check")$("#ed-chk-h")?.scrollIntoView({block:"start"})}
 
+/* Says plainly which shots came out black, so it is not first noticed on YouTube. */
+const edRcDone=r=>({msg:`Saved 08 Premiere\\${r.file} (${r.shots} shots${r.beds?`, ${r.beds} beds${r.ducked?" (auto-ducked)":""} at -14 LUFS`:""}${r.overlays?`, ${r.overlays} V2 overlays`:""}${r.labels?`, ${r.labels} V3 titles`:""}).`
+  +(r.empty?` ${plural(r.empty,"shot")} ${r.empty===1?"has":"have"} no visual yet and ${r.empty===1?"is":"are"} black.`:"")
+  +(r.broken?.length?` These files could not be used, so their shots are black: ${[...new Set(r.broken)].slice(0,6).join(", ")}${new Set(r.broken).size>6?" and more":""}. Replace them and render again.`:"")});
 function edRoughCutPayload(id,P){const w=work(id),placed=new Map();
   P.clips.forEach(c=>{if(!c.found)return;const idx=P.shots.findIndex(s=>c.t>=s.start-0.1&&c.t<s.end);if(idx>=0)placed.set(idx,c)});
   const shots=P.shots.map((s,i)=>{const c=placed.get(i);return {act:s.act,start:s.start,end:s.end,...(c?{sub:c.sub||"04 Video clips",file:c.file}:{})}});
@@ -5104,7 +5139,7 @@ JSON shape: {"species":"concise subject or biome name","appearance":"40-65 word 
     try{const r=await pkPost("/api/edit/audit-visuals",{folder:w.folder,topic:scTopic(id)||P.title||"",shots,use_ai:true});
       if(r.error){ED.covMsg=r.error;ED.covErr=true}
       else{ED.audit=ED.audit||{};const map={};(r.results||[]).forEach(x=>{if(x.shot)map[x.shot]=x});ED.audit[id]=map;
-        ED.covMsg=`Visual Audit (${r.mode||"check"}): ${r.checked||0} checked, ${r.flagged||0} flagged.${r.flagged?" Click Regenerate Flagged to fix them automatically.":" All checked shots look clean!"}`;ED.covErr=false}
+        ED.covMsg=`Visual Audit (${r.mode||"check"}): ${r.checked||0} checked, ${r.flagged||0} flagged.${r.flagged?" Click Regenerate Flagged to fix them automatically.":" All checked shots look clean!"}${r.ai_error?` The AI check did not run${r.ai_calls?" for every shot":""}: ${r.ai_error}`:""}`;ED.covErr=false}
     }finally{ED.genShot="";edRender()}return}
   if(t.closest("#ed-regen-flagged")){const id=ED.id,w=work(id),P=edPlan(id),auditMap=(ED.audit&&ED.audit[id])||{};if(!w.folder||ED.auto||ED.genShot)return;
     const todo=P.clips.filter(c=>c.found&&auditMap[c.n]&&!auditMap[c.n].ok);if(!todo.length)return;
@@ -5144,7 +5179,7 @@ JSON shape: {"species":"concise subject or biome name","appearance":"40-65 word 
       ED.promoMsg=`Promo Pack ready: ${fresh.length} social posts scheduled at US prime time (3 Reels + 2 FB 4:5 Cards)${shortsDone?` + ${shortsDone} vertical 9:16 Short MP4s saved in 07 Upload`:rcFile?"":" (export Final MP4 first to render 9:16 video clips)"}.`;
     }finally{ED.promoBusy=false;edRender()}return}
   if(t.closest("#ed-roughcut")){const id=ED.id,w=work(id),P=edPlan(id);if(!w.folder||!P.A.length||!P.shots.length)return;
-    tlGo(tlKey(id,"roughcut"),edRoughCutPayload(id,P),r=>({msg:`Saved 08 Premiere\\${r.file} (${r.shots} shots${r.beds?`, ${r.beds} beds${r.ducked?" (auto-ducked)":""} at -14 LUFS`:""}${r.overlays?`, ${r.overlays} V2 overlays`:""}${r.labels?`, ${r.labels} V3 titles`:""}).`}),edRender);return}
+    tlGo(tlKey(id,"roughcut"),edRoughCutPayload(id,P),edRcDone,edRender);return}
   if((b=t.closest("#ed-autofill"))||(b=t.closest("#ed-autoprod"))){const prod=b.id==="ed-autoprod",id=ED.id,w=work(id),P=edPlan(id),st=$("#s-ed");if(!w.folder||ED.auto)return;
     ED.auto=prod?"prod":"fill";ED.msg="";ED.err=false;edRender();
     const say=(m,err)=>{ED.msg=m;ED.err=!!err;ED.msgId=id;const el=$("#s-ed");if(el){el.className="status"+(err?" err":"");el.textContent=m}};
@@ -5161,7 +5196,7 @@ JSON shape: {"species":"concise subject or biome name","appearance":"40-65 word 
           if(auRes.error)say(`ElevenLabs audio warning: ${auRes.error} (continuing Rough Cut & Premiere XML)`,true)}}
       if(prod){const P2=edPlan(id);
         say("Rendering 08 Premiere\\rough-cut.mp4…");
-        await tlGo(tlKey(id,"roughcut"),edRoughCutPayload(id,P2),r=>({msg:`Saved 08 Premiere\\${r.file} (${r.shots} shots${r.beds?`, ${r.beds} beds${r.ducked?" (auto-ducked)":""} at -14 LUFS`:""}${r.overlays?`, ${r.overlays} V2 overlays`:""}${r.labels?`, ${r.labels} V3 titles`:""}).`}),edRender);
+        await tlGo(tlKey(id,"roughcut"),edRoughCutPayload(id,P2),edRcDone,edRender);
         const rcErr=TL.res[tlKey(id,"roughcut")]?.error;if(rcErr){say("Auto-Produce stopped while rendering rough-cut.mp4. Check details above.",true);return}
         say("Writing 08 Premiere\\edit-guide.xml…");
         await edSend(id,$("#s-ed"));
@@ -5288,8 +5323,21 @@ $("#st-grid")?.addEventListener("click",async e=>{
 
 // Ideas saved by 1.x have no animal facts, so they can't be scored; leave the empty state instead.
 const RENDER={ideas:d=>d?.ideas?.length&&"subject" in d.ideas[0]&&(renderIdeas(d.ideas,d.want),true),shorts:d=>d?.shorts?.length&&(renderShorts(d.shorts),true),ai:d=>d&&(renderAI(d),true)};
-async function loadLast(){const j=await api("/api/last");if(!j||j.error)return;LAST=j;
-  for(const [k,f] of Object.entries(RENDER)){const r=LAST[k];if(!r)continue;try{if(f(r.data)){const st=$("#s-"+k);if(st){st.className="status";const when=new Date(r.at).toLocaleString("en-US",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
+/* Resolves to true when something changed on the server since the last load, such as work sent from Claude. */
+function loadLast(){return inLine(async()=>{
+  let j=await api("/api/last");for(let n=0;n<3&&!LOADED&&(!j||j.error);n++){await new Promise(r=>setTimeout(r,400));j=await api("/api/last")}
+  if(!j||j.error){if(!LOADED){LOADERR=j?.error||"no answer";$("#banner-save-t").textContent=`Your saved work could not be read (${LOADERR}). Nothing you do now is saved. Close Terra Studio and open it again.`;$("#banner-save").hidden=false}return false}
+  const mine=LAST,first=!LOADED,news=new Set(Object.keys(j).filter(k=>!UNSAVED.has(k)&&j[k]?.at!==mine[k]?.at));
+  if(UNSAVED.has("plans")){const have=new Set(plans().map(p=>p.id)),added=(j.plans?.data||[]).filter(p=>!have.has(p.id)&&!BASEP.has(p.id));
+    if(added.length)mine.plans.data=[...plans(),...added].sort((a,b)=>a.date.localeCompare(b.date))}
+  BASEP=new Set((j.plans?.data||[]).map(p=>p.id));
+  for(const k of UNSAVED)if(k!=="work"&&mine[k])j[k]=mine[k];
+  LAST=j;LOADED=true;LOADERR="";mergeWork(j.work?.data||{});
+  if(UNSAVED.has("work"))LAST.work={at:Date.now(),data:workOut()};
+  for(const k of [...UNSAVED])await saveKey(k);
+  showLast(first?null:news);return first||news.size>0})}
+function showLast(only){
+  for(const [k,f] of Object.entries(RENDER)){const r=LAST[k];if(!r||only&&!only.has(k))continue;try{if(f(r.data)){const st=$("#s-"+k);if(st){st.className="status";const when=new Date(r.at).toLocaleString("en-US",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
     // A saved idea list is shown again on every start; after a day say plainly that it is old and how to get new ones.
     st.textContent=k==="ideas"&&Date.now()-r.at>864e5?`This is the saved list from ${when}, not new ideas. Press Find ideas for a fresh list.`:"Last result, made "+when+". No credit is used again."}}}catch{}}
   $("#cfg-spent").textContent=spentText();$("#cfg-ispent").textContent=imgSpentText()}
@@ -5307,7 +5355,10 @@ $("#f-claude")?.addEventListener("click",async e=>{const b=e.target.closest("[da
 $("#mcp-sync")?.addEventListener("click",async()=>{const st=$("#s-claude");if(st){st.className="status";st.textContent="Syncing Antigravity / Claude inbox…"}
   await mcpSyncNow(true)});
 let lastMcpSync=0;
-async function mcpSyncNow(feedback){lastMcpSync=Date.now();await loadLast();await loadData();
+async function mcpSyncNow(feedback){lastMcpSync=Date.now();const news=await loadLast();
+  // Nothing new: leave the screen alone, so the field being typed in is not redrawn.
+  if(!news&&!feedback)return;
+  await loadData();
   if(typeof renderList==="function"&&!$("#p-make").hidden)renderMake();
   if(typeof edRender==="function"&&!$("#p-edit").hidden)edRender();
   if(feedback&&$("#s-claude")){$("#s-claude").className="status";$("#s-claude").textContent="Inbox synced from Antigravity / Claude."}}
@@ -5343,19 +5394,22 @@ $("#mk-autochap").addEventListener("click",async()=>{const id=mkId(),st=$("#s-up
   try{await navigator.clipboard.writeText(txt);st.className="status";st.textContent=`Copied ${P.A.length} exact chapters (matching Premiere timeline & 1 s pauses) to clipboard.`}
   catch{st.className="status";st.textContent="Chapters ready below."}
   $("#o-upcheck").insertAdjacentHTML("afterbegin",`<pre class="box" style="margin-bottom:10px;white-space:pre-wrap;font-size:13px">${esc(txt)}</pre>`)});
+// The video whose files are in the two lists.
+let ytUpFor="";
 async function ytUpScan(){const id=mkId(),w=mkW(),st=$("#s-ytup");if(!w.folder){st.className="status err";st.textContent="Create the video folder first (Edit pack).";return}
   await edScan(id,true);const S=ED.scan[id]||{};
   const vids=[...(S.premiere||[]),...(S.upload||[])].filter(x=>/\.(mp4|mov|m4v)$/i.test(x));
-  const thumbs=(S.thumbs||[]).filter(x=>/\.(jpe?g|png)$/i.test(x));
+  const thumbs=(await vtList(id)).map(x=>x.file).filter(x=>/\.(jpe?g|png)$/i.test(x));ytUpFor=id;
   const vf=$("#yt-up-file"),tf=$("#yt-up-thumb");
   if(vf)vf.innerHTML=vids.length?vids.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join(""):`<option value="">No .mp4/.mov found in 08 Premiere or 07 Upload</option>`;
   if(tf)tf.innerHTML=`<option value="">None / pick later in Studio</option>`+thumbs.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join("");
-  if(thumbs.length&&tf)tf.value=thumbs[thumbs.length-1];
+  if(thumbs.length&&tf){const mine=mkPlan()?.tfile;tf.value=thumbs.includes(mine)?mine:thumbs[0]}
   st.className="status";st.textContent=vids.length?`Found ${plural(vids.length,"video file")} and ${plural(thumbs.length,"thumbnail")}.`:"Export your finished .mp4 into 08 Premiere first."}
 $("#yt-up-scan")?.addEventListener("click",ytUpScan);
 $("#yt-up-go")?.addEventListener("click",async e=>{const id=mkId(),w=mkW(),p=mkPlan(),st=$("#s-ytup"),out=$("#o-ytup"),b=e.currentTarget;
   if(!CFG.yt_connected){st.className="status err";st.textContent="Connect YouTube in Settings first.";return}
   if(!w.folder){st.className="status err";st.textContent="No video folder found for this video.";return}
+  if(ytUpFor&&ytUpFor!==id){await ytUpScan();st.textContent+=" The list was from another video. Check the files, then press Upload again.";return}
   const vfile=$("#yt-up-file")?.value||"";if(!vfile){await ytUpScan();if(!$("#yt-up-file")?.value){st.className="status err";st.textContent="Pick an exported .mp4/.mov file first.";return}}
   const title=(w.pick||p?.title||"").trim();let description=(w.seo?.description||"").trim();const tags=w.seo?.tags||[];
   if(description&&!/\b00?:00\b/.test(description)&&edCanPlan(id)){const ch=edPlan(id).A.map(a=>`${edChap(a.start)} ${a.name.replace(/^act\s*\d+\s*[·:.-]?\s*/i,"")}`).join("\n");if(ch)description+=`\n\nChapters:\n${ch}`}
@@ -6905,5 +6959,6 @@ addEventListener("resize",()=>{clearTimeout(saResizeT);saResizeT=setTimeout(()=>
 
 api("/api/skin?skin="+(isDark()?"batu":"terang"),{method:"POST"});
 (async()=>{if(!store.get("sw3k",false)){if(store.get("sw",4000)<3000)store.set("sw",4000);store.set("sw3k",true)}$("#script-words").value=Math.min(8000,Math.max(500,store.get("sw",4000)));scriptLen();skinName();setNav(navOpen());await loadConfig();await loadData();await loadLast();await vdMigrateLast().catch(()=>{});thumbFollow().catch(()=>{});show(store.get("ver2",false)?store.get("tab","today"):"today",true);store.set("ver2",true);
+  if(store.get("restored",false)){store.set("restored",false);show("settings",true);$("#s-app").className="status";$("#s-app").textContent="Backup restored. What was here before is kept in %APPDATA%\\TerraStudio\\backups.";$("#s-app").scrollIntoView({block:"center"})}
   if(CFG.yt_connected&&Date.now()/1000-(CFG.yt_synced||0)>6*3600)ytSync(null,null)})();
 </script>

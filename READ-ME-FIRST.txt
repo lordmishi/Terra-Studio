@@ -440,6 +440,9 @@ calendar, AI results; API keys and thumbnail images are not included).
 Data is only sent to the services you use: Anthropic or Google when you
 generate, ElevenLabs for voice over, Google when pulling YouTube data.
 
+The app also keeps its own daily copies (the last 14 days) in
+%APPDATA%\TerraStudio\backups, and a copy of what was there before each restore.
+
 COMMON PROBLEMS
 - "Could not reach api.anthropic.com" or a certificate error: an
   antivirus that scans HTTPS can block it. Allow TerraStudio.exe.
