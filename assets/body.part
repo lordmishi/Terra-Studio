@@ -3613,7 +3613,8 @@ function loadWork(){const W=LAST.work?.data||{};
     if(acts.some(a=>a?.cues))saveCues(k,W);else acts.forEach((a,i)=>{if(a&&c[i])a.cues=c[i]})}
   return W}
 const work=id=>{WORK=WORK||loadWork();const k=id||"free";return WORK[k]=WORK[k]||{}};
-const workOut=()=>JSON.parse(JSON.stringify(WORK,(k,v)=>k==="cues"?undefined:v));
+// The start-up migration saves before any screen has read WORK; saving it unread would replace every video's work with null.
+const workOut=()=>{WORK=WORK||loadWork();return JSON.parse(JSON.stringify(WORK,(k,v)=>k==="cues"?undefined:v))};
 const flushWork=()=>{clearTimeout(workTimer);vdSoon();return remember("work",workOut()).catch(()=>{})};
 const saveWork=()=>{clearTimeout(workTimer);vdSoon();workTimer=setTimeout(()=>remember("work",workOut()).catch(()=>{}),600)};
 const mkId=()=>{const id=store.get("mk","");return plans().some(p=>p.id===id)?id:""};

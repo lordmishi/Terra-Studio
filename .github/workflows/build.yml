@@ -9,6 +9,37 @@ on:
   workflow_dispatch:
 
 jobs:
+  screens:
+    name: Screen check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: tests/ui
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install the browser
+        run: npm ci && npx playwright install --with-deps chromium
+
+      - name: Prove the check catches broken pages
+        run: npm run self-test
+
+      - name: Check every view in both themes, desktop and phone
+        run: npm run check -- --shots shots
+
+      - name: Keep screenshots when a check fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screens
+          path: tests/ui/shots
+          if-no-files-found: ignore
+
   windows:
     runs-on: windows-latest
     steps:
