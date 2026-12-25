@@ -19,10 +19,13 @@ const FPS = 30;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const meta: CalculateMetadataFunction<any> = ({ props }) => ({
   durationInFrames: Math.round(Math.min(20, Math.max(3, Number(props.seconds) || 6)) * FPS),
-  defaultCodec: "prores",
-  defaultVideoImageFormat: "png",
-  defaultPixelFormat: "yuva444p10le",
-  defaultProResProfile: "4444",
+  // Only the AI-written clip sends a size: tall, post and square infographics.
+  width: Number(props.width) || 1920,
+  height: Number(props.height) || 1080,
+  // With a background it is an ordinary H.264 video; without one it is a see-through overlay.
+  ...(props.background
+    ? { defaultCodec: "h264" as const }
+    : { defaultCodec: "prores" as const, defaultVideoImageFormat: "png" as const, defaultPixelFormat: "yuva444p10le" as const, defaultProResProfile: "4444" as const }),
 });
 // Full-frame video (moving stills, Shorts) is H.264 and may run up to a minute.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

@@ -31,9 +31,12 @@ NEW IN 7.1.0
 - ElevenLabs SFX Generator & Sound Library Preview (Editing):
   * Generate custom sound effects straight into Downloads\Terra Studio\Sound
     library and preview existing library sounds inline.
-- Direct YouTube Draft Upload (Make video > Upload):
-  * Upload finished .mp4/.mov exports as Private or Unlisted drafts via
-    YouTube Data API v3 with title, description, tags, thumbnail, and .srt.
+- Infographics page (menu on the left):
+  * Describe an infographic and Claude makes it. Save it as a picture, a
+    video, or a see-through overlay for Premiere. Needs Claude Code signed
+    in on this PC, or a Claude API key in Settings.
+- Upload step: copy buttons for the title, description and tags. You upload
+  the video yourself in YouTube Studio.
 - Backup v2 now includes your pronunciation dictionary and voice preferences.
 
 NEW IN 5.0.0

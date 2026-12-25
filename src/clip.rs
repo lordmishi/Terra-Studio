@@ -55,6 +55,8 @@ struct Job {
     error: String,
     file: String,
     still: Option<PathBuf>,
+    /// The finished file, so the page can play it.
+    saved: Option<PathBuf>,
     at: u64,
     result: Value,
 }
@@ -483,7 +485,8 @@ fn update(id: u64, f: impl FnOnce(&mut Job)) {
 pub fn job(id: u64) -> Option<Value> {
     jobs(|m| m.get(&id).cloned()).map(|j| {
         json!({"state": j.state, "pct": (j.pct * 10.0).round() / 10.0, "msg": j.msg, "error": j.error, "file": j.file,
-            "still": j.still.as_ref().map(|_| format!("/api/clip/still/{id}")), "result": j.result})
+            "still": j.still.as_ref().map(|_| format!("/api/clip/still/{id}")),
+            "play": j.saved.as_ref().filter(|p| p.extension().is_some_and(|e| e == "mp4")).map(|_| format!("/api/clip/file/{id}")), "result": j.result})
     })
 }
 
@@ -491,8 +494,51 @@ pub fn still(id: u64) -> Option<Vec<u8>> {
     jobs(|m| m.get(&id).and_then(|j| j.still.clone())).and_then(|p| fs::read(p).ok())
 }
 
-/// Starts a render. `v`: {template, props, code?, still?, folder?, file?}. A still is a preview PNG;
-/// otherwise a transparent ProRes 4444 .mov is saved in the video's 05 Infographics, never over another file.
+pub fn saved(id: u64) -> Option<PathBuf> {
+    jobs(|m| m.get(&id).and_then(|j| j.saved.clone())).filter(|p| p.is_file())
+}
+
+/// Where finished infographics go: the video's 05 Infographics, or the shared Infographics folder when no video is chosen.
+pub fn home(app: &Path, folder: &str) -> Result<PathBuf, (u16, String)> {
+    if folder.is_empty() { Ok(pack::root(app).join("Infographics")) } else { Ok(video::dir(app, folder)?.join(video::SUBS[4])) }
+}
+
+pub const MAX_PHOTO: u64 = 25 * 1024 * 1024;
+const MAX_PHOTOS: usize = 4;
+
+/// Keeps a picture for infographics under a name made from its content, so the same picture is stored once.
+pub fn add_photo(app: &Path, bytes: &[u8]) -> Result<Value, String> {
+    let (w, h, ext) = inspect_image_geometry(bytes);
+    if !IMAGE_EXT.contains(&ext) {
+        return Err("Add a JPG, PNG or WebP picture.".into());
+    }
+    let name = format!("{}.{ext}", &to_hex(&Sha256::digest(bytes))[..24]);
+    let d = app.join("infographic-photos");
+    fs::create_dir_all(&d).map_err(|e| video::why(&e))?;
+    if !d.join(&name).is_file() {
+        write_atomic(&d.join(&name), bytes).map_err(|e| video::why(&e))?;
+    }
+    Ok(json!({"file": name, "w": w, "h": h}))
+}
+
+pub fn photo(app: &Path, name: &str) -> Option<PathBuf> {
+    let safe = pack::safe_file(name).filter(|f| IMAGE_EXT.contains(&ext_of(f).as_str()))?;
+    Some(app.join("infographic-photos").join(safe)).filter(|p| p.is_file())
+}
+
+/// Width and height for the shapes the Infographics page offers.
+fn shape(name: &str) -> (u32, u32) {
+    match name {
+        "tall" => (1080, 1920),
+        "post" => (1080, 1350),
+        "square" => (1080, 1080),
+        _ => (1920, 1080),
+    }
+}
+
+/// Starts a render. `v`: {template, props, code?, still?, folder?, file?, shape?, photos?}. A still is a preview PNG.
+/// The file name decides the rest: .mov is see-through ProRes 4444, .mp4 and .png have a background.
+/// The file goes to the video's 05 Infographics (or the shared folder), never over another file.
 pub fn start(app: &Path, v: &Value) -> Result<u64, (u16, String)> {
     let b = base();
     if !ready(&b) {
@@ -511,14 +557,23 @@ pub fn start(app: &Path, v: &Value) -> Result<u64, (u16, String)> {
         None
     };
     let is_still = v["still"] == true;
-    props["background"] = json!(is_still);
     let target = if is_still {
         None
     } else {
-        let d = video::dir(app, v["folder"].as_str().unwrap_or(""))?.join("05 Infographics");
-        let file = pack::safe_file(v["file"].as_str().unwrap_or("")).filter(|f| f.ends_with(".mov") || f.ends_with(".mp4")).ok_or((400, "The clip file name is not valid.".to_string()))?;
+        let d = home(app, v["folder"].as_str().unwrap_or(""))?;
+        let file = pack::safe_file(v["file"].as_str().unwrap_or("")).filter(|f| [".mov", ".mp4", ".png"].iter().any(|e| f.ends_with(e))).ok_or((400, "The clip file name is not valid.".to_string()))?;
         Some((d, file))
     };
+    props["background"] = json!(!target.as_ref().is_some_and(|(_, f)| f.ends_with(".mov")));
+    let mut photos = Vec::new();
+    if tpl == "Custom" {
+        let (w, h) = shape(v["shape"].as_str().unwrap_or(""));
+        props["width"] = json!(w);
+        props["height"] = json!(h);
+        for n in v["photos"].as_array().into_iter().flatten().take(MAX_PHOTOS) {
+            photos.push(photo(app, n.as_str().unwrap_or("")).ok_or((404, "One of the pictures is gone. Add it again.".to_string()))?);
+        }
+    }
     let id = NEXT.fetch_add(1, Ordering::SeqCst);
     jobs(|m| {
         // Old finished jobs go, with their preview pictures.
@@ -528,10 +583,10 @@ pub fn start(app: &Path, v: &Value) -> Result<u64, (u16, String)> {
                 let _ = fs::remove_file(p);
             }
         }
-        m.insert(id, Job { state: "queued", pct: 0.0, msg: "Waiting for the clip before it".into(), error: String::new(), file: String::new(), still: None, at: now(), result: Value::Null });
+        m.insert(id, Job { state: "queued", pct: 0.0, msg: "Waiting for the clip before it".into(), error: String::new(), file: String::new(), still: None, saved: None, at: now(), result: Value::Null });
     });
     std::thread::spawn(move || {
-        let r = render(&b, id, &tpl, &props, code.as_deref(), target);
+        let r = render(&b, id, &tpl, props, code.as_deref(), &photos, target);
         update(id, |j| {
             j.at = now();
             match r {
@@ -550,7 +605,18 @@ pub fn start(app: &Path, v: &Value) -> Result<u64, (u16, String)> {
     Ok(id)
 }
 
-fn render(b: &Path, id: u64, tpl: &str, props: &Value, code: Option<&str>, target: Option<(PathBuf, String)>) -> Result<(), String> {
+/// Files that are deleted when the render ends, whichever way it ends.
+struct Copies(Vec<PathBuf>);
+
+impl Drop for Copies {
+    fn drop(&mut self) {
+        for p in &self.0 {
+            let _ = fs::remove_file(p);
+        }
+    }
+}
+
+fn render(b: &Path, id: u64, tpl: &str, mut props: Value, code: Option<&str>, photos: &[PathBuf], target: Option<(PathBuf, String)>) -> Result<(), String> {
     let _g = RENDER.lock().unwrap_or_else(|e| e.into_inner());
     update(id, |j| {
         j.state = "running";
@@ -560,17 +626,29 @@ fn render(b: &Path, id: u64, tpl: &str, props: &Value, code: Option<&str>, targe
     let k = kit(b);
     let work = b.join("work");
     fs::create_dir_all(&work).map_err(|e| video::why(&e))?;
+    // The render reads pictures from the kit's public folder; the copies go again afterwards.
+    let tmp = k.join("public").join("tmp");
+    let copies = Copies(photos.iter().enumerate().map(|(i, p)| tmp.join(format!("{id}-{i}.{}", ext_of(&p.to_string_lossy())))).collect());
+    if !photos.is_empty() {
+        fs::create_dir_all(&tmp).map_err(|e| video::why(&e))?;
+        for (from, to) in photos.iter().zip(&copies.0) {
+            fs::copy(from, to).map_err(|e| video::why(&e))?;
+        }
+        props["photos"] = copies.0.iter().filter_map(|p| p.file_name()).map(|n| json!(format!("tmp/{}", n.to_string_lossy()))).collect();
+    }
     let pf = work.join(format!("props-{id}.json"));
     fs::write(&pf, props.to_string()).map_err(|e| video::why(&e))?;
     let custom = k.join(CUSTOM);
     if let Some(c) = code {
         fs::write(&custom, c).map_err(|e| video::why(&e))?;
     }
-    let is_h264 = tpl == "HyperScene";
-    let out = work.join(if target.is_some() { format!("clip-{id}.{}", if is_h264 { "mp4" } else { "mov" }) } else { format!("still-{id}.png") });
+    let ext = target.as_ref().map(|(_, f)| ext_of(f)).unwrap_or_default();
+    let is_h264 = tpl == "HyperScene" || ext == "mp4";
+    let is_picture = target.is_none() || ext == "png";
+    let out = work.join(if is_picture { format!("still-{id}.png") } else { format!("clip-{id}.{}", if is_h264 { "mp4" } else { "mov" }) });
     let mut cmd = node_cmd(b);
     cmd.arg(remotion_cli(b)).current_dir(&k);
-    if target.is_some() {
+    if !is_picture {
         if is_h264 {
             cmd.args(["render", "src/index.ts", tpl]).arg(&out).args(["--codec=h264", "--image-format=jpeg"]);
         } else {
@@ -578,6 +656,10 @@ fn render(b: &Path, id: u64, tpl: &str, props: &Value, code: Option<&str>, targe
         }
     } else {
         cmd.args(["still", "src/index.ts", tpl]).arg(&out).arg("--frame=-1");
+        // A saved picture has twice the pixels, so it stays sharp in 4K edits and posts.
+        if target.is_some() {
+            cmd.arg("--scale=2");
+        }
     }
     cmd.arg(format!("--props={}", pf.display()));
     if let Some(br) = std::env::var_os("TERRA_CLIP_BROWSER") {
@@ -607,7 +689,7 @@ fn render(b: &Path, id: u64, tpl: &str, props: &Value, code: Option<&str>, targe
             Ok(())
         }
         Some((dir, file)) => {
-            fs::create_dir_all(&dir).map_err(|e| format!("Could not make 05 Infographics: {}", video::why(&e)))?;
+            fs::create_dir_all(&dir).map_err(|e| format!("Could not make the folder {}: {}", dir.display(), video::why(&e)))?;
             let _lk = video::LOCK.lock().unwrap_or_else(|e| e.into_inner());
             let dest = video::free_path(&dir, &file, |p| p.exists());
             if fs::rename(&out, &dest).is_err() {
@@ -615,7 +697,10 @@ fn render(b: &Path, id: u64, tpl: &str, props: &Value, code: Option<&str>, targe
                 let _ = fs::remove_file(&out);
             }
             let name = dest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            update(id, |j| j.file = name);
+            update(id, |j| {
+                j.file = name;
+                j.saved = Some(dest);
+            });
             Ok(())
         }
     }
@@ -760,7 +845,7 @@ pub fn tool(app: &Path, v: &Value) -> Result<u64, (u16, String)> {
     let v = v.clone();
     let id = NEXT.fetch_add(1, Ordering::SeqCst);
     jobs(|m| {
-        m.insert(id, Job { state: "queued", pct: 0.0, msg: "Waiting for the job before it".into(), error: String::new(), file: String::new(), still: None, at: now(), result: Value::Null });
+        m.insert(id, Job { state: "queued", pct: 0.0, msg: "Waiting for the job before it".into(), error: String::new(), file: String::new(), still: None, saved: None, at: now(), result: Value::Null });
     });
     std::thread::spawn(move || {
         let r = {
@@ -2281,6 +2366,31 @@ fn t_roughcut(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn infographic_pictures_are_checked_and_kept_once() {
+        let app = std::env::temp_dir().join(format!("terra-photo-{}", std::process::id()));
+        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+        png.extend([0, 0, 1, 0, 0, 0, 0, 128, 8, 6, 0, 0, 0]);
+        let a = add_photo(&app, &png).unwrap();
+        assert_eq!((a["w"].as_u64(), a["h"].as_u64()), (Some(256), Some(128)));
+        assert_eq!(add_photo(&app, &png).unwrap(), a);
+        assert!(photo(&app, a["file"].as_str().unwrap()).is_some());
+        assert!(add_photo(&app, b"<svg onload=x>").is_err());
+        for bad in ["", "../config.json", "config.json", "missing.png", "a/b.png"] {
+            assert!(photo(&app, bad).is_none(), "{bad}");
+        }
+        let _ = fs::remove_dir_all(&app);
+    }
+
+    #[test]
+    fn infographics_go_to_the_video_or_the_shared_folder() {
+        let app = Path::new("app");
+        assert!(home(app, "").unwrap().ends_with("Terra Studio/Infographics"));
+        assert!(home(app, "2026-12-30 Bear Dog").unwrap().ends_with("2026-12-30 Bear Dog/05 Infographics"));
+        assert!(home(app, "../x").is_err());
+        assert_eq!((shape("tall"), shape("post"), shape("anything")), ((1080, 1920), (1080, 1350), (1920, 1080)));
+    }
 
     #[test]
     fn code_check() {

@@ -11,7 +11,8 @@ Aplikasi desktop Windows (Rust) untuk kreator YouTube dokumenter: perencanaan to
 - **Pronunciation Dictionary (Settings → Voice over):** Kamus pelafalan (`Term = Phonetic`) otomatis sebelum teks dikirim ke ElevenLabs, Gemini TTS, maupun VoiceStudio tanpa mengubah naskah atau subtitle.
 - **Patch Audio per Kalimat / Paragraf:** Re-voice satu kalimat/paragraf bermasalah lalu sambung otomatis ke file act via FFmpeg tanpa mengulang 1 act penuh.
 - **ElevenLabs SFX Generator & Sound Library Preview:** Generate efek suara langsung ke folder `Sound library` dan dengarkan preview langsung di tab Editing.
-- **Direct YouTube Draft Upload:** Upload video `.mp4`/`.mov` langsung sebagai *Private/Unlisted Draft* lengkap dengan judul, deskripsi, tags, thumbnail, dan subtitle `.srt`.
+- **Halaman Infographics:** Tulis infografis yang diinginkan, Claude membuatnya, lalu simpan sebagai gambar, video, atau overlay transparan untuk Premiere.
+- **Upload manual:** Tombol salin untuk judul, deskripsi, dan tags di langkah Upload; video diunggah sendiri lewat YouTube Studio.
 - **Backup & Restore Lengkap:** Ekspor/impor profil, data Studio, kalender, hasil AI, serta kamus pelafalan dan preferensi voice (tanpa mengekspor API key rahasia).
 
 ### Dashboard (Light & Dark Look)

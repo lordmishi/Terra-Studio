@@ -12,6 +12,7 @@
       <span class="nav-grp" aria-hidden="true">Channel</span>
       <button role="tab" id="t-today" aria-selected="true" data-tab="today"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M12 9.5a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1v-1.5a1 1 0 0 1 1-1z"/><path d="M7 1a1 1 0 0 1 1 1v4.5a1 1 0 0 1-1 1H1.932a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1z"/><path d="M12.469 1a.5.5 0 0 1 .5.5v1.25a.5.5 0 0 1-.5.5H10.5a.5.5 0 0 1-.5-.5V1.5a.5.5 0 0 1 .5-.5z"/><path d="M12.469 5.25a.5.5 0 0 1 .5.5V7a.5.5 0 0 1-.5.5H10.5A.5.5 0 0 1 10 7V5.75a.5.5 0 0 1 .5-.5z"/></svg><span>Home</span></button>
       <button role="tab" id="t-make" aria-selected="false" data-tab="make"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M10 3.5v8a2 2 0 0 1-2 2H.5a2 2 0 0 0 2-2v-9a2 2 0 0 1 2-2h7.25"/><path d="M11.75.5a1.75 1.75 0 0 1 1.75 1.75V3a.5.5 0 0 1-.5.5h-3V2.25A1.75 1.75 0 0 1 11.75.5"/><path d="M6 4h1.5"/><path d="M5 7h2.5"/><path d="M5 10h2.5"/></svg><span>Studio</span></button>
+      <button role="tab" id="t-graphics" aria-selected="false" data-tab="graphics"><svg viewBox="0 0 14 14" aria-hidden="true"><rect x=".75" y="1" width="12.5" height="12" rx="1.5"/><path d="M4 10V7.5M7 10V4M10 10V6"/></svg><span>Infographics</span></button>
       <button role="tab" id="t-social" aria-selected="false" data-tab="social"><svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="3" cy="7" r="1.75"/><circle cx="11" cy="3" r="1.75"/><circle cx="11" cy="11" r="1.75"/><path d="M4.6 6.1 9.4 3.9M4.6 7.9l4.8 2.2"/></svg><span>Social</span></button>
       <button role="tab" id="t-growth" aria-selected="false" data-tab="growth"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="m1.24 6.54 11.5-5.23"/><path d="m10.59.5 2.15.81-.8 2.15"/><path d="M13.25 13.5h-2.5v-7a.5.5 0 0 1 .5-.5h1.5a.5.5 0 0 1 .5.5z"/><path d="M8.25 13.5h-2.5V8a.5.5 0 0 1 .5-.5h1.5a.5.5 0 0 1 .5.5z"/><path d="M3.25 13.5H.75v-4a.5.5 0 0 1 .5-.5h1.5a.5.5 0 0 1 .5.5z"/></svg><span>Analytics</span></button>
       <span class="nav-grp" aria-hidden="true">Workspace</span>
@@ -40,7 +41,7 @@
 <div class="wrap">
   <div class="banner" id="banner-save" role="alert" hidden><span id="banner-save-t"></span></div>
   <div class="banner" id="banner-key" hidden>
-    <span><strong>Copy-paste mode to claude.ai.</strong> To get AI results straight in the app at no cost, choose Antigravity CLI or Gemini in Settings.</span> <button type="button" class="btn ghost" data-goto="settings">Open Settings</button><button type="button" class="btn ghost" id="banner-close">Close</button>
+    <span id="banner-key-t"><strong>Copy-paste mode to claude.ai.</strong> To get AI results straight in the app at no extra cost, choose Claude CLI, Antigravity CLI or Gemini in Settings.</span> <button type="button" class="btn" id="banner-claude" hidden>Use Claude in the whole app</button><button type="button" class="btn ghost" data-goto="settings">Open Settings</button><button type="button" class="btn ghost" id="banner-close">Close</button>
   </div>
 
   <!-- HOME: unified board + 7-day + month views on white canvas, Views Overview + Top Videos below -->
@@ -404,22 +405,10 @@
         <div id="o-upcheck"></div>
       </div>
       <div class="box">
-        <h4>Upload draft directly to YouTube</h4>
-        <p class="sub">Uploads a finished <code>.mp4</code>/<code>.mov</code> from <code>08 Premiere</code> or <code>07 Upload</code> as a <strong>Private</strong> or <strong>Unlisted</strong> draft with your title, description, tags, thumbnail, and <code>subtitle.srt</code>. You review &amp; publish in YouTube Studio.</p>
-        <div class="row2" style="margin-top:8px">
-          <label>Video file (08 Premiere / 07 Upload)<select id="yt-up-file"><option value="">Click Refresh files…</option></select></label>
-          <label>Visibility<select id="yt-up-priv"><option value="private">Private (Draft)</option><option value="unlisted">Unlisted</option></select></label>
-        </div>
-        <div class="row2">
-          <label>Thumbnail (06 Thumbnail)<select id="yt-up-thumb"><option value="">None / pick later in Studio</option></select></label>
-          <label class="ck-f" style="display:flex;align-items:center;gap:8px;margin-top:22px"><input type="checkbox" id="yt-up-srt" checked><span>Attach <code>subtitle.srt</code> captions</span></label>
-        </div>
-        <div class="chips" style="margin-top:10px">
-          <button type="button" class="btn ghost sm" id="yt-up-scan">Refresh files</button>
-          <button type="button" class="btn" id="yt-up-go">Upload draft to YouTube</button>
-        </div>
+        <h4>Upload it yourself in YouTube Studio</h4>
+        <p class="sub">Copy each part, then paste it in YouTube Studio. Your export is in <code>08 Premiere</code>, the thumbnail in <code>06 Thumbnail</code>.</p>
+        <div class="chips" style="margin-top:10px"><button type="button" class="btn ghost" data-ytcopy="title">Copy title</button><button type="button" class="btn ghost" data-ytcopy="description">Copy description</button><button type="button" class="btn ghost" data-ytcopy="tags">Copy tags</button><button type="button" class="btn ghost" id="yt-folder">Open video folder</button><a class="btn" href="https://studio.youtube.com/" target="_blank" rel="noopener">Open YouTube Studio</a></div>
         <div class="status" id="s-ytup" role="status"></div>
-        <div id="o-ytup"></div>
       </div>
       <div class="box">
         <h4>Checklist before upload</h4>
@@ -439,6 +428,29 @@
         <div class="status" id="s-folder" role="status"></div>
       </section>
     </div>
+  </section>
+
+  <!-- INFOGRAPHICS: describe it, Claude writes it, this PC renders it -->
+  <section id="p-graphics" role="tabpanel" aria-labelledby="t-graphics" hidden>
+    <div id="gr-conn"></div>
+    <div class="gr-grid">
+      <form class="card gr-form" id="f-gr">
+        <h3>Make an infographic</h3>
+        <label for="gr-ask">What should it show?<textarea id="gr-ask" rows="5" maxlength="3000" placeholder="Example: Compare the shoulder height of Megistotherium, a polar bear and a person. Megistotherium is the one that stands out."></textarea></label>
+        <div class="gr-f"><span id="gr-shape-l">Shape</span><span class="runseg" role="radiogroup" aria-labelledby="gr-shape-l"><label><input type="radio" name="gr-shape" value="wide" checked>YouTube 16:9</label><label><input type="radio" name="gr-shape" value="tall">Short 9:16</label><label><input type="radio" name="gr-shape" value="post">Post 4:5</label><label><input type="radio" name="gr-shape" value="square">Square</label></span></div>
+        <div class="row2">
+          <label for="gr-vid">For which video<select id="gr-vid"></select></label>
+          <label for="gr-sec">Length as a video<select id="gr-sec"><option value="4">4 seconds</option><option value="6" selected>6 seconds</option><option value="8">8 seconds</option><option value="10">10 seconds</option><option value="12">12 seconds</option><option value="15">15 seconds</option></select></label>
+        </div>
+        <label class="gr-ck" for="gr-script" id="gr-script-w" hidden><input type="checkbox" id="gr-script" checked><span>Let Claude use the facts in this video's script</span></label>
+        <div class="gr-f"><span>Your pictures <small>(optional, up to 4)</small></span><div class="gr-pics" id="gr-pics"></div><input type="file" id="gr-file" accept="image/png,image/jpeg,image/webp" multiple hidden></div>
+        <div class="chips"><button type="submit" class="btn" id="gr-go">Make with Claude</button><button type="button" class="btn ghost" id="gr-copy">Copy prompt to claude.ai</button></div>
+        <p class="note" id="gr-how"></p>
+        <div class="status" id="s-gr" role="status"></div>
+      </form>
+      <section class="box dk-card gr-view" id="gr-view" aria-label="Your infographic"></section>
+    </div>
+    <section class="card gr-past" id="gr-past" aria-labelledby="gr-past-h" hidden></section>
   </section>
 
   <!-- SOCIAL GROWTH & REPURPOSING -->
@@ -940,8 +952,8 @@
           <p class="note" id="cfg-key-hint"></p>
           <label for="cfg-model">Model
             <select id="cfg-model">
-              <option value="claude-sonnet-5-5">Claude Sonnet 5.5: recommended, balanced (about Rp500 to 1,500 per run)</option>
-              <option value="claude-opus-5-5">Claude Opus 5.5: best results (about Rp1,000 to 3,000)</option>
+              <option value="claude-sonnet-5-6">Claude Sonnet 5.6: recommended, balanced (about Rp500 to 1,500 per run)</option>
+              <option value="claude-opus-5-6">Claude Opus 5.6: best results (about Rp1,000 to 3,000)</option>
               <option value="claude-haiku-5-5">Claude Haiku 5.5: cheapest (under Rp100)</option>
             </select>
           </label>
@@ -1444,6 +1456,7 @@ function show(name,first){if(OLD_TAB[name])return openMake(null,OLD_TAB[name]);
   $(".shell").dataset.tab=name;store.set("tab",name);$("#main").scrollTop=0;
   if(name==="today"){renderToday();renderBoard();if(!first)thumbFollow().catch(()=>{})}
   if(name==="make"){renderMake();if(VD.view==="list")setStudioTab(studioTab)}
+  if(name==="graphics")grShow();
   if(name==="social"){$("#page-title").textContent="Social Growth";renderSocial()}
   if(name==="growth"){setAnaTab(anaTab)}
   if(name==="settings")setSettingsTab(setTab)}
@@ -1485,7 +1498,7 @@ function autoWins(){if(!YT||!YT.videos)return "";const top=longForm().sort((a,b)
 
 /* Claude via the local app */
 /* rough cost: USD per million tokens (input, output), shown in rupiah at a fixed rate */
-const PRICE={"claude-opus-5-5":[4,20],"claude-sonnet-5-5":[2,10],"claude-haiku-5-5":[0.1,0.5]},KURS=16500;
+const PRICE={"claude-opus-5-6":[4,20],"claude-sonnet-5-6":[2,10],"claude-haiku-5-5":[0.1,0.5]},KURS=16500;
 function costRp(model,u,provider){if(provider==="gemini")return 0;const k=Object.keys(PRICE).find(m=>(model||"").startsWith(m));if(!u)return 0;const [i,o]=k?PRICE[k]:[5,25];return (u.input_tokens*i+u.output_tokens*o)/1e6*KURS}
 let LAST={},LOADED=false,LOADERR="";
 /* Saves and reloads take turns, so a reload never lands in the middle of a save. A key stays in UNSAVED until the
@@ -1545,7 +1558,7 @@ function manualAsk(statusEl,prompt){
       if(!d){st.className="status err";st.textContent="The answer could not be read. Make sure Claude's whole answer is copied, from the first { to the last }.";return}
       box.remove();res(d)};
   })}
-async function ask(statusEl,btn,prompt,key,label,copy){
+async function ask(statusEl,btn,prompt,key,label,copy,via){
   if(typeof copy==="boolean"?copy:runCopy(btn?.dataset?.run)){const full=channelContext()+"\n\n"+prompt+"\n\nReply directly in this chat (not as an artifact or file) with ONLY valid JSON, no markdown fences, no text before or after.";
     const data=await manualAsk(statusEl,full);
     if(data){statusEl.className="status";statusEl.textContent="Done, "+new Date().toLocaleTimeString("en-US",{hour:"2-digit",minute:"2-digit"})+", via claude.ai, result saved";if(key)remember(key,data).catch(()=>{})}
@@ -1555,7 +1568,7 @@ async function ask(statusEl,btn,prompt,key,label,copy){
   const vid=mkId(),mine=()=>mkId()===vid||!statusEl.closest?.("#p-make");
   try{
     const runK=btn?.dataset?.run||"",tier=["auto","script","full","ai","check","ig"].includes(runK)?"deep":"fast";
-    const j=await api("/api/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:channelContext()+"\n\n"+prompt+"\n\nReturn ONLY valid JSON, no markdown fences, no text before or after.",tier})});
+    const j=await api("/api/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:channelContext()+"\n\n"+prompt+"\n\nReturn ONLY valid JSON, no markdown fences, no text before or after.",tier:via?"deep":tier,via})});
     const isCli=j.provider==="antigravity_cli"||j.provider==="claude_cli"||j.provider==="gemini_cli",rp=isCli?0:costRp(j.model,j.usage,j.provider);if(rp)addSpent(rp).catch(()=>{});
     if(j.error)throw j;
     const data=parseJSON(j.text);
@@ -2413,9 +2426,9 @@ function ckWhy(m){if(!m.tpl)return "The boxes are empty. Press Fill the clip box
 async function ckStatus(force){if(CK.stP)return CK.stP;if(CK.st&&!force&&!CK.st.running)return CK.st;
   CK.stP=(async()=>{const j=await api("/api/clip/status");CK.st=j.error?{ready:false,error:j.error}:j;return CK.st})();
   try{return await CK.stP}finally{CK.stP=null}}
-function ckBanner(){const s=CK.st;if(!s||s.ready)return "";
+function ckBanner(btn="ck-get"){const s=CK.st;if(!s||s.ready)return "";
   if(s.running)return `<div class="ck-inst" role="status"><div><b>Getting the clip maker</b><p>${esc(s.step||"Starting")}${s.pct>=0?` · ${Math.round(s.pct)}%`:""}. It keeps going while you work, and it only happens once.</p></div><div class="ck-bar${s.pct<0?" busy":""}"><i style="width:${s.pct<0?35:Math.max(3,s.pct)}%"></i></div></div>`;
-  return `<div class="ck-inst"><div><b>First time only: get the clip maker</b><p>One download of about ${s.mb||400} MB (Node.js, Remotion and a render browser), about 5 to 10 minutes. After that, Make clip works on this PC with no AI and no cost.</p>${s.error?`<p class="ck-err">Last try failed: ${esc(s.error)}</p>`:""}</div><button type="button" class="btn" id="ck-get">${s.error?"Try again":"Get clip maker"}</button></div>`}
+  return `<div class="ck-inst"><div><b>First time only: get the clip maker</b><p>One download of about ${s.mb||400} MB (Node.js, Remotion and a render browser), about 5 to 10 minutes. After that, this PC draws clips and infographics at no cost.</p>${s.error?`<p class="ck-err">Last try failed: ${esc(s.error)}</p>`:""}</div><button type="button" class="btn" id="${btn}">${s.error?"Try again":"Get clip maker"}</button></div>`}
 let ckPollT=0;
 async function ckPollSetup(){clearTimeout(ckPollT);const s=await ckStatus(true);const b=$("#ck-banner");
   if(b){if(s.ready)igRender(lastNarr);else b.innerHTML=ckBanner()}
@@ -2541,7 +2554,7 @@ function igRender(f){const box=$("#ig-box");if(!box||!f)return;const id=mkId(),b
       <div class="ck-s" id="ck-s-${i}">${ckBar(CK.run[i])}</div>${rowPv}${aiBox}${CK.open===i&&ready?ckForm(i,m):""}</li>`};
   box.innerHTML=`<span class="layer">Infographics</span><h3 id="ig-h" tabindex="-1">${list.length?`${list.length} infographic moment${list.length>1?"s":""} found`:"Infographic moments"}</h3>
   <p class="note">The app finds the moments in your script that deserve a graphic: a size comparison, a timeline, a map, one big number, a chart. <strong>Make clip</strong> fills a template with the brief's numbers and renders a see-through clip on this PC, with no AI and no cost. When no template fits, <strong>Make with AI</strong> writes a custom clip and shows it before saving. Copy brief still works with Claude and the Remotion skill.</p>
-  ${runW("ig")}<div class="chips"><button type="button" class="btn${list.length?" ghost":""}" id="ig-find" data-run="ig" data-base="${esc((list.length?"Find them again":"Find infographic moments")+igCost(f))}">${runTxt("ig",list.length?"Find them again":"Find infographic moments")}${igCost(f)}</button><button type="button" class="btn ghost" id="ig-add-callout">+ Add Name Callout</button><button type="button" class="btn ghost" id="ig-add-note">+ Add Viewer Note</button><button type="button" class="btn ghost" id="ig-add-globe">+ Add 3D Globe</button><button type="button" class="btn ghost" id="ig-add-route">+ Add 3D Route</button><button type="button" class="btn ghost" id="ig-add-strata">+ Add 3D Strata</button><button type="button" class="btn ghost" id="ig-add-stat3d">+ Add 3D Stat</button><button type="button" class="btn ghost" id="ig-add-quote">+ Add Kinetic Text</button><button type="button" class="btn ghost" id="ig-add-hscene">+ Add Documentary Scene</button></div><div class="status${IG.err?" err":""}" id="s-ig" role="status">${esc(IG.msg)}</div>
+  ${runW("ig")}<div class="chips"><button type="button" class="btn${list.length?" ghost":""}" id="ig-find" data-run="ig" data-base="${esc((list.length?"Find them again":"Find infographic moments")+igCost(f))}">${runTxt("ig",list.length?"Find them again":"Find infographic moments")}${igCost(f)}</button><button type="button" class="btn ghost" id="ig-add-callout">+ Add Name Callout</button><button type="button" class="btn ghost" id="ig-add-note">+ Add Viewer Note</button><button type="button" class="btn ghost" id="ig-add-globe">+ Add 3D Globe</button><button type="button" class="btn ghost" id="ig-add-route">+ Add 3D Route</button><button type="button" class="btn ghost" id="ig-add-strata">+ Add 3D Strata</button><button type="button" class="btn ghost" id="ig-add-stat3d">+ Add 3D Stat</button><button type="button" class="btn ghost" id="ig-add-quote">+ Add Kinetic Text</button><button type="button" class="btn ghost" id="ig-add-hscene">+ Add Documentary Scene</button><button type="button" class="btn ghost" id="ig-own">Describe your own…</button></div><div class="status${IG.err?" err":""}" id="s-ig" role="status">${esc(IG.msg)}</div>
   ${list.length?`<div id="ck-banner">${ckBanner()}</div>
   ${ready&&noTpl?`<div class="ck-fill"><p>These briefs were found before the clip maker existed, so their boxes are empty. One short AI run fills them from the briefs.</p><button type="button" class="btn ghost" id="ck-fill" data-run="ig">Fill the clip boxes${costTag({input_tokens:2500+narrText(f).length/4,output_tokens:1200},"ig")}</button></div>`:""}
   ${ready&&left?`<div class="ck-btns ck-allrow"><button type="button" class="btn" id="ck-all"${CK.all?" disabled":""}>Make all clips (${left} left)</button><span class="note">Free · about 30 to 60 seconds each on this PC</span></div>`:""}<div class="status" id="s-ck" role="status"></div>
@@ -2627,6 +2640,7 @@ document.addEventListener("click",e=>{
   const as3=e.target.closest("#ig-add-stat3d");if(as3&&lastNarr){ckAddPreset("stat3d");return}
   const aq=e.target.closest("#ig-add-quote");if(aq&&lastNarr){ckAddPreset("quote");return}
   const ah=e.target.closest("#ig-add-hscene");if(ah&&lastNarr){ckAddPreset("hscene");return}
+  if(e.target.closest("#ig-own")){GR.vid=mkId()||"";GR.cur="";show("graphics");$("#gr-ask").focus();return}
   if(!lastNarr||!e.target.closest?.("#ig-box"))return;
   const t=e.target.closest("button");if(!t)return;
   if(t.id==="ck-get"){api("/api/clip/setup",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"}).then(j=>{CK.st=j.error?{ready:false,error:j.error}:j;$("#ck-banner").innerHTML=ckBanner();$("#ck-banner .ck-inst")?.focus?.();ckPollSetup()});return}
@@ -2860,9 +2874,10 @@ $("#file-import").addEventListener("change",async e=>{const files=[...e.target.f
 /* settings */
 const PROFILE_FIELDS=[["name","#pf-name"],["lang","#pf-lang"],["length","#pf-length"],["niche","#pf-niche"],["audience","#pf-audience"],["wins","#pf-wins"],["money","#pf-money"],["style","#pf-style"]];
 async function loadConfig(){CFG=await api("/api/config");if(CFG.error){CFG={profile:{}};runPaint();return}
-  $("#cfg-model").value=CFG.model||"claude-sonnet-5-5";$("#cfg-effort").value=CFG.effort||"medium";
+  $("#cfg-model").value=CFG.model||"claude-sonnet-5-6";$("#cfg-effort").value=CFG.effort||"medium";
   $("#cfg-key-hint").textContent=CFG.has_key?"Saved: key ending in "+CFG.key_hint+". Leave the field empty to keep using this key.":"No Claude key saved yet.";
   $("#banner-key").hidden=!!CFG.provider||store.get("banner-off",false);
+  if(CFG.claude_via==="claude_cli"){$("#banner-claude").hidden=false;$("#banner-key-t").innerHTML="<strong>Claude is on this PC.</strong> It can write your ideas, scripts and SEO in the app too, with your Claude plan."}
   $("#cfg-provider").value=CFG.provider_choice&&CFG.provider_choice!==""?CFG.provider_choice:(CFG.provider||"manual");showProv();
   $("#cfg-gkey-hint").textContent=CFG.has_gemini?"Saved: key ending in "+CFG.gemini_hint+". Leave the field empty to keep using this key.":"No Gemini key saved yet.";
   if(CFG.gemini_model&&![...$("#cfg-gmodel").options].some(o=>o.value===CFG.gemini_model))$("#cfg-gmodel").insertAdjacentHTML("beforeend",`<option value="${esc(CFG.gemini_model)}">${esc(CFG.gemini_model)}</option>`);$("#cfg-gmodel").value=CFG.gemini_model||"";$("#cfg-dir").textContent=CFG.dir||"";
@@ -2879,6 +2894,7 @@ async function loadConfig(){CFG=await api("/api/config");if(CFG.error){CFG={prof
 function readProfile(){const p={};PROFILE_FIELDS.forEach(([k,id])=>p[k]=$(id).value.trim());return p}
 async function saveConfig(extra,st){const body={model:$("#cfg-model").value,effort:$("#cfg-effort").value,profile:readProfile(),...extra};const j=await api("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
   if(j.error){st.className="status err";st.textContent=j.error;return false}st.className="status";st.textContent="Saved.";await loadConfig();return true}
+$("#banner-claude").addEventListener("click",async()=>{if(await saveConfig({provider:"claude_cli"},$("#s-key"))){if(lastNarr)renderMake();if(!$("#p-graphics").hidden)grPaint()}});
 const PROV_HINT={antigravity_cli:"Runs straight inside the app using local Antigravity CLI (agy) & your Google / Antigravity login (no extra API credit).",claude_cli:"Runs straight inside the app using your local Claude Code login (no extra API credit).",gemini_cli:"Runs straight inside the app using local Gemini CLI & your Google login (no extra API credit).",manual:"Each AI button prepares a prompt to copy into claude.ai. Free because it uses your subscription, but it needs copy and paste.",gemini:"Results appear straight in the app. Uses a free API key from Google AI Studio.",claude:"Results appear straight in the app at the best quality. Billed by Anthropic per use, separate from your claude.ai subscription."};
 function showProv(){const v=$("#cfg-provider").value;$("#prov-hint").textContent=PROV_HINT[v]||"";$("#grp-agy-cli").hidden=v!=="antigravity_cli";$("#grp-claude-cli").hidden=v!=="claude_cli";$("#grp-gemini-cli").hidden=v!=="gemini_cli";$("#grp-gemini").hidden=v!=="gemini";$("#grp-claude").hidden=v!=="claude"}
 $("#cfg-provider").addEventListener("change",showProv);
@@ -3847,7 +3863,6 @@ async function vdPickTake(file){const id=mkId(),w=mkW(),t=(w.takes||[]).find(x=>
   renderDetail();$(`[data-take="${CSS.escape(file)}"]`)?.focus();job.className="status";job.textContent=`Take ${takesOf(id).length-takesOf(id).indexOf(takeInUse(id))} is now the voice over in use.`}
 function vdSelect(k,toHead){VD.step=k;VD.open=null;renderDetail();
   if(k==="check"&&lastNarr)scRender(lastNarr);
-  if(k==="upload"&&mkW().folder)ytUpScan();
   const pane=$("#vd-pane"),m=$("#main"),r=pane.getBoundingClientRect(),mr=m.getBoundingClientRect(),top=mr.top+($(".topbar")?.offsetHeight||0);
   if(r.top<top||r.top>mr.bottom-120)m.scrollTop+=r.top-top-8;
   if(toHead)$("#vd-step-h")?.focus()}
@@ -5394,33 +5409,155 @@ $("#mk-autochap").addEventListener("click",async()=>{const id=mkId(),st=$("#s-up
   try{await navigator.clipboard.writeText(txt);st.className="status";st.textContent=`Copied ${P.A.length} exact chapters (matching Premiere timeline & 1 s pauses) to clipboard.`}
   catch{st.className="status";st.textContent="Chapters ready below."}
   $("#o-upcheck").insertAdjacentHTML("afterbegin",`<pre class="box" style="margin-bottom:10px;white-space:pre-wrap;font-size:13px">${esc(txt)}</pre>`)});
-// The video whose files are in the two lists.
-let ytUpFor="";
-async function ytUpScan(){const id=mkId(),w=mkW(),st=$("#s-ytup");if(!w.folder){st.className="status err";st.textContent="Create the video folder first (Edit pack).";return}
-  await edScan(id,true);const S=ED.scan[id]||{};
-  const vids=[...(S.premiere||[]),...(S.upload||[])].filter(x=>/\.(mp4|mov|m4v)$/i.test(x));
-  const thumbs=(await vtList(id)).map(x=>x.file).filter(x=>/\.(jpe?g|png)$/i.test(x));ytUpFor=id;
-  const vf=$("#yt-up-file"),tf=$("#yt-up-thumb");
-  if(vf)vf.innerHTML=vids.length?vids.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join(""):`<option value="">No .mp4/.mov found in 08 Premiere or 07 Upload</option>`;
-  if(tf)tf.innerHTML=`<option value="">None / pick later in Studio</option>`+thumbs.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join("");
-  if(thumbs.length&&tf){const mine=mkPlan()?.tfile;tf.value=thumbs.includes(mine)?mine:thumbs[0]}
-  st.className="status";st.textContent=vids.length?`Found ${plural(vids.length,"video file")} and ${plural(thumbs.length,"thumbnail")}.`:"Export your finished .mp4 into 08 Premiere first."}
-$("#yt-up-scan")?.addEventListener("click",ytUpScan);
-$("#yt-up-go")?.addEventListener("click",async e=>{const id=mkId(),w=mkW(),p=mkPlan(),st=$("#s-ytup"),out=$("#o-ytup"),b=e.currentTarget;
-  if(!CFG.yt_connected){st.className="status err";st.textContent="Connect YouTube in Settings first.";return}
-  if(!w.folder){st.className="status err";st.textContent="No video folder found for this video.";return}
-  if(ytUpFor&&ytUpFor!==id){await ytUpScan();st.textContent+=" The list was from another video. Check the files, then press Upload again.";return}
-  const vfile=$("#yt-up-file")?.value||"";if(!vfile){await ytUpScan();if(!$("#yt-up-file")?.value){st.className="status err";st.textContent="Pick an exported .mp4/.mov file first.";return}}
-  const title=(w.pick||p?.title||"").trim();let description=(w.seo?.description||"").trim();const tags=w.seo?.tags||[];
-  if(description&&!/\b00?:00\b/.test(description)&&edCanPlan(id)){const ch=edPlan(id).A.map(a=>`${edChap(a.start)} ${a.name.replace(/^act\s*\d+\s*[·:.-]?\s*/i,"")}`).join("\n");if(ch)description+=`\n\nChapters:\n${ch}`}
-  if(!title){st.className="status err";st.textContent="Choose a video title first.";return}
-  b.disabled=true;st.className="status";st.textContent=`Uploading ${$("#yt-up-file").value} as ${$("#yt-up-priv").value} draft… this may take a few minutes for large videos.`;out.innerHTML="";
-  const r=await pkPost("/api/yt/upload-draft",{folder:w.folder,video_file:$("#yt-up-file").value,title,description,tags,privacy:$("#yt-up-priv").value,thumb_file:$("#yt-up-thumb")?.value||"",include_srt:!!$("#yt-up-srt")?.checked});
-  b.disabled=false;
-  if(r.error){st.className="status err";st.textContent=r.error;return}
-  const notes=[r.thumbnail_ok?"thumbnail attached":null,r.captions_ok?"subtitle.srt uploaded":null,...(r.warnings||[])].filter(Boolean).join(" · ");
-  st.className="status";st.textContent=`Draft uploaded (${r.privacy})${notes?", "+notes:""}.`;
-  out.innerHTML=`<p class="note" style="margin-top:8px"><a href="${esc(r.studio_url)}" target="_blank" rel="noopener"><b>Open in YouTube Studio →</b></a> · <a href="${esc(r.watch_url)}" target="_blank" rel="noopener">${esc(r.watch_url)}</a></p>`});
+// YouTube refuses "<" and ">", more than 5,000 bytes of description, and more than 500 characters of tags.
+const ytPlain=t=>String(t||"").replace(/[<>]/g,"").trim();
+function ytTags(list){let used=0;return (list||[]).map(ytPlain).filter(Boolean).filter(t=>{const n=t.length+(/\s/.test(t)?2:0)+(used?1:0);if(used+n>500)return false;used+=n;return true})}
+function ytText(kind){const id=mkId(),w=mkW(),p=mkPlan();
+  if(kind==="title")return ytPlain(w.pick||p?.title).slice(0,100);
+  if(kind==="tags")return ytTags(w.seo?.tags).join(", ");
+  let d=ytPlain(w.seo?.description);
+  if(d&&!/\b00?:00\b/.test(d)&&edCanPlan(id)){const ch=edPlan(id).A.map(a=>`${edChap(a.start)} ${a.name.replace(/^act\s*\d+\s*[·:.-]?\s*/i,"")}`).join("\n");if(ch)d+=`\n\nChapters:\n${ch}`}
+  return d}
+document.addEventListener("click",async e=>{const b=e.target.closest("[data-ytcopy]"),st=$("#s-ytup");
+  if(e.target.closest("#yt-folder")){const w=mkW();if(!w.folder){st.className="status err";st.textContent="This video has no folder yet. The Edit pack step makes it.";return}
+    const j=await pkPost("/api/video/open",{name:w.folder});if(j.error){st.className="status err";st.textContent=j.error}return}
+  if(!b)return;const kind=b.dataset.ytcopy,t=ytText(kind);
+  if(!t){st.className="status err";st.textContent=kind==="title"?"Choose a title first.":"Make the SEO package first (step SEO). The "+kind+(kind==="tags"?" come":" comes")+" from it.";return}
+  const long=kind==="description"?new TextEncoder().encode(t).length-5000:0;
+  try{await navigator.clipboard.writeText(t);st.className="status"+(long>0?" err":"");st.textContent=long>0?`Copied, but it is ${nf(long)} characters over YouTube's limit of 5,000. Shorten it before you paste.`:`Copied the ${kind}.`}
+  catch{st.className="status err";st.textContent="Windows did not allow the copy. Click in the app once and try again."}});
+
+/* Infographics page: the user describes one, Claude writes it as a clip on the kit, and this PC draws it.
+   One clip gives the picture (its last frame), the video and the see-through overlay.
+   Kept in LAST.graphics, newest first: {id,title,ask,shape,sec,vid,photos,code,facts,thumb,prev,files,at}. */
+const GR_MAX=24,GR_SIZE={wide:[1920,1080],tall:[1080,1920],post:[1080,1350],square:[1080,1080]};
+let GR={cur:"",vid:"",photos:[],busy:"",run:null,still:{},play:{}};
+const grList=()=>LAST.graphics?.data||[];
+const grCur=()=>grList().find(g=>g.id===GR.cur)||null;
+const grSave=()=>remember("graphics",grList().slice(0,GR_MAX));
+const grVids=()=>plans().filter(p=>p.type==="video"&&p.title).sort((a,b)=>b.date.localeCompare(a.date));
+const grScript=id=>{const n=id&&narrOf(id);return n?narrText(n).slice(0,24000):""};
+const grSlug=t=>String(t||"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,50).replace(/-+$/,"")||"infographic";
+function grPrompt(o,change,fix){const [w,h]=GR_SIZE[o.shape],script=o.script?grScript(o.vid):"",old=fix?.code||change&&o.code;
+  return `Make one infographic for this documentary channel. Write it as a Remotion clip in a single TypeScript React file (.tsx). The same file is used twice: its last frame is saved as a picture, and the whole clip is saved as a video.
+
+What it should show: """${o.ask}"""
+${script?`Facts from the narration of this video: """${script}"""\n`:""}${o.photos.length?`Pictures the user added, in this order (you cannot see them, so go by the request): ${o.photos.map((p,i)=>`photos[${i}] is "${p.name}", ${p.w}x${p.h}`).join("; ")}. Use every one of them.\n`:""}
+Facts:
+- Use the numbers in the request${script?" and the narration":""} exactly as written. When something needed is missing, use the best supported scientific value and show a range when sources differ.
+- "facts" lists every number, date, place and size in the picture that came from your own knowledge and not from the request${script?" or the narration":""}, one short sentence each, so the user can check it. Leave it empty when there is none.
+- Draw to scale. Compute sizes and positions from the numbers in code, never by eye. Pick the scale from the total width as well as the height, so that figures side by side fit with clear space between them and never overlap.
+
+Design:
+- The canvas is ${w}x${h}${h>w?", tall, seen on a phone: use few words and large type":""}. One idea, readable in 3 seconds. Keep the content inside ${h>w?80:110} px from each edge and use the whole canvas. No text overlaps other text or crosses a shape's edge. The smallest text is ${h>w?36:30} px.
+- One accent, AMBER, only on the subject. Everything else is off-white, grey or stone on the dark background.
+- Choose the layout that explains this subject best: true-to-scale silhouettes, a map, a time axis, a cutaway, a labelled picture or one big number. Do not default to a row of cards or boxes.
+- No icons, emoji, pills, gradient text, glow, glass panels, rounded cards, decorative lines or dots, and no em dashes. Labels are short noun phrases, with real units.
+
+Rules for the file:
+- export const Custom: React.FC<{ seconds: number; background?: boolean; photos?: string[] }> = ({ background, photos = [] }) => ...
+- Wrap everything in <Stage background={background}> from "../kit". Do not paint your own full background: the clip is also saved see-through.
+- 30 fps. Read the size and length with useVideoConfig(). Everything animates in during the first 2 seconds, then holds; nothing fades out, and the last frame shows everything.
+- Imports allowed: "react", "remotion", "../kit", "d3-geo", "topojson-client", "three", "world-atlas/land-110m.json". Nothing else: no staticFile, no fetch, no web addresses, no extra fonts.
+- "../kit" exports: AMBER "#F2A230", TEXT "#EDE6DA", MUTED "#9A9187", STONE, LAND "#2B2722", FONT (Oswald, weights 500 and 700, use uppercase), clamp (interpolate options), out and inOut (easings), shadow (CSS filter), textShadow, Stage, fadeUp(frame, startFrame, dist) (style object), Headline({kicker, title, align: "left"|"right"|"center"}) (at the top, from y 96, title 84 px), Label({x, y, title, lines, color, start, align, width, size}), Photo({src, style}) (a picture that fills its box: src={photos[0]}, style sets position, width, height and maskImage), fmtNum(n).
+- "../kit" also exports figures to use inside your <svg>, already to scale: Animal({shape, x, ground, size, subject, style}) with shape "hyena"|"hyena-heavy"|"bigcat"|"bear"|"elephant"|"whale"|"bird", facing left, x = left edge, ground = y of the feet, size = its real size in pixels (shoulder height for land animals, body length for the whale, standing height for the bird), subject = amber; animalBox(shape, size) returns its drawn {width, height}; Person({x, ground, size, style}), centred on x, size = height in pixels. style takes opacity and translate, not transform.
+- Use a figure only when it honestly fits the animal. Otherwise draw the animal with your own SVG path, or use a different layout.
+${change?`\nThe user has seen the version below and asks for this change: """${change}"""\nKeep everything else as it is.\n`:""}${fix?`\nThe version below failed to render. Fix it.\nError: ${fix.error}\n`:""}${old?`Version to change:\n${old}\n`:""}
+JSON shape: {"title":"3 to 6 words","code":"the whole .tsx file","facts":["..."]}`}
+const grCost=()=>CFG.claude_via==="claude"?`Claude API, about Rp${nf(Math.round(costRp(CFG.model,{input_tokens:5000,output_tokens:9000},"claude")/100)*100)} each time`:"uses your Claude plan, no extra cost";
+function grConn(){const box=$("#gr-conn"),need=[];if(!box)return;
+  if(CFG.claude_via==="")need.push(`<section class="card gr-conn" aria-labelledby="gr-c-h"><h3 id="gr-c-h">Connect Claude once</h3><p class="sub">Terra Studio then runs Claude by itself with your Claude plan (Pro, Max or Team).</p>
+    <ol><li>Open <b>PowerShell</b> from the Start menu, paste the install command and press Enter.</li><li>Close that window and open a new PowerShell. Type <code>claude</code>, press Enter, and sign in with your Claude account.</li><li>Come back here and press Check connection.</li></ol>
+    <div class="chips"><button type="button" class="btn" id="gr-check">Check connection</button><button type="button" class="btn ghost" id="gr-inst">Copy install command</button><button type="button" class="btn ghost" data-goto="settings">Use an API key instead</button></div><div class="status" id="s-gr-conn" role="status"></div></section>`);
+  if(CK.st&&!CK.st.ready)need.push(ckBanner("gr-get"));
+  setH(box,need.join(""))}
+function grShow(){if(!CK.st||CK.st.running)ckStatus().then(()=>{grConn();if(CK.st?.running)grPoll()});
+  if(!GR.cur&&!GR.vid&&grList()[0]&&!$("#gr-ask").value)grOpen(grList()[0].id);else grPaint()}
+let grPollT=0;
+async function grPoll(){clearTimeout(grPollT);await ckStatus(true);grConn();if(CK.st?.running)grPollT=setTimeout(grPoll,1500)}
+function grOpen(id){const g=grList().find(x=>x.id===id);if(!g)return;GR.cur=id;GR.vid=g.vid;GR.photos=[...g.photos];$("#gr-ask").value=g.ask;$("#gr-sec").value=String(g.sec);
+  $(`input[name="gr-shape"][value="${g.shape}"]`).checked=true;grPaint()}
+function grPaint(){const busy=!!GR.busy,vids=grVids();grConn();
+  if(GR.vid&&!vids.some(p=>p.id===GR.vid))GR.vid="";
+  $("#gr-vid").innerHTML=`<option value="">No video</option>`+vids.map(p=>`<option value="${esc(p.id)}"${p.id===GR.vid?" selected":""}>${esc(p.title)}</option>`).join("");
+  $("#gr-script-w").hidden=!grScript(GR.vid);
+  setH($("#gr-pics"),GR.photos.map((p,i)=>`<span class="gr-pic"><img src="/api/clip/photo/${esc(p.file)}" alt="${esc(p.name)}"><button type="button" data-grdel="${i}" aria-label="Remove ${esc(p.name)}">×</button></span>`).join("")+(GR.photos.length<4?`<button type="button" class="btn ghost sm" id="gr-add">Add picture</button>`:""));
+  const via=CFG.claude_via;$("#gr-go").hidden=!via;$("#gr-go").disabled=busy;$("#gr-copy").disabled=busy;$("#gr-copy").classList.toggle("ghost",!!via);
+  $("#gr-how").textContent=via?`Takes 1 to 3 minutes · ${grCost()}. Copying the prompt to claude.ai is free too.`:"Until Claude is connected, you can copy the prompt to claude.ai and paste the answer back.";
+  grView();grPast()}
+function grView(){const g=grCur(),busy=!!GR.busy,dis=busy?" disabled":"",box=$("#gr-view"),mine=!GR.busy||GR.busy===GR.cur,typed=$("#gr-chg")?.value||"",had=document.activeElement?.id==="gr-chg";
+  if(!g){setH(box,`<div class="gr-stage"><p class="gr-empty"><b>Your infographic appears here</b>Describe it on the left. Claude writes it, this PC draws it, and you save it as a picture, a video, or a see-through overlay for Premiere.</p></div><div id="gr-run">${ckBar(GR.run)}</div>`);return}
+  const play=GR.play[g.id],still=GR.still[g.id]||g.thumb,facts=g.facts||[];
+  box.innerHTML=`<h3>${esc(g.title)}</h3><div class="gr-stage">${play?`<video src="${esc(play)}" controls loop autoplay muted></video>`:still?`<img src="${esc(still)}" alt="${esc(g.title)}, last frame">`:`<p class="gr-empty">No preview yet.</p>`}</div>
+  <div id="gr-run">${mine?ckBar(GR.run):""}</div>
+  <div class="chips"><button type="button" class="btn cta-gold" data-grsave="png"${dis}>Save picture</button><button type="button" class="btn cta-gold" data-grsave="mp4"${dis}>Save video</button><button type="button" class="btn ghost" data-grsave="mov"${dis}>Save see-through overlay</button><button type="button" class="btn ghost" id="gr-folder">Open folder</button></div>
+  ${facts.length?`<div class="gr-facts"><b>Check these before you use it. Claude added them from its own knowledge:</b><ul>${facts.map(f=>`<li>${esc(f)}</li>`).join("")}</ul></div>`:""}
+  <div class="gr-change"><label for="gr-chg">Change something<textarea id="gr-chg" rows="2" maxlength="1000" placeholder="Example: make the person smaller and move the title to the left"></textarea></label><button type="button" class="btn" id="gr-chg-go"${dis}>${CFG.claude_via?"Change with Claude":"Copy change prompt"}</button></div>
+  <div class="chips">${g.prev?`<button type="button" class="btn ghost sm" id="gr-back"${dis}>Go back to the version before</button>`:""}${GR.still[g.id]?"":`<button type="button" class="btn ghost sm" id="gr-redraw"${dis}>Draw a sharp preview</button>`}<button type="button" class="btn ghost sm" id="gr-new">Start a new one</button></div>
+  <div class="status" id="s-gr2" role="status"></div>`;
+  const c=$("#gr-chg");c.value=typed;if(had)c.focus()}
+function grPast(){const l=grList(),box=$("#gr-past");box.hidden=!l.length;if(!l.length)return;
+  setH(box,`<h3 id="gr-past-h">Made before</h3><ul class="gr-list">${l.map(g=>`<li><button type="button" class="gr-open" data-gropen="${esc(g.id)}"${g.id===GR.cur?' aria-current="true"':""}><span>${g.thumb?`<img src="${esc(g.thumb)}" alt="">`:""}</span><span>${esc(g.title)}</span></button><span class="note">${g.files?.length?`Saved: ${esc(g.files.at(-1))}`:"Not saved as a file yet"}</span><button type="button" class="btn ghost sm" data-grrm="${esc(g.id)}"${GR.busy===g.id?" disabled":""}>Remove from list</button></li>`).join("")}</ul>`)}
+const grRun=r=>{GR.run=r;const el=$("#gr-run");if(el&&(!GR.busy||GR.busy===GR.cur||!GR.cur))el.innerHTML=ckBar(r)};
+const grBody=(g,x)=>({template:"Custom",props:{seconds:g.sec},code:g.code,shape:g.shape,photos:g.photos.map(p=>p.file),...x});
+const grJob=(g,x,msg)=>ckJob(grBody(g,x),s=>grRun({busy:true,pct:s.pct,msg:s.state==="queued"?"Waiting for the clip before it":msg||s.msg}));
+// A small copy of the preview is kept with the entry, so the list shows it after a restart.
+async function grThumb(url){try{const i=new Image();i.src=url;await i.decode();const k=Math.min(1,640/Math.max(i.width,i.height)),c=document.createElement("canvas");c.width=Math.round(i.width*k);c.height=Math.round(i.height*k);c.getContext("2d").drawImage(i,0,0,c.width,c.height);return c.toDataURL("image/jpeg",.8)}catch{return ""}}
+async function grDraw(g){const s=await grJob(g,{still:true},"Drawing the preview");if(s.state!=="done")return s.error||"The preview could not be drawn.";
+  GR.still[g.id]=s.still+"?v="+Date.now();delete GR.play[g.id];g.thumb=await grThumb(GR.still[g.id])||g.thumb;return ""}
+// Asks Claude, draws the result, and lets Claude repair it once when it does not render. `g` is the entry being changed, or null for a new one.
+async function grMake(copy,btn,st,change){if(GR.busy)return;const old=change?grCur():null;
+  const o=old?{...old}:{id:"g"+Date.now().toString(36),ask:val("#gr-ask"),shape:$('input[name="gr-shape"]:checked').value,sec:+$("#gr-sec").value,vid:GR.vid,script:!$("#gr-script-w").hidden&&$("#gr-script").checked,photos:[...GR.photos],files:[]};
+  const say=(t,err)=>{st.className="status"+(err?" err":"");st.textContent=t};
+  if(!o.ask){say("Write what the infographic should show first.",1);$("#gr-ask").focus();return}
+  if(!CK.st?.ready){await ckStatus(true);grConn();if(!CK.st?.ready){say("Get the clip maker first. The button is at the top of this page.",1);$("#gr-conn .btn")?.focus();return}}
+  GR.busy=old?o.id:"new";GR.run=null;let fix=null,err="";const off=v=>document.querySelectorAll("#gr-go,#gr-copy,[data-grsave],#gr-chg-go,#gr-back,#gr-redraw").forEach(b=>b.disabled=v);off(true);
+  try{for(let n=0;n<2;n++){
+      const d=await ask(st,btn,grPrompt(o,change,fix),null,fix?"The first version did not render. Claude is fixing it…":change?"Claude is changing it… (usually 1 to 2 minutes)":"Claude is making your infographic… (usually 1 to 2 minutes)",!!copy,"claude");off(true);
+      if(!d)return;if(!d.code){say("Claude sent no infographic. Try again, or describe it in other words.",1);return}
+      o.code=String(d.code);o.title=String(d.title||o.title||o.ask).replace(/\s+/g," ").trim().slice(0,80);o.facts=(Array.isArray(d.facts)?d.facts:[]).map(f=>String(f).trim()).filter(Boolean).slice(0,12);
+      err=await grDraw(o);if(!err)break;fix={error:err,code:o.code}}
+    if(err){say("The infographic did not render, even after one fix. Try again, or describe it more simply. "+err,1);return}
+    const l=grList();o.at=Date.now();
+    if(old){o.prev={code:old.code,title:old.title,facts:old.facts,thumb:old.thumb};Object.assign(old,o);const c=$("#gr-chg");if(c&&GR.cur===old.id)c.value=""}
+    else{LAST.graphics={at:Date.now(),data:[o,...l].slice(0,GR_MAX)};GR.cur=o.id}
+    say("");grSave()}
+  finally{GR.busy="";GR.run=null;if(!$("#p-graphics").hidden)grPaint()}}
+async function grFile(ext){const g=grCur();if(!g||GR.busy)return;GR.busy=g.id;grRun({busy:true,pct:0,msg:"Starting"});grView();let done=null;
+  try{const folder=g.vid&&plans().some(p=>p.id===g.vid)?await ensureFolder(g.vid):"";
+    if(g.vid&&!folder&&plans().some(p=>p.id===g.vid)){done={err:VF[g.vid]?.error||"The video folder could not be made."};return}
+    const s=await grJob(g,{folder,file:`${grSlug(g.title)}.${ext}`},ext==="png"?"Drawing the picture":"");
+    if(s.state!=="done"){done={err:"It was not saved. "+(s.error||"")};return}
+    g.files=[...(g.files||[]),s.file].slice(-6);grSave();if(s.play)GR.play[g.id]=s.play;else delete GR.play[g.id];
+    done={msg:`Saved as ${s.file} in ${folder?folder+" \\ 05 Infographics":"Terra Studio \\ Infographics"}.`};if(folder)edScan(g.vid,true).catch(()=>{})}
+  finally{GR.busy="";GR.run=GR.cur===g.id?done:null;if(!$("#p-graphics").hidden)grPaint();GR.run=null}}
+async function grAdd(files){const st=$("#s-gr");for(const f of files){if(GR.photos.length>=4)break;
+    const j=await api("/api/clip/photo",{method:"POST",body:f});if(j.error){st.className="status err";st.textContent=`${f.name}: ${j.error}`;continue}
+    if(!GR.photos.some(p=>p.file===j.file))GR.photos.push({...j,name:f.name.slice(0,80)})}
+  grPaint()}
+$("#f-gr").addEventListener("submit",e=>{e.preventDefault();grMake(!CFG.claude_via,CFG.claude_via?$("#gr-go"):$("#gr-copy"),$("#s-gr"))});
+$("#gr-copy").addEventListener("click",e=>grMake(true,e.currentTarget,$("#s-gr")));
+// Where it is saved and how long it runs can change without asking Claude again.
+$("#gr-vid").addEventListener("change",e=>{GR.vid=e.target.value;$("#gr-script-w").hidden=!grScript(GR.vid);const g=grCur();if(g){g.vid=GR.vid;grSave()}});
+$("#gr-sec").addEventListener("change",e=>{const g=grCur();if(g){g.sec=+e.target.value;grSave()}});
+$("#gr-file").addEventListener("change",async e=>{const f=[...e.target.files];e.target.value="";await grAdd(f)});
+$("#p-graphics").addEventListener("click",async e=>{const t=e.target.closest("button");if(!t)return;
+  if(t.id==="gr-add")$("#gr-file").click();
+  else if(t.dataset.grdel!=null){GR.photos.splice(+t.dataset.grdel,1);grPaint()}
+  else if(t.dataset.grsave)grFile(t.dataset.grsave);
+  else if(t.dataset.gropen){grOpen(t.dataset.gropen);$("#main").scrollTop=0}
+  else if(t.dataset.grrm){LAST.graphics.data=grList().filter(g=>g.id!==t.dataset.grrm);if(GR.cur===t.dataset.grrm)GR.cur="";grSave();grPaint()}
+  else if(t.id==="gr-new"){GR.cur="";GR.photos=[];$("#gr-ask").value="";grPaint();$("#gr-ask").focus()}
+  else if(t.id==="gr-folder"){const g=grCur(),w=g?.vid?work(g.vid):null,j=await pkPost("/api/clip/open",{folder:w?.folder||""});if(j.error)grRun({err:j.error})}
+  else if(t.id==="gr-chg-go"){const c=val("#gr-chg"),st=$("#s-gr2");if(!c){st.className="status err";st.textContent="Write what to change first.";$("#gr-chg").focus();return}grMake(!CFG.claude_via,t,st,c)}
+  else if(t.id==="gr-back"||t.id==="gr-redraw"){const g=grCur();if(!g||GR.busy)return;if(t.id==="gr-back"){const now={code:g.code,title:g.title,facts:g.facts,thumb:g.thumb};Object.assign(g,g.prev,{prev:now});delete GR.still[g.id]}
+    GR.busy=g.id;grView();const err=await grDraw(g);GR.busy="";GR.run=err?{err}:null;grSave();grPaint();GR.run=null}
+  else if(t.id==="gr-get"){const j=await pkPost("/api/clip/setup",{});CK.st=j.error?{ready:false,error:j.error}:j;grPoll()}
+  else if(t.id==="gr-inst"){try{await navigator.clipboard.writeText("irm https://claude.ai/install.ps1 | iex");t.textContent="Copied"}catch{$("#s-gr-conn").textContent="irm https://claude.ai/install.ps1 | iex"}}
+  else if(t.id==="gr-check"){const st=$("#s-gr-conn");t.disabled=true;st.className="status";st.textContent="Looking for Claude on this PC…";await loadConfig();
+    if(!CFG.claude_via){t.disabled=false;st.className="status err";st.textContent="Claude Code is not installed yet. Do step 1, then check again.";return}
+    st.textContent="Found it. Asking Claude for a short answer…";const j=await api("/api/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:"Reply with only: OK",test:true,via:"claude"})});
+    if(j.error){t.disabled=false;st.className="status err";st.textContent=j.error;return}grPaint();$("#s-gr").className="status";$("#s-gr").textContent="Claude is connected."}});
 
 /* 2.9: After publishing. CTR comes from the Reporting API reach report (rctr, about 2 days behind);
    until that has data, the CTR typed from YouTube Studio is used. */

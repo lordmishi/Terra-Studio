@@ -36,7 +36,16 @@ const PAGE: &str = concat!(
 const PORTS: [u16; 4] = [47815, 47816, 47817, 47818];
 const API_URL: &str = "https://api.anthropic.com/v1/messages";
 const API_VERSION: &str = "2026-10-21";
-const MODELS: [&str; 3] = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
+const MODELS: [&str; 3] = ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"];
+
+/// A model saved by an older version, as its successor. The prices are the same.
+fn current_model(m: &str) -> &str {
+    match m {
+        "claude-opus-5-5" => MODELS[0],
+        "claude-sonnet-5-5" => MODELS[1],
+        m => m,
+    }
+}
 /// Seconds without a heartbeat from the window before the app exits.
 const IDLE_EXIT_SECS: u64 = 180;
 const MAX_UPLOAD: u64 = 60 * 1024 * 1024;
@@ -274,6 +283,7 @@ fn load_config(dir: &Path) -> Config {
     if had_plain && secret::AVAILABLE {
         let _ = save_config(dir, &c);
     }
+    c.model = current_model(&c.model).to_string();
     c
 }
 
@@ -1000,6 +1010,7 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                     "thumb_dir": eleven::out_dir(dir).display().to_string(),
                     "provider": active_provider(&c),
                     "provider_choice": c.provider,
+                    "claude_via": claude_via(&c),
                     "antigravity_cli_model": c.antigravity_cli_model,
                     "antigravity_cli_fast_model": c.antigravity_cli_fast_model,
                     "claude_cli_model": c.claude_cli_model,
@@ -1190,6 +1201,14 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
             };
             let c = cfg.lock().unwrap().clone();
             let tier = v["tier"].as_str().unwrap_or("");
+            let mut c = c;
+            // Infographics are always written by Claude, whichever AI the rest of the app uses.
+            if v["via"] == "claude" {
+                match claude_via(&c) {
+                    "" => return respond_json(req, 409, json!({"error": "Claude is not connected yet. Follow the steps on the Infographics page."})),
+                    p => c.provider = p.into(),
+                }
+            }
             let (code, out) = generate(&c, v["prompt"].as_str().unwrap_or(""), v["test"].as_bool().unwrap_or(false), tier);
             respond_json(req, code, out)
         }
@@ -1526,63 +1545,6 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                     let _ = save_config(dir, &c);
                     respond_json(req, 400, json!({"error": e, "expired": true}))
                 }
-                Err(e) => respond_json(req, 400, json!({"error": e})),
-            }
-        }
-        (Method::Post, "/api/yt/upload-draft") => {
-            let v = match read_json(&mut req, 256 * 1024) {
-                Ok(v) => v,
-                Err(e) => return respond_json(req, 400, json!({"error": e})),
-            };
-            let folder = v["folder"].as_str().unwrap_or("");
-            if !video::valid_name(folder) {
-                return respond_json(req, 400, json!({"error": "Invalid video folder name."}));
-            }
-            let vdir = pack::root(dir).join(folder);
-            if !vdir.is_dir() {
-                return respond_json(req, 404, json!({"error": "Video folder not found."}));
-            }
-            // Any name Windows allows, as long as it is a plain file name: exports are often called "Bear Dog Final.mp4".
-            let vfile = match v["video_file"].as_str().unwrap_or("") {
-                f if video::valid_file(f) && has_ext(f, &["mp4", "mov", "m4v"]) => f.to_string(),
-                _ => return respond_json(req, 400, json!({"error": "Pick a valid .mp4 or .mov export from 08 Premiere or 07 Upload."})),
-            };
-            let vpath = [vdir.join(video::SUBS[7]).join(&vfile), vdir.join(video::SUBS[6]).join(&vfile)]
-                .into_iter()
-                .find(|p| p.is_file());
-            let Some(vpath) = vpath else {
-                return respond_json(req, 404, json!({"error": format!("Video file not found: {vfile}")}));
-            };
-            let title = v["title"].as_str().unwrap_or("").trim();
-            if title.is_empty() {
-                return respond_json(req, 400, json!({"error": "Video title is empty."}));
-            }
-            let description = v["description"].as_str().unwrap_or("").trim();
-            let tags: Vec<String> = v["tags"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|x| x.as_str().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()))
-                .take(40)
-                .collect();
-            let privacy = match v["privacy"].as_str().unwrap_or("private") {
-                "unlisted" => "unlisted",
-                _ => "private",
-            };
-            let thumb_path = v["thumb_file"]
-                .as_str()
-                .filter(|f| video::valid_file(f) && has_ext(f, &["jpg", "jpeg", "png"]))
-                .map(|f| vdir.join(video::SUBS[5]).join(f))
-                .filter(|p| p.is_file());
-            let srt_path = if v["include_srt"].as_bool().unwrap_or(true) {
-                let p = vdir.join(video::NARR).join("subtitle.srt");
-                p.is_file().then_some(p)
-            } else {
-                None
-            };
-            let c = cfg.lock().unwrap().clone();
-            match youtube::upload_draft(&c, &vpath, title, description, &tags, privacy, thumb_path.as_deref(), srt_path.as_deref()) {
-                Ok(out) => respond_json(req, 200, out),
                 Err(e) => respond_json(req, 400, json!({"error": e})),
             }
         }
@@ -2951,6 +2913,35 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                 Err((code, e)) => respond_json(req, code, json!({"error": e})),
             }
         }
+        (Method::Post, "/api/clip/photo") => match read_body(&mut req, clip::MAX_PHOTO).and_then(|b| clip::add_photo(dir, &b)) {
+            Ok(v) => respond_json(req, 200, v),
+            Err(e) => respond_json(req, 400, json!({"error": e})),
+        },
+        (Method::Get, p) if p.starts_with("/api/clip/photo/") => match clip::photo(dir, &p["/api/clip/photo/".len()..]) {
+            Some(f) => {
+                let ct = video::image_type(&f.to_string_lossy()).unwrap_or("application/octet-stream");
+                respond_media(req, &f, ct)
+            }
+            None => respond_json(req, 404, json!({"error": "This picture is gone. Add it again."})),
+        },
+        (Method::Get, p) if p.starts_with("/api/clip/file/") => match p["/api/clip/file/".len()..].parse().ok().and_then(clip::saved) {
+            Some(f) if has_ext(&f.to_string_lossy(), &["mp4"]) => respond_media(req, &f, "video/mp4"),
+            _ => respond_json(req, 404, json!({"error": "This video is gone."})),
+        },
+        (Method::Post, "/api/clip/open") => {
+            let v = match read_json(&mut req, 16 * 1024) {
+                Ok(v) => v,
+                Err(e) => return respond_json(req, 400, json!({"error": e})),
+            };
+            match clip::home(dir, v["folder"].as_str().unwrap_or("")) {
+                Ok(d) => {
+                    let _ = fs::create_dir_all(&d);
+                    open_folder(&d);
+                    respond_json(req, 200, json!({"ok": true}))
+                }
+                Err((code, e)) => respond_json(req, code, json!({"error": e})),
+            }
+        }
         (Method::Post, "/api/tools/run") => {
             let v = match read_json(&mut req, 256 * 1024) {
                 Ok(v) => v,
@@ -3263,7 +3254,7 @@ fn safe_id(x: &str) -> bool {
 
 /// Puts back the settings kept in a backup. Anything missing or odd stays as it is now.
 fn restore_settings(c: &mut Config, st: &Value) {
-    if let Some(m) = st["model"].as_str().filter(|m| MODELS.contains(m)) {
+    if let Some(m) = st["model"].as_str().map(current_model).filter(|m| MODELS.contains(m)) {
         c.model = m.to_string();
     }
     if let Some(e) = st["effort"].as_str().filter(|e| ["low", "medium", "high"].contains(e)) {
@@ -4290,6 +4281,16 @@ fn percent_decode(s: &str) -> String {
 }
 
 // Claude API
+
+/// How this PC reaches Claude: the choice in Settings when that is Claude, else the Claude Code login, else the API key.
+fn claude_via(c: &Config) -> &'static str {
+    match active_provider(c) {
+        "claude" if !c.api_key.is_empty() => "claude",
+        _ if cli_ai::find_claude_cli().is_some() => "claude_cli",
+        _ if !c.api_key.is_empty() => "claude",
+        _ => "",
+    }
+}
 
 /// The provider used for generation: an explicit choice wins, otherwise
 /// whichever key is saved (Claude first). Empty means copy-paste mode.
@@ -8854,11 +8855,13 @@ mod tests {
     }
 
     #[test]
-    fn export_names_with_spaces_and_capitals_are_accepted() {
-        for ok in ["Bear Dog Final.mp4", "rough-cut.MP4", "Smilodon (v2).mov"] {
-            assert!(video::valid_file(ok) && has_ext(ok, &["mp4", "mov", "m4v"]), "{ok}");
-        }
-        assert!(!has_ext("notes.txt", &["mp4"]) && !video::valid_file("../x.mp4"));
+    fn older_claude_choices_move_to_the_current_models() {
+        assert_eq!(current_model("claude-opus-5-5"), "claude-opus-5-6");
+        assert_eq!(current_model("claude-sonnet-5-5"), "claude-sonnet-5-6");
+        assert!(MODELS.iter().all(|m| current_model(m) == *m));
+        let mut c = Config::default();
+        restore_settings(&mut c, &json!({"model": "claude-opus-5-5"}));
+        assert_eq!(c.model, "claude-opus-5-6");
     }
 
     #[test]
@@ -9134,7 +9137,7 @@ mod youtube {
     use std::collections::hash_map::RandomState;
     use std::hash::{BuildHasher, Hasher};
 
-    const SCOPES: &str = "https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.force-ssl https://www.googleapis.com/auth/yt-analytics.readonly https://www.googleapis.com/auth/yt-analytics-monetary.readonly";
+    const SCOPES: &str = "https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly https://www.googleapis.com/auth/yt-analytics-monetary.readonly";
     static STATE: Mutex<String> = Mutex::new(String::new());
 
     fn agent() -> ureq::Agent {
@@ -9244,187 +9247,6 @@ mod youtube {
             &[("refresh_token", &c.yt_refresh), ("client_id", &c.yt_client_id), ("client_secret", &c.yt_secret), ("grant_type", "refresh_token")],
         )?;
         v["access_token"].as_str().map(String::from).ok_or_else(|| "Google gave no access token.".into())
-    }
-
-    /// YouTube refuses the whole upload when a title, description or tag holds "<" or ">".
-    fn no_angles(s: &str) -> String {
-        s.replace(['<', '>'], "")
-    }
-
-    /// The start of the text that fits in `max` bytes; YouTube counts the description in bytes.
-    fn fit_bytes(s: &str, max: usize) -> &str {
-        let mut end = s.len().min(max);
-        while !s.is_char_boundary(end) {
-            end -= 1;
-        }
-        &s[..end]
-    }
-
-    /// The tags that fit YouTube's 500 characters, in order. Commas between tags count,
-    /// and so do the quotes YouTube puts around a tag with a space.
-    fn fit_tags(tags: &[String]) -> Vec<String> {
-        let mut used = 0;
-        let mut out: Vec<String> = Vec::new();
-        for t in tags.iter().map(|t| no_angles(t).trim().to_string()).filter(|t| !t.is_empty()) {
-            let cost = t.chars().count() + if t.contains(' ') { 2 } else { 0 } + usize::from(!out.is_empty());
-            if used + cost <= 500 {
-                used += cost;
-                out.push(t);
-            }
-        }
-        out
-    }
-
-    fn upload_agent() -> ureq::Agent {
-        ureq::AgentBuilder::new()
-            .timeout_connect(Duration::from_secs(30))
-            .timeout_read(Duration::from_secs(600))
-            .timeout_write(Duration::from_secs(1800))
-            .try_proxy_from_env(true)
-            .build()
-    }
-
-    /// Uploads a local video file to YouTube as a Private or Unlisted draft via resumable upload,
-    /// then optionally attaches a thumbnail and English .srt caption track.
-    pub fn upload_draft(
-        c: &Config,
-        video_path: &Path,
-        title: &str,
-        description: &str,
-        tags: &[String],
-        privacy: &str,
-        thumb_path: Option<&Path>,
-        srt_path: Option<&Path>,
-    ) -> Result<Value, String> {
-        let token = access_token(c)?;
-        let len = fs::metadata(video_path).map_err(|e| format!("Could not read video file: {e}"))?.len();
-        if len == 0 {
-            return Err("The video file is empty.".into());
-        }
-        let mime = if video_path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("mov")) {
-            "video/quicktime"
-        } else {
-            "video/mp4"
-        };
-        let mut warnings: Vec<String> = Vec::new();
-        let description = no_angles(description);
-        let fitted = fit_bytes(&description, 5000);
-        if fitted.len() < description.len() {
-            warnings.push("The description was over YouTube's limit, so its end was left out. Check the chapters".into());
-        }
-        let kept = fit_tags(tags);
-        if kept.len() < tags.len() {
-            warnings.push(format!("{} of {} tags did not fit YouTube's 500 characters", tags.len() - kept.len(), tags.len()));
-        }
-        let meta = json!({
-            "snippet": {
-                "title": no_angles(title).chars().take(100).collect::<String>(),
-                "description": fitted,
-                "tags": kept,
-                "categoryId": "27"
-            },
-            "status": {
-                "privacyStatus": privacy,
-                "selfDeclaredMadeForKids": false
-            }
-        });
-        let init = upload_agent()
-            .post("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status")
-            .set("Authorization", &format!("Bearer {token}"))
-            .set("X-Upload-Content-Length", &len.to_string())
-            .set("X-Upload-Content-Type", mime)
-            .send_json(meta);
-        let location = match init {
-            Ok(r) => r.header("location").map(String::from)
-                .ok_or_else(|| "YouTube did not return an upload session URL.".to_string())?,
-            Err(ureq::Error::Status(403, r)) => {
-                let body = r.into_string().unwrap_or_default();
-                if body.to_lowercase().contains("insufficient") || body.to_lowercase().contains("scope") {
-                    return Err("Your YouTube connection was read-only. Go to Settings > YouTube and click Connect YouTube once to allow draft uploads.".into());
-                }
-                return Err(friendly(403, &body));
-            }
-            Err(ureq::Error::Status(code, r)) => return Err(friendly(code, &r.into_string().unwrap_or_default())),
-            Err(e) => return Err(friendly(0, &e.to_string())),
-        };
-
-        let file = fs::File::open(video_path).map_err(|e| format!("Could not open video file: {e}"))?;
-        let put = upload_agent()
-            .put(&location)
-            .set("Authorization", &format!("Bearer {token}"))
-            .set("Content-Type", mime)
-            .set("Content-Length", &len.to_string())
-            .send(file);
-        let uploaded: Value = match put {
-            Ok(r) => r.into_json().map_err(|e| format!("Invalid upload response: {e}"))?,
-            Err(ureq::Error::Status(code, r)) => return Err(friendly(code, &r.into_string().unwrap_or_default())),
-            Err(e) => return Err(friendly(0, &e.to_string())),
-        };
-        let video_id = uploaded["id"].as_str().unwrap_or("").trim().to_string();
-        if video_id.is_empty() {
-            return Err("YouTube upload finished but returned no video ID.".into());
-        }
-
-        let mut thumbnail_ok = false;
-        if let Some(tp) = thumb_path {
-            if let Ok(bytes) = fs::read(tp) {
-                let tmime = if tp.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("png")) {
-                    "image/png"
-                } else {
-                    "image/jpeg"
-                };
-                match upload_agent()
-                    .post(&format!("https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId={}&uploadType=media", enc(&video_id)))
-                    .set("Authorization", &format!("Bearer {token}"))
-                    .set("Content-Type", tmime)
-                    .send_bytes(&bytes)
-                {
-                    Ok(_) => thumbnail_ok = true,
-                    Err(ureq::Error::Status(code, r)) => warnings.push(format!("Thumbnail skipped (HTTP {code}): {}", r.into_string().unwrap_or_default().chars().take(120).collect::<String>())),
-                    Err(e) => warnings.push(format!("Thumbnail skipped: {e}")),
-                }
-            }
-        }
-
-        let mut captions_ok = false;
-        if let Some(sp) = srt_path {
-            if let Ok(srt_bytes) = fs::read(sp) {
-                let boundary = format!("terra_srt_{}", now());
-                let meta_json = json!({
-                    "snippet": {
-                        "videoId": video_id,
-                        "language": "en",
-                        "name": "English",
-                        "isDraft": false
-                    }
-                })
-                .to_string();
-                let mut body = Vec::with_capacity(srt_bytes.len() + 512);
-                body.extend_from_slice(format!("--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{meta_json}\r\n--{boundary}\r\nContent-Type: application/octet-stream\r\n\r\n").as_bytes());
-                body.extend_from_slice(&srt_bytes);
-                body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
-                match upload_agent()
-                    .post("https://www.googleapis.com/upload/youtube/v3/captions?uploadType=multipart&part=snippet")
-                    .set("Authorization", &format!("Bearer {token}"))
-                    .set("Content-Type", &format!("multipart/related; boundary={boundary}"))
-                    .send_bytes(&body)
-                {
-                    Ok(_) => captions_ok = true,
-                    Err(ureq::Error::Status(code, r)) => warnings.push(format!("Captions skipped (HTTP {code}): {}", r.into_string().unwrap_or_default().chars().take(120).collect::<String>())),
-                    Err(e) => warnings.push(format!("Captions skipped: {e}")),
-                }
-            }
-        }
-
-        Ok(json!({
-            "video_id": video_id,
-            "studio_url": format!("https://studio.youtube.com/video/{video_id}/edit"),
-            "watch_url": format!("https://youtu.be/{video_id}"),
-            "privacy": privacy,
-            "thumbnail_ok": thumbnail_ok,
-            "captions_ok": captions_ok,
-            "warnings": warnings
-        }))
     }
 
     /// Days since 1970-01-01 -> "YYYY-MM-DD" (proleptic Gregorian).
@@ -9813,17 +9635,6 @@ mod youtube {
     #[cfg(test)]
     mod tests {
         use super::*;
-        #[test]
-        fn upload_details_fit_youtube_limits() {
-            let tags: Vec<String> = (0..60).map(|i| format!("ice age animal {i}")).collect();
-            let kept = fit_tags(&tags);
-            let cost: usize = kept.iter().map(|t| t.chars().count() + 2).sum::<usize>() + kept.len() - 1;
-            assert!(cost <= 500 && cost > 480, "{cost}");
-            assert_eq!(fit_tags(&["a<b>".into(), " ".into()]), ["ab"]);
-            assert_eq!(fit_bytes("ééé", 5), "éé");
-            assert_eq!(fit_bytes("short", 5000), "short");
-        }
-
         #[test]
         fn reach_csv_sums_clicks_per_video() {
             let a = "date,channel_id,video_id,video_thumbnail_impressions,video_thumbnail_impressions_ctr\n20261118,c,v1,1000,0.03\n20261118,c,v2,0,0\n".to_string();
