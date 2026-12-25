@@ -1,14 +1,20 @@
 // Terra Studio for Claude: a small MCP server that Claude Desktop starts over stdio.
-// It reads the app's own files in %APPDATA%\TerraStudio and can only add ideas (to an inbox the app picks up).
-// No network, no keys, nothing is deleted.
+// It reads the app's own files in %APPDATA%\TerraStudio and adds work through an inbox the app picks up.
+// Infographics are drawn by the running app, reached on this PC only (127.0.0.1). No keys, nothing is deleted.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 use serde_json::{json, Value};
 use std::fs;
-use std::io::{BufRead, Write};
+use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 const RULES: &str = include_str!("../assets/terra-skill.md");
+const GRAPHIC_RULES: &str = include_str!("../assets/graphic-rules.md");
+/// The ports the app listens on, as in main.rs.
+const PORTS: [u16; 4] = [47815, 47816, 47817, 47818];
+/// How long one call waits for a render. Clients give up on a tool after about a minute.
+const WAIT: Duration = Duration::from_secs(45);
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn app_dir() -> PathBuf {
@@ -477,8 +483,184 @@ fn save_seo_inbox(dir: &Path, a: &Value) -> Value {
     }
 }
 
+fn agent(secs: u64) -> ureq::Agent {
+    ureq::AgentBuilder::new().timeout(Duration::from_secs(secs)).try_proxy_from_env(false).build()
+}
+
+/// The address of the running app.
+fn app_url() -> Result<String, String> {
+    PORTS
+        .iter()
+        .map(|p| format!("http://127.0.0.1:{p}"))
+        .find(|u| {
+            let ping = agent(2).get(&format!("{u}/api/ping")).call().ok().and_then(|r| r.into_string().ok());
+            ping.is_some_and(|s| s.starts_with("terra-studio "))
+        })
+        .ok_or_else(|| "Terra Studio is not open on this PC. Open it, then try again.".to_string())
+}
+
+fn answer(r: Result<ureq::Response, ureq::Error>) -> Result<Value, String> {
+    match r {
+        Ok(r) => r.into_json().map_err(|e| format!("Terra Studio sent an answer that could not be read: {e}")),
+        Err(ureq::Error::Status(_, r)) => {
+            let j: Value = r.into_json().unwrap_or(Value::Null);
+            Err(j["error"].as_str().unwrap_or("Terra Studio refused this. Update Terra Studio and try again.").to_string())
+        }
+        Err(_) => Err("Terra Studio stopped answering. Check that it is still open.".to_string()),
+    }
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for c in bytes.chunks(3) {
+        let n = u32::from(c[0]) << 16 | u32::from(*c.get(1).unwrap_or(&0)) << 8 | u32::from(*c.get(2).unwrap_or(&0));
+        for i in 0..4 {
+            out.push(if i <= c.len() { T[(n >> (18 - 6 * i)) as usize & 63] as char } else { '=' });
+        }
+    }
+    out
+}
+
+fn text(v: &Value) -> Value {
+    json!([{"type": "text", "text": serde_json::to_string_pretty(v).unwrap_or_default()}])
+}
+
+/// The body for the app's clip maker. `file` is empty for a preview.
+fn clip_body(dir: &Path, a: &Value, file: &str) -> Result<Value, String> {
+    let code = a["code"].as_str().unwrap_or("").trim();
+    if code.is_empty() {
+        return Err("code is required: the whole .tsx file. Read get_infographic_rules first.".into());
+    }
+    let shape = a["shape"].as_str().unwrap_or("wide");
+    if !["wide", "tall", "post", "square"].contains(&shape) {
+        return Err("shape must be one of: wide, tall, post, square.".into());
+    }
+    let mut v = json!({"template": "Custom", "code": code, "shape": shape, "props": {"seconds": a["seconds"].as_u64().unwrap_or(6).clamp(3, 20)}});
+    if file.is_empty() {
+        v["still"] = json!(true);
+    } else {
+        let last = load(&dir.join("last.json"));
+        let plans = last["plans"]["data"].as_array().cloned().unwrap_or_default();
+        let want = a["video_id"].as_str().unwrap_or("active");
+        // Without a video, or for one that has no folder yet, it goes to the shared Infographics folder.
+        let id = if want == "none" { None } else { pick_plan(&plans, want).and_then(|p| p["id"].as_str()) };
+        v["folder"] = json!(id.and_then(|id| last["work"]["data"][id]["folder"].as_str()).unwrap_or(""));
+        v["file"] = json!(file);
+    }
+    Ok(v)
+}
+
+fn file_slug(title: &str) -> String {
+    let s = norm(title).chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect::<String>();
+    let s = s.split('-').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("-").chars().take(50).collect::<String>();
+    if s.is_empty() { "infographic".into() } else { s.trim_end_matches('-').into() }
+}
+
+/// Renders that are still going, with the entry for the app's Infographics page (null for a preview).
+#[derive(Default)]
+struct Renders(Vec<(u64, Value)>);
+
+impl Renders {
+    fn preview(&mut self, dir: &Path, a: &Value) -> Result<Value, String> {
+        let url = app_url()?;
+        self.start(dir, &url, clip_body(dir, a, "")?, Value::Null)
+    }
+
+    fn save(&mut self, dir: &Path, a: &Value) -> Result<Value, String> {
+        let title = a["title"].as_str().unwrap_or("").trim().chars().take(80).collect::<String>();
+        if title.is_empty() {
+            return Err("title is required.".into());
+        }
+        let ext = match a["format"].as_str().unwrap_or("video") {
+            "video" => "mp4",
+            "picture" => "png",
+            "overlay" => "mov",
+            _ => return Err("format must be one of: video, picture, overlay.".into()),
+        };
+        let body = clip_body(dir, a, &format!("{}.{ext}", file_slug(&title)))?;
+        let last = load(&dir.join("last.json"));
+        let plans = last["plans"]["data"].as_array().cloned().unwrap_or_default();
+        let vid = match a["video_id"].as_str().unwrap_or("active") {
+            "none" => String::new(),
+            id => pick_plan(&plans, id).and_then(|p| p["id"].as_str()).unwrap_or("").to_string(),
+        };
+        let facts: Vec<String> = a["facts"].as_array().into_iter().flatten().filter_map(|f| f.as_str()).map(|f| f.trim().chars().take(300).collect::<String>()).filter(|f| !f.is_empty()).take(12).collect();
+        let entry = json!({
+            "title": title, "ask": a["about"].as_str().unwrap_or(&title).trim().chars().take(1000).collect::<String>(),
+            "shape": body["shape"], "sec": body["props"]["seconds"], "vid": vid, "code": body["code"], "facts": facts,
+        });
+        let url = app_url()?;
+        self.start(dir, &url, body, entry)
+    }
+
+    fn start(&mut self, dir: &Path, url: &str, body: Value, entry: Value) -> Result<Value, String> {
+        let j = answer(agent(20).post(&format!("{url}/api/clip/render")).set("X-Terra", "1").send_json(body))?;
+        let job = j["job"].as_u64().ok_or("Terra Studio did not start the render.")?;
+        self.0.push((job, entry));
+        self.wait(dir, url, job)
+    }
+
+    /// Waits for a render, up to `WAIT`. A longer one keeps going and is asked for again with check_infographic.
+    fn wait(&mut self, dir: &Path, url: &str, job: u64) -> Result<Value, String> {
+        let end = Instant::now() + WAIT;
+        loop {
+            let j = answer(agent(10).get(&format!("{url}/api/clip/job/{job}")).call())?;
+            match j["state"].as_str().unwrap_or("") {
+                "done" => return self.done(dir, url, job, &j),
+                "error" => {
+                    self.0.retain(|(id, _)| *id != job);
+                    return Err(format!("It did not render. Fix the code and try again.\n{}", j["error"].as_str().unwrap_or("")));
+                }
+                _ if Instant::now() > end => {
+                    return Ok(text(&json!({"job": job, "percent": j["pct"], "doing": j["msg"], "note": "Still rendering. Call check_infographic with this job in a moment."})));
+                }
+                _ => std::thread::sleep(Duration::from_millis(400)),
+            }
+        }
+    }
+
+    fn done(&mut self, dir: &Path, url: &str, job: u64, j: &Value) -> Result<Value, String> {
+        let entry = self.0.iter().position(|(id, _)| *id == job).map(|i| self.0.remove(i).1).unwrap_or(Value::Null);
+        if let Some(p) = j["still"].as_str() {
+            let r = agent(20).get(&format!("{url}{p}")).call().map_err(|_| "The preview could not be read.".to_string())?;
+            let mut png = Vec::new();
+            r.into_reader().take(20 * 1024 * 1024).read_to_end(&mut png).map_err(|e| format!("The preview could not be read: {e}"))?;
+            return Ok(json!([
+                {"type": "image", "data": base64(&png), "mimeType": "image/png"},
+                {"type": "text", "text": "This is the last frame. Check it for overlaps, text that is cut off or too small, and wrong scale before saving."}
+            ]));
+        }
+        let mut note = "Saved in Terra Studio.";
+        if entry.is_object() {
+            let mut e = entry;
+            e["files"] = json!([j["file"]]);
+            // The file is already saved, so a page entry that cannot be written is only worth a note.
+            note = match write_inbox(dir, |inbox| {
+                if !inbox["graphics"].is_array() {
+                    inbox["graphics"] = json!([]);
+                }
+                inbox["graphics"].as_array_mut().unwrap().push(e);
+            }) {
+                Ok(()) => "Saved in Terra Studio. It is in the video's 05 Infographics folder (or the shared Infographics folder), and on the Infographics page the next time the app is in front.",
+                Err(_) => "Saved as a file, but it could not be added to the list on the Infographics page.",
+            };
+        }
+        Ok(text(&json!({"ok": true, "file": j["file"], "note": note})))
+    }
+
+    fn check(&mut self, dir: &Path, a: &Value) -> Result<Value, String> {
+        let job = a["job"].as_u64().ok_or("job is required: the number from preview_infographic or save_infographic.")?;
+        let url = app_url()?;
+        self.wait(dir, &url, job)
+    }
+}
+
 fn tools() -> Value {
     let none = json!({"type": "object", "properties": {}});
+    let code = json!({"type": "string", "description": "The whole .tsx file, as get_infographic_rules describes"});
+    let seconds = json!({"type": "integer", "description": "Length of the video, 3 to 20 (default 6)"});
+    let shape = json!({"type": "string", "enum": ["wide", "tall", "post", "square"], "description": "wide 16:9 (default), tall 9:16, post 4:5, square"});
     json!([
         {"name": "get_channel_overview", "description": "Channel numbers from Terra Studio: totals, views in the last 30 days vs the 30 before, top 10 long videos by views and the 8 newest, with CTR, average view minutes and percent watched.", "inputSchema": none, "annotations": {"readOnlyHint": true}},
         {"name": "list_videos", "description": "Every published long video (2 minutes or more) with date, length, views, CTR, impressions, average view minutes and percent watched, newest first.", "inputSchema": none, "annotations": {"readOnlyHint": true}},
@@ -552,11 +734,25 @@ fn tools() -> Value {
             "detail": {"type": "string", "description": "Numbers or visual notes"},
             "seconds": {"type": "integer", "description": "Clip length in seconds (4 to 12)"},
             "quote": {"type": "string", "description": "Exact narration sentence where this graphic should appear"}
-        }, "required": ["kind", "title", "quote"]}}
+        }, "required": ["kind", "title", "quote"]}},
+        {"name": "get_infographic_rules", "description": "How to write an infographic picture or video for this channel: the file format, the drawing kit, the channel's design rules. Read this before preview_infographic or save_infographic.", "inputSchema": none, "annotations": {"readOnlyHint": true}},
+        {"name": "preview_infographic", "description": "Draw an infographic on the owner's PC and get its last frame back as a picture. Look at it, fix the code, and preview again until it is right. Saves nothing. Terra Studio must be open.", "inputSchema": {"type": "object", "properties": {
+            "code": code, "seconds": seconds, "shape": shape
+        }, "required": ["code"]}, "annotations": {"readOnlyHint": true}},
+        {"name": "save_infographic", "description": "Render a finished infographic and save it in Terra Studio: as a video (.mp4), a picture (.png, 4K when wide) or a see-through overlay for Premiere (.mov). It never replaces another file. Preview it first.", "inputSchema": {"type": "object", "properties": {
+            "title": {"type": "string", "description": "3 to 6 words, also used as the file name"},
+            "code": code, "seconds": seconds, "shape": shape,
+            "format": {"type": "string", "enum": ["video", "picture", "overlay"], "description": "Default video"},
+            "video_id": {"type": "string", "description": "Plan ID, 'active' (default), or 'none' for the shared Infographics folder"},
+            "about": {"type": "string", "description": "What it shows, one or two sentences"},
+            "facts": {"type": "array", "items": {"type": "string"}, "description": "Every number, date, place or size that is not from the script, for the owner to check"}
+        }, "required": ["title", "code"]}},
+        {"name": "check_infographic", "description": "Get the result of a preview or save that was still rendering.", "inputSchema": {"type": "object", "properties": {"job": {"type": "integer"}}, "required": ["job"]}}
     ])
 }
 
-fn call(dir: &Path, name: &str, args: &Value) -> Result<String, String> {
+/// Runs one tool. The answer is the list of content blocks to send back.
+fn call(dir: &Path, renders: &mut Renders, name: &str, args: &Value) -> Result<Value, String> {
     let v = match name {
         "get_channel_overview" => overview(dir),
         "list_videos" => videos(dir),
@@ -565,7 +761,11 @@ fn call(dir: &Path, name: &str, args: &Value) -> Result<String, String> {
         "get_active_video" => active_video(dir),
         "get_video_project" => video_project(dir, args),
         "check_animal" => check_animal(dir, args["name"].as_str().unwrap_or("")),
-        "get_channel_rules" => return Ok(RULES.to_string()),
+        "get_channel_rules" => return Ok(json!([{"type": "text", "text": RULES}])),
+        "get_infographic_rules" => return Ok(json!([{"type": "text", "text": GRAPHIC_RULES}])),
+        "preview_infographic" => return renders.preview(dir, args),
+        "save_infographic" => return renders.save(dir, args),
+        "check_infographic" => return renders.check(dir, args),
         "add_idea" => add_idea(dir, args),
         "save_video_package" => save_package_inbox(dir, args),
         "save_outline" => save_outline_inbox(dir, args),
@@ -577,20 +777,19 @@ fn call(dir: &Path, name: &str, args: &Value) -> Result<String, String> {
     if let Some(e) = v["error"].as_str() {
         return Err(e.to_string());
     }
-    Ok(serde_json::to_string_pretty(&v).unwrap_or_default())
+    Ok(text(&v))
 }
 
-fn reply(id: &Value, msg: &str, dir: &Path) -> Option<Value> {
+fn reply(renders: &mut Renders, msg: &str, dir: &Path) -> Option<Value> {
     let req: Value = serde_json::from_str(msg).ok()?;
     let method = req["method"].as_str().unwrap_or("");
-    let _ = id;
     let id = req.get("id").cloned()?; // notifications get no answer
     let result = match method {
         "initialize" => json!({
             "protocolVersion": req["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"),
             "capabilities": {"tools": {}},
             "serverInfo": {"name": "terra-studio", "version": VERSION},
-            "instructions": "Terra Studio documentary workspace & analytics bridge. Read get_channel_rules first, check check_animal before pitching topics, inspect existing work with get_video_project, and save full episodes directly via save_video_package -> save_outline -> save_script -> save_seo / add_infographic_brief."
+            "instructions": "Terra Studio documentary workspace & analytics bridge. Read get_channel_rules first, check check_animal before pitching topics, inspect existing work with get_video_project, and save full episodes directly via save_video_package -> save_outline -> save_script -> save_seo / add_infographic_brief. To make an infographic picture or video, read get_infographic_rules, then preview_infographic until it looks right, then save_infographic."
         }),
         "ping" => json!({}),
         "tools/list" => json!({"tools": tools()}),
@@ -600,8 +799,8 @@ fn reply(id: &Value, msg: &str, dir: &Path) -> Option<Value> {
             let name = req["params"]["name"].as_str().unwrap_or("");
             let empty = json!({});
             let args = req["params"].get("arguments").unwrap_or(&empty);
-            match call(dir, name, args) {
-                Ok(text) => json!({"content": [{"type": "text", "text": text}]}),
+            match call(dir, renders, name, args) {
+                Ok(content) => json!({"content": content}),
                 Err(e) => json!({"content": [{"type": "text", "text": e}], "isError": true}),
             }
         }
@@ -614,12 +813,13 @@ fn main() {
     let dir = std::env::var_os("TERRA_DIR").map(PathBuf::from).unwrap_or_else(app_dir);
     let stdin = std::io::stdin();
     let mut out = std::io::stdout();
+    let mut renders = Renders::default();
     for line in stdin.lock().lines() {
         let Ok(line) = line else { break };
         if line.trim().is_empty() {
             continue;
         }
-        if let Some(r) = reply(&Value::Null, &line, &dir) {
+        if let Some(r) = reply(&mut renders, &line, &dir) {
             let _ = writeln!(out, "{r}");
             let _ = out.flush();
         }
@@ -643,9 +843,9 @@ mod tests {
         assert_eq!(load(&dir.join("claude-inbox.json"))["briefs"].as_array().unwrap().len(), 1);
         assert!(add_idea(&dir, &json!({"title":"Epicyon","subject":"Epicyon","mammal":true,"predator":true,"threat":false,"size":true}))["ok"].as_bool().unwrap());
         assert_eq!(load(&dir.join("claude-inbox.json"))["ideas"].as_array().unwrap().len(), 1);
-        let r = reply(&Value::Null, r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#, &dir).unwrap();
-        assert_eq!(r["result"]["tools"].as_array().unwrap().len(), 14);
-        assert!(reply(&Value::Null, r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#, &dir).is_none());
+        let r = reply(&mut Renders::default(), r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#, &dir).unwrap();
+        assert_eq!(r["result"]["tools"].as_array().unwrap().len(), 18);
+        assert!(reply(&mut Renders::default(), r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#, &dir).is_none());
 
         let proj = video_project(&dir, &json!({"video_id":"v1"}));
         assert_eq!(proj["plan"]["title"], "Megacerops: Titan of the Plains");
@@ -662,5 +862,31 @@ mod tests {
         assert_eq!(inbox["scripts"].as_array().unwrap().len(), 1);
         assert_eq!(inbox["seos"].as_array().unwrap().len(), 1);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn infographics_are_checked_before_they_are_sent() {
+        let dir = std::env::temp_dir().join(format!("terra-mcp-gr-{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        fs::write(dir.join("last.json"), r#"{"plans":{"data":[{"id":"v1","title":"A","status":"edit"},{"id":"v2","title":"B","status":"ide"}]},"work":{"data":{"v1":{"folder":"2026-12-19 A"}}}}"#).unwrap();
+        let folder = |id: &str| clip_body(&dir, &json!({"code": "x", "video_id": id}), "a.mp4").unwrap()["folder"].clone();
+        assert_eq!([folder("active"), folder("v1"), folder("v2"), folder("none")], ["2026-12-19 A", "2026-12-19 A", "", ""]);
+        let still = clip_body(&dir, &json!({"code": "x", "seconds": 90}), "").unwrap();
+        assert_eq!((still["still"].clone(), still["props"]["seconds"].clone(), still["shape"].clone()), (json!(true), json!(20), json!("wide")));
+        assert!(clip_body(&dir, &json!({"code": " "}), "").is_err());
+        assert!(clip_body(&dir, &json!({"code": "x", "shape": "round"}), "").is_err());
+        assert_eq!(file_slug("  Enhydriodon: 200 kg / 440 lb! "), "enhydriodon-200-kg-440-lb");
+        assert_eq!(file_slug("巨獣"), "infographic");
+        assert_eq!([base64(b"Man"), base64(b"Ma"), base64(b"M"), base64(b"")], ["TWFu", "TWE=", "TQ==", ""]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The Infographics page and Claude outside the app must describe the same drawing kit.
+    #[test]
+    fn infographic_rules_match_the_page() {
+        let page = include_str!("../assets/body.part");
+        for l in GRAPHIC_RULES.lines().skip_while(|l| *l != "Rules for the file:").filter(|l| l.starts_with("- ")) {
+            assert!(page.contains(l), "assets/graphic-rules.md differs from grPrompt: {l}");
+        }
     }
 }

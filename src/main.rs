@@ -4111,7 +4111,24 @@ fn apply_claude_inbox(got: &Value, all: &mut Value) -> usize {
         }
     }
 
-    // 5. Apply infographic briefs
+    // 5. Infographics that Claude made and saved (the page keeps the newest 24)
+    let made: Vec<Value> = got["graphics"].as_array().into_iter().flatten().filter(|g| g["code"].is_string() && g["title"].is_string()).cloned().collect();
+    if !made.is_empty() {
+        let mut list: Vec<Value> = all["graphics"]["data"].as_array().cloned().unwrap_or_default();
+        for (i, mut g) in made.into_iter().enumerate() {
+            g["id"] = json!(format!("gc{ts}x{i}"));
+            g["at"] = json!(ts);
+            g["photos"] = json!([]);
+            g["thumb"] = json!("");
+            g["script"] = json!(false);
+            list.insert(0, g);
+            n += 1;
+        }
+        list.truncate(24);
+        all["graphics"] = json!({"at": ts, "data": list});
+    }
+
+    // 6. Apply infographic briefs
     let new_briefs: Vec<Value> = got["briefs"].as_array().cloned().unwrap_or_default();
     if !new_briefs.is_empty() {
         if let Some(id) = resolve_inbox_plan_id(all, "active", created_id.as_deref(), false, "", "", "") {
