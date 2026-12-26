@@ -4,7 +4,7 @@ Aplikasi desktop Windows (Rust) untuk kreator YouTube dokumenter: perencanaan to
 
 > **Catatan:** Semua screenshot di bawah menggunakan **data sampel sintetis** (*Prehistory Sample Channel*) dan tidak menyertakan data channel atau kunci API pribadi apa pun.
 
-## Tampilan Aplikasi (v7.2.0)
+## Tampilan Aplikasi (v7.2.1)
 
 ### Fitur Terbaru (v7.0 – v7.1)
 - **Fix Voice Terpotong di Tengah Paragraf:** Penggabungan chunk MP3 kini membersihkan header ID3v2/ID3v1 serta frame metadata Xing/Info/VBRI di semua engine TTS, ukuran chunk Gemini TTS diturunkan ke 900 karakter, dilengkapi deteksi otomatis + *auto-retry* jika chunk terpotong, serta `silenceremove` yang lebih aman (`-48dB` + `stop_silence=0.35s`).

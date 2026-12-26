@@ -3916,10 +3916,9 @@ fn resolve_inbox_plan_id(
         return Some(new_id);
     }
     let plans = all["plans"]["data"].as_array().unwrap();
-    if !req.is_empty() && req != "active" {
-        if plans.iter().any(|p| p["id"].as_str() == Some(req)) {
-            return Some(req.to_string());
-        }
+    // An id that matches nothing is refused, so that work never lands on another video.
+    if !matches!(req, "" | "active" | "new") {
+        return plans.iter().any(|p| p["id"].as_str() == Some(req)).then(|| req.to_string());
     }
     if let Some(pid) = prefer_id {
         if !pid.is_empty() && plans.iter().any(|p| p["id"].as_str() == Some(pid)) {

@@ -99,7 +99,7 @@ fn calendar(dir: &Path) -> Value {
     let last = load(&dir.join("last.json"));
     let list: Vec<Value> = last["plans"]["data"].as_array().cloned().unwrap_or_default().iter().map(|p| {
         let s = p["status"].as_str().unwrap_or("");
-        json!({"date": p["date"], "title": p["title"], "type": p["type"], "status": STATUS.iter().find(|x| x.0 == s).map(|x| x.1).unwrap_or(s)})
+        json!({"video_id": p["id"], "date": p["date"], "title": p["title"], "type": p["type"], "status": STATUS.iter().find(|x| x.0 == s).map(|x| x.1).unwrap_or(s)})
     }).collect();
     json!({"calendar": list})
 }
@@ -243,17 +243,28 @@ fn add_brief(dir: &Path, a: &Value) -> Value {
     }
 }
 
+/// The video with this id. Only an empty id or "active" means the video in progress: an id that matches
+/// nothing must never end up on another video.
 fn pick_plan<'a>(plans: &'a [Value], requested_id: &str) -> Option<&'a Value> {
     let req = requested_id.trim();
     if !req.is_empty() && req != "active" {
-        if let Some(found) = plans.iter().find(|p| p["id"].as_str() == Some(req)) {
-            return Some(found);
-        }
+        return plans.iter().find(|p| p["id"].as_str() == Some(req));
     }
     plans
         .iter()
         .find(|p| matches!(p["status"].as_str(), Some("edit") | Some("rekam") | Some("naskah") | Some("siap")))
         .or_else(|| plans.first())
+}
+
+/// The error for a `video_id` that names no video, or `None` when it can be used.
+fn unknown_video(dir: &Path, a: &Value) -> Option<String> {
+    let id = a["video_id"].as_str().unwrap_or("").trim();
+    if matches!(id, "" | "active" | "new" | "none") {
+        return None;
+    }
+    let last = load(&dir.join("last.json"));
+    let plans = last["plans"]["data"].as_array().cloned().unwrap_or_default();
+    pick_plan(&plans, id).is_none().then(|| format!("No video has the id '{id}'. Call get_calendar for the video_id of each video. Nothing was read or saved."))
 }
 
 fn write_inbox(dir: &Path, updater: impl FnOnce(&mut Value)) -> Result<(), String> {
@@ -275,6 +286,9 @@ fn video_project(dir: &Path, args: &Value) -> Value {
     let plans = last["plans"]["data"].as_array().cloned().unwrap_or_default();
     let req_id = args["video_id"].as_str().unwrap_or("");
     let include_script = args["include_full_script"].as_bool().unwrap_or(false);
+    if let Some(e) = unknown_video(dir, args) {
+        return json!({"error": e});
+    }
     let Some(p) = pick_plan(&plans, req_id) else {
         return json!({"error": "No planned or in-progress video found in Terra Studio."});
     };
@@ -328,6 +342,9 @@ fn video_project(dir: &Path, args: &Value) -> Value {
 }
 
 fn save_package_inbox(dir: &Path, a: &Value) -> Value {
+    if let Some(e) = unknown_video(dir, a) {
+        return json!({"error": e});
+    }
     let topic = a["topic"].as_str().unwrap_or("").trim().chars().take(120).collect::<String>();
     if topic.is_empty() {
         return json!({"error": "topic is required."});
@@ -372,6 +389,9 @@ fn save_package_inbox(dir: &Path, a: &Value) -> Value {
 }
 
 fn save_outline_inbox(dir: &Path, a: &Value) -> Value {
+    if let Some(e) = unknown_video(dir, a) {
+        return json!({"error": e});
+    }
     let acts = a["acts"].as_array().cloned().unwrap_or_default();
     if acts.is_empty() {
         return json!({"error": "acts array is required and cannot be empty."});
@@ -412,6 +432,9 @@ fn save_outline_inbox(dir: &Path, a: &Value) -> Value {
 }
 
 fn save_script_inbox(dir: &Path, a: &Value) -> Value {
+    if let Some(e) = unknown_video(dir, a) {
+        return json!({"error": e});
+    }
     let raw = a["narration"].as_array().cloned().unwrap_or_default();
     let narration: Vec<Value> = raw
         .into_iter()
@@ -456,6 +479,9 @@ fn save_script_inbox(dir: &Path, a: &Value) -> Value {
 }
 
 fn save_seo_inbox(dir: &Path, a: &Value) -> Value {
+    if let Some(e) = unknown_video(dir, a) {
+        return json!({"error": e});
+    }
     let desc = a["description"].as_str().unwrap_or("").trim().to_string();
     let titles = a["titles"].as_array().cloned().unwrap_or_default();
     if desc.is_empty() && titles.is_empty() {
@@ -528,6 +554,9 @@ fn text(v: &Value) -> Value {
 
 /// The body for the app's clip maker. `file` is empty for a preview.
 fn clip_body(dir: &Path, a: &Value, file: &str) -> Result<Value, String> {
+    if let Some(e) = unknown_video(dir, a) {
+        return Err(e);
+    }
     let code = a["code"].as_str().unwrap_or("").trim();
     if code.is_empty() {
         return Err("code is required: the whole .tsx file. Read get_infographic_rules first.".into());
@@ -664,7 +693,7 @@ fn tools() -> Value {
     json!([
         {"name": "get_channel_overview", "description": "Channel numbers from Terra Studio: totals, views in the last 30 days vs the 30 before, top 10 long videos by views and the 8 newest, with CTR, average view minutes and percent watched.", "inputSchema": none, "annotations": {"readOnlyHint": true}},
         {"name": "list_videos", "description": "Every published long video (2 minutes or more) with date, length, views, CTR, impressions, average view minutes and percent watched, newest first.", "inputSchema": none, "annotations": {"readOnlyHint": true}},
-        {"name": "get_calendar", "description": "Videos planned or in progress in Terra Studio's calendar, with date and status (idea, script, voice over, editing, ready, published).", "inputSchema": none, "annotations": {"readOnlyHint": true}},
+        {"name": "get_calendar", "description": "Videos planned or in progress in Terra Studio's calendar, with video_id, date and status (idea, script, voice over, editing, ready, published).", "inputSchema": none, "annotations": {"readOnlyHint": true}},
         {"name": "get_ideas", "description": "The idea list saved in Terra Studio's Ideas tab, plus ideas from Claude/Antigravity that wait for the app to take them in.", "inputSchema": none, "annotations": {"readOnlyHint": true}},
         {"name": "get_active_video", "description": "Inspect the active in-progress video in Terra Studio (title, folder, locked thumbnail text, infographic briefs, edit pack status).", "inputSchema": none, "annotations": {"readOnlyHint": true}},
         {"name": "get_video_project", "description": "Inspect full project state for a planned video (topic, chosen title, hook, outline, SEO, and word counts or full script acts).", "inputSchema": {"type": "object", "properties": {
@@ -855,6 +884,17 @@ mod tests {
         assert!(scr["ok"].as_bool().unwrap());
         assert_eq!(scr["word_count"], 7);
         assert!(save_seo_inbox(&dir, &json!({"video_id":"v1","description":"00:00 Intro","tags":["megacerops"]}))["ok"].as_bool().unwrap());
+
+        // An id that matches nothing is refused, and never lands on another video.
+        assert_eq!(calendar(&dir)["calendar"][0]["video_id"], "v1");
+        for wrong in ["Sarkastodon", "v9"] {
+            assert!(video_project(&dir, &json!({"video_id": wrong}))["error"].is_string());
+            assert!(save_package_inbox(&dir, &json!({"video_id": wrong, "topic": "X"}))["error"].is_string());
+            assert!(save_outline_inbox(&dir, &json!({"video_id": wrong, "acts": [{"name": "Act 1", "words": 1, "beats": ["b"]}]}))["error"].is_string());
+            assert!(save_script_inbox(&dir, &json!({"video_id": wrong, "narration": [{"act": "Act 1", "text": "Words."}]}))["error"].is_string());
+            assert!(save_seo_inbox(&dir, &json!({"video_id": wrong, "description": "x"}))["error"].is_string());
+            assert!(clip_body(&dir, &json!({"code": "x", "video_id": wrong}), "a.mp4").is_err());
+        }
 
         let inbox = load(&dir.join("claude-inbox.json"));
         assert_eq!(inbox["packages"].as_array().unwrap().len(), 1);
