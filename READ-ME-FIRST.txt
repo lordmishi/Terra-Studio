@@ -1,8 +1,8 @@
-TERRA STUDIO 7.1.0 (Windows 10/11, 64-bit)
+TERRA STUDIO 7.2.1 (Windows 10/11, 64-bit)
 ==========================================
 
 INSTALL
-Easiest: double-click TerraStudio-Setup-7.1.0.exe, then Next and Install.
+Easiest: double-click TerraStudio-Setup-7.2.1.exe, then Next and Install.
 No admin rights needed. A "Terra Studio" shortcut appears in the Start
 Menu and on the desktop. Uninstall through Settings > Apps.
 Zip version (no install): click "Extract all" first; do not run
@@ -12,6 +12,22 @@ UPDATING
 Run the new installer, or extract the new zip and open TerraStudio.exe.
 If the old version is still running, the new one closes it. Your data and
 settings are kept (they live in %APPDATA%\TerraStudio).
+
+NEW IN 7.2.1
+- Claude can no longer save a script to the wrong video: the calendar gives it
+  each video's id, and an id that matches no video is refused.
+
+NEW IN 7.2.0
+- Infographics page (menu on the left):
+  * Describe an infographic and Claude makes it. Save it as a picture, a
+    video, or a see-through overlay for Premiere. Needs Claude Code signed
+    in on this PC, or a Claude API key in Settings.
+- Upload step: copy buttons for the title, description and tags. You upload
+  the video yourself in YouTube Studio.
+- Claude can make infographics from outside the app too (Claude Desktop,
+  Claude Code or claude.ai with this PC connected). It draws a preview,
+  looks at it, fixes it, and saves the picture or video in the video's
+  folder. Terra Studio must be open. Restart Claude once after updating.
 
 NEW IN 7.1.0
 - Fixed mid-paragraph / truncated act voiceovers across ElevenLabs, Gemini
@@ -31,9 +47,6 @@ NEW IN 7.1.0
 - ElevenLabs SFX Generator & Sound Library Preview (Editing):
   * Generate custom sound effects straight into Downloads\Terra Studio\Sound
     library and preview existing library sounds inline.
-- Direct YouTube Draft Upload (Make video > Upload):
-  * Upload finished .mp4/.mov exports as Private or Unlisted drafts via
-    YouTube Data API v3 with title, description, tags, thumbnail, and .srt.
 - Backup v2 now includes your pronunciation dictionary and voice preferences.
 
 NEW IN 5.0.0
@@ -439,6 +452,9 @@ Settings > Backup saves a .json file to Downloads (profile, Studio data,
 calendar, AI results; API keys and thumbnail images are not included).
 Data is only sent to the services you use: Anthropic or Google when you
 generate, ElevenLabs for voice over, Google when pulling YouTube data.
+
+The app also keeps its own daily copies (the last 14 days) in
+%APPDATA%\TerraStudio\backups, and a copy of what was there before each restore.
 
 COMMON PROBLEMS
 - "Could not reach api.anthropic.com" or a certificate error: an

@@ -23,6 +23,7 @@ mod facebook;
 mod flow;
 mod geminitts;
 mod stock;
+mod store;
 mod voicestudio;
 
 const PAGE: &str = concat!(
@@ -35,10 +36,21 @@ const PAGE: &str = concat!(
 const PORTS: [u16; 4] = [47815, 47816, 47817, 47818];
 const API_URL: &str = "https://api.anthropic.com/v1/messages";
 const API_VERSION: &str = "2026-10-21";
-const MODELS: [&str; 3] = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
+const MODELS: [&str; 3] = ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"];
+
+/// A model saved by an older version, as its successor. The prices are the same.
+fn current_model(m: &str) -> &str {
+    match m {
+        "claude-opus-5-5" => MODELS[0],
+        "claude-sonnet-5-5" => MODELS[1],
+        m => m,
+    }
+}
 /// Seconds without a heartbeat from the window before the app exits.
 const IDLE_EXIT_SECS: u64 = 180;
 const MAX_UPLOAD: u64 = 60 * 1024 * 1024;
+/// One saved result. "work" holds every video's details in one value and grows with the channel.
+const MAX_LAST: u64 = 64 * 1024 * 1024;
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
@@ -211,15 +223,30 @@ fn app_dir() -> PathBuf {
 }
 
 fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
     let tmp = path.with_extension("tmp");
-    fs::write(&tmp, data)?;
-    fs::rename(&tmp, path)
+    let mut f = fs::File::create(&tmp)?;
+    f.write_all(data)?;
+    // Without this a power cut right after the rename can leave an empty file.
+    f.sync_all()?;
+    drop(f);
+    let mut tries = 0;
+    loop {
+        match fs::rename(&tmp, path) {
+            // Antivirus can hold the old file open for a moment on Windows.
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied && tries < 8 => {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(60));
+            }
+            done => return done,
+        }
+    }
 }
 
 fn load_config(dir: &Path) -> Config {
-    let mut c: Config = fs::read_to_string(dir.join("config.json"))
+    let mut c: Config = store::read(dir, "config.json")
         .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
+        .and_then(|v| serde_json::from_value(v).ok())
         .unwrap_or_default();
     // A key still in plaintext comes from an older version or a failed encryption.
     let had_plain = !c.api_key.is_empty() || !c.gemini_key.is_empty() || !c.image_key.is_empty() || !c.eleven_key.is_empty()
@@ -256,6 +283,7 @@ fn load_config(dir: &Path) -> Config {
     if had_plain && secret::AVAILABLE {
         let _ = save_config(dir, &c);
     }
+    c.model = current_model(&c.model).to_string();
     c
 }
 
@@ -408,7 +436,7 @@ static DATA_JSON_LOCK: Mutex<()> = Mutex::new(());
 const MAX_CSV: u64 = 100 * 1024 * 1024;
 
 fn load_data(dir: &Path) -> Value {
-    load_json(&dir.join("data.json"))
+    store::read(dir, "data.json").unwrap_or_else(|_| json!({}))
 }
 
 fn load_json(path: &Path) -> Value {
@@ -469,6 +497,7 @@ fn main() {
 
     let dir = app_dir();
     let mut first = load_config(&dir);
+    store::daily_copy(&dir);
     first_run_setup(&dir, &mut first);
     if voicestudio::is_active(&first) {
         let vs_url = first.voicestudio_url.clone();
@@ -546,6 +575,9 @@ mod native {
         SyncFlow(bool),
         NavigateFlow(String),
     }
+
+    /// Seconds the page gets to save the last edits before the app closes anyway.
+    const CLOSE_WAIT_SECS: u64 = 4;
 
     static PROXY: OnceLock<Mutex<EventLoopProxy<UserEvent>>> = OnceLock::new();
     static HWND: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
@@ -688,6 +720,7 @@ mod native {
         super::NATIVE.store(true, Ordering::Relaxed);
         let _ = PROXY.set(Mutex::new(event_loop.create_proxy()));
         let mut flow_win: Option<(Window, WebContext, WebView)> = None;
+        let mut closing = false;
         event_loop.run(move |event, target, flow| {
             *flow = ControlFlow::Wait;
             let _ = (&webview, &ctx);
@@ -725,8 +758,17 @@ mod native {
                 }
                 Event::WindowEvent { window_id, event: WindowEvent::CloseRequested, .. } => {
                     if window_id == main_id {
-                        super::voicestudio::stop_owned();
-                        std::process::exit(0);
+                        // The page saves edits a moment after typing stops, so let it save first; it then
+                        // calls /api/quit itself. A second click, or a page that does not answer, closes at once.
+                        if closing || webview.evaluate_script("window.terraClose();").is_err() {
+                            super::quit();
+                        }
+                        closing = true;
+                        std::thread::spawn(|| {
+                            std::thread::sleep(std::time::Duration::from_secs(CLOSE_WAIT_SECS));
+                            super::quit();
+                        });
+                        return;
                     }
                     if let Some((fw, _, _)) = &flow_win {
                         if fw.id() == window_id {
@@ -739,6 +781,14 @@ mod native {
             }
         });
     }
+}
+
+/// Ends the app, after any save that is still being written.
+fn quit() -> ! {
+    let _last = LAST_JSON_LOCK.lock();
+    let _data = DATA_JSON_LOCK.lock();
+    voicestudio::stop_owned();
+    std::process::exit(0);
 }
 
 /// Opens a URL in the user's normal browser (Google sign-in should not run inside the app window).
@@ -832,6 +882,53 @@ fn respond(req: Request, code: u16, ctype: &str, body: Vec<u8>) {
     let _ = req.respond(resp);
 }
 
+/// The byte range asked for, as (first, last). None means the whole file, Err an impossible range.
+fn parse_range(h: &str, len: u64) -> Option<Result<(u64, u64), ()>> {
+    let (a, b) = h.trim().strip_prefix("bytes=")?.split_once('-')?;
+    let (a, b) = (a.trim(), b.trim());
+    if a.is_empty() {
+        // "bytes=-500": the last 500 bytes.
+        let n: u64 = b.parse().ok()?;
+        return Some(if n == 0 || len == 0 { Err(()) } else { Ok((len.saturating_sub(n), len - 1)) });
+    }
+    let from: u64 = a.parse().ok()?;
+    let to: u64 = if b.is_empty() { u64::MAX } else { b.parse().ok()? };
+    Some(if from >= len || to < from { Err(()) } else { Ok((from, to.min(len - 1))) })
+}
+
+/// Sends an audio or video file, or the part the player asks for, so seeking works.
+fn respond_media(req: Request, path: &Path, ctype: &str) {
+    use std::io::{Seek, SeekFrom};
+    let opened = fs::File::open(path).and_then(|f| f.metadata().map(|m| (f, m.len())));
+    let Ok((mut file, len)) = opened else {
+        return respond_json(req, 404, json!({"error": "not found"}));
+    };
+    let h = |k: &str, v: &str| Header::from_bytes(k, v).unwrap();
+    let mut headers = vec![
+        h("Content-Type", ctype),
+        h("Cache-Control", "no-store"),
+        h("X-Content-Type-Options", "nosniff"),
+        h("Accept-Ranges", "bytes"),
+    ];
+    let (code, from, size) = match header(&req, "Range").and_then(|r| parse_range(&r, len)) {
+        Some(Ok((a, b))) => {
+            headers.push(h("Content-Range", &format!("bytes {a}-{b}/{len}")));
+            (206, a, b - a + 1)
+        }
+        Some(Err(())) => {
+            headers.push(h("Content-Range", &format!("bytes */{len}")));
+            (416, 0, 0)
+        }
+        None => (200, 0, len),
+    };
+    if file.seek(SeekFrom::Start(from)).is_err() {
+        return respond_json(req, 500, json!({"error": "The file could not be read."}));
+    }
+    let resp = Response::new(code.into(), headers, file.take(size), Some(size as usize), None)
+        .with_chunked_threshold(usize::MAX);
+    let _ = req.respond(resp);
+}
+
 fn respond_json(req: Request, code: u16, v: Value) {
     respond(req, code, "application/json; charset=utf-8", v.to_string().into_bytes());
 }
@@ -913,6 +1010,7 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                     "thumb_dir": eleven::out_dir(dir).display().to_string(),
                     "provider": active_provider(&c),
                     "provider_choice": c.provider,
+                    "claude_via": claude_via(&c),
                     "antigravity_cli_model": c.antigravity_cli_model,
                     "antigravity_cli_fast_model": c.antigravity_cli_fast_model,
                     "claude_cli_model": c.claude_cli_model,
@@ -989,7 +1087,6 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
             if let Some(k) = v["eleven_key"].as_str().map(str::trim).filter(|k| !k.is_empty()) {
                 c.eleven_key = k.to_string();
             }
-            let safe_id = |x: &str| x.len() < 80 && x.chars().all(|ch| ch.is_ascii_alphanumeric() || "-_".contains(ch));
             if let Some(x) = v["eleven_voice"].as_str().filter(|x| safe_id(x)) {
                 c.eleven_voice = x.to_string();
                 c.eleven_voice_name = v["eleven_voice_name"].as_str().unwrap_or("").chars().take(80).collect();
@@ -1104,6 +1201,14 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
             };
             let c = cfg.lock().unwrap().clone();
             let tier = v["tier"].as_str().unwrap_or("");
+            let mut c = c;
+            // Infographics are always written by Claude, whichever AI the rest of the app uses.
+            if v["via"] == "claude" {
+                match claude_via(&c) {
+                    "" => return respond_json(req, 409, json!({"error": "Claude is not connected yet. Follow the steps on the Infographics page."})),
+                    p => c.provider = p.into(),
+                }
+            }
             let (code, out) = generate(&c, v["prompt"].as_str().unwrap_or(""), v["test"].as_bool().unwrap_or(false), tier);
             respond_json(req, code, out)
         }
@@ -1443,62 +1548,6 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                 Err(e) => respond_json(req, 400, json!({"error": e})),
             }
         }
-        (Method::Post, "/api/yt/upload-draft") => {
-            let v = match read_json(&mut req, 256 * 1024) {
-                Ok(v) => v,
-                Err(e) => return respond_json(req, 400, json!({"error": e})),
-            };
-            let folder = v["folder"].as_str().unwrap_or("");
-            if !video::valid_name(folder) {
-                return respond_json(req, 400, json!({"error": "Invalid video folder name."}));
-            }
-            let vdir = pack::root(dir).join(folder);
-            if !vdir.is_dir() {
-                return respond_json(req, 404, json!({"error": "Video folder not found."}));
-            }
-            let vfile = match pack::safe_file(v["video_file"].as_str().unwrap_or("")) {
-                Some(f) if f.ends_with(".mp4") || f.ends_with(".mov") || f.ends_with(".m4v") => f,
-                _ => return respond_json(req, 400, json!({"error": "Pick a valid .mp4 or .mov export from 08 Premiere or 07 Upload."})),
-            };
-            let vpath = [vdir.join(video::SUBS[7]).join(&vfile), vdir.join(video::SUBS[6]).join(&vfile)]
-                .into_iter()
-                .find(|p| p.is_file());
-            let Some(vpath) = vpath else {
-                return respond_json(req, 404, json!({"error": format!("Video file not found: {vfile}")}));
-            };
-            let title = v["title"].as_str().unwrap_or("").trim();
-            if title.is_empty() {
-                return respond_json(req, 400, json!({"error": "Video title is empty."}));
-            }
-            let description = v["description"].as_str().unwrap_or("").trim();
-            let tags: Vec<String> = v["tags"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|x| x.as_str().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()))
-                .take(40)
-                .collect();
-            let privacy = match v["privacy"].as_str().unwrap_or("private") {
-                "unlisted" => "unlisted",
-                _ => "private",
-            };
-            let thumb_path = v["thumb_file"]
-                .as_str()
-                .and_then(pack::safe_file)
-                .map(|f| vdir.join(video::SUBS[5]).join(f))
-                .filter(|p| p.is_file());
-            let srt_path = if v["include_srt"].as_bool().unwrap_or(true) {
-                let p = vdir.join(video::NARR).join("subtitle.srt");
-                p.is_file().then_some(p)
-            } else {
-                None
-            };
-            let c = cfg.lock().unwrap().clone();
-            match youtube::upload_draft(&c, &vpath, title, description, &tags, privacy, thumb_path.as_deref(), srt_path.as_deref()) {
-                Ok(out) => respond_json(req, 200, out),
-                Err(e) => respond_json(req, 400, json!({"error": e})),
-            }
-        }
         (Method::Post, "/api/fb/connect") => {
             let v = match read_json(&mut req, 64 * 1024) {
                 Ok(v) => v,
@@ -1644,7 +1693,8 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
             }
 
             let also_ig = v["also_instagram"].as_bool() == Some(true);
-            let ig_img = if also_ig && kind == "photo" && !c.ig_user_id.is_empty() {
+            // Instagram has no scheduling here, so a scheduled post must not go out there at once.
+            let ig_img = if also_ig && scheduled_unix.is_none() && kind == "photo" && !c.ig_user_id.is_empty() {
                 image_bytes.clone()
             } else {
                 None
@@ -1970,15 +2020,15 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
             let name = percent_decode(&p["/api/edit/library-audio/".len()..]);
             let lower = name.to_ascii_lowercase();
             let ok = video::valid_file(&name) && (lower.ends_with(".mp3") || lower.ends_with(".wav") || lower.ends_with(".ogg") || lower.ends_with(".m4a"));
-            match ok.then(|| lib.join(&name)).and_then(|f| fs::read(&f).ok().map(|b| (f, b))) {
-                Some((f, bytes)) => {
+            match ok.then(|| lib.join(&name)).filter(|f| f.is_file()) {
+                Some(f) => {
                     let ct = match f.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
                         "wav" => "audio/wav",
                         "ogg" => "audio/ogg",
                         "m4a" => "audio/mp4",
                         _ => "audio/mpeg",
                     };
-                    respond(req, 200, ct, bytes)
+                    respond_media(req, &f, ct)
                 }
                 None => respond_json(req, 404, json!({"error": "not found"})),
             }
@@ -2013,30 +2063,8 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
             if let Err(e) = fs::create_dir_all(&dest_dir) {
                 return respond_json(req, 500, json!({"error": format!("Could not open {sub}: {}", video::why(&e))}));
             }
-            // Clear any older shot-{slug}.* across 03 Images / 04 Video clips so the newly attached file takes effect immediately.
-            for old_sub in [video::SUBS[2], video::SUBS[3]] {
-                let d0 = vdir.join(old_sub);
-                for old_ext in ["jpg", "jpeg", "png", "webp", "mp4", "mov", "m4v"] {
-                    let p0 = d0.join(format!("shot-{slug}.{old_ext}"));
-                    if p0.is_file() {
-                        let _ = fs::remove_file(&p0);
-                    }
-                }
-            }
-            // If replacing a Flow clip-{slug}.*, archive the old clip into _replaced so it is not lost.
-            let cdir = vdir.join(video::SUBS[3]);
-            for old_ext in ["mp4", "mov", "m4v"] {
-                let cp = cdir.join(format!("clip-{slug}.{old_ext}"));
-                if cp.is_file() {
-                    let rep = cdir.join("_replaced");
-                    if fs::create_dir_all(&rep).is_ok() {
-                        let dst = video::free_path(&rep, &format!("clip-{slug}.{old_ext}"), |p| p.exists());
-                        let _ = fs::rename(&cp, &dst);
-                    }
-                }
-            }
             let fname = format!("shot-{slug}.{ext}");
-            match write_atomic(&dest_dir.join(&fname), &bytes) {
+            match replace_shot_file(&vdir, &slug, &dest_dir.join(&fname), &bytes) {
                 Ok(()) => respond_json(req, 200, json!({"ok": true, "file": fname, "sub": sub, "bytes": bytes.len()})),
                 Err(e) => respond_json(req, 500, json!({"error": format!("Could not save {fname}: {}", video::why(&e))})),
             }
@@ -2416,13 +2444,14 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
             } else {
                 ""
             };
-            let vision_model = if !c.gemini_model.is_empty() {
-                c.gemini_model.clone()
-            } else {
-                "gemini-2.5-flash".to_string()
-            };
+            let mut ai_error = None;
             if !vision_key.is_empty() {
-                if let Ok(ai) = gemini::critique_thumbnail(vision_key, &vision_model, &bytes, mime, title, thumb_text, topic) {
+                let asked = gemini::vision_model(vision_key, &c.gemini_model)
+                    .and_then(|m| gemini::critique_thumbnail(vision_key, &m, &bytes, mime, title, thumb_text, topic));
+                if let Err(e) = &asked {
+                    ai_error = Some(e.clone());
+                }
+                if let Ok(ai) = asked {
                     let score = ai["score"].as_i64().unwrap_or(7).clamp(1, 10);
                     let mut fixes: Vec<String> = ai["fixes"]
                         .as_array()
@@ -2459,6 +2488,7 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                 "curiosity_gap": if !thumb_text.is_empty() && !title.is_empty() { "Check that text complements (does not repeat) your title." } else { "Add a concise 2-4 word thumbnail hook." },
                 "fixes": warnings.clone(),
                 "warnings": warnings,
+                "ai_error": ai_error,
             }))
         }
         (Method::Post, "/api/edit/hero-ref") => {
@@ -2664,11 +2694,16 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
             } else {
                 ""
             };
-            let vision_model = if !c.gemini_model.is_empty() {
-                c.gemini_model.clone()
-            } else {
-                "gemini-2.5-flash".to_string()
-            };
+            // Set when the AI check cannot run, so the result says so instead of looking like a full check.
+            let mut ai_error = None;
+            let mut vision_model = String::new();
+            if use_ai && !vision_key.is_empty() {
+                match gemini::vision_model(vision_key, &c.gemini_model) {
+                    Ok(m) => vision_model = m,
+                    Err(e) => ai_error = Some(e),
+                }
+            }
+            let mut ai_fails = 0usize;
 
             let mut results = Vec::with_capacity(shots.len());
             let mut ai_calls = 0usize;
@@ -2725,13 +2760,18 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                 }
                 let mut score: u64 = if issues.is_empty() { 4 } else { 1 };
                 let mut fix = if issues.is_empty() { String::new() } else { "Regenerate AI image at 16:9 HD.".into() };
-                if use_ai && !vision_key.is_empty() && ai_calls < 20 && ext != "bin" && bytes.len() <= 8 * 1024 * 1024 {
+                if !vision_model.is_empty() && ai_fails < 2 && ai_calls < 20 && ext != "bin" && bytes.len() <= 8 * 1024 * 1024 {
                     let mime = match ext {
                         "jpg" => "image/jpeg",
                         "webp" => "image/webp",
                         _ => "image/png",
                     };
-                    if let Ok(ai_res) = gemini::audit_image(vision_key, &vision_model, &bytes, mime, topic, prompt) {
+                    let asked = gemini::audit_image(vision_key, &vision_model, &bytes, mime, topic, prompt);
+                    if let Err(e) = &asked {
+                        ai_fails += 1;
+                        ai_error = Some(e.clone());
+                    }
+                    if let Ok(ai_res) = asked {
                         ai_calls += 1;
                         let ai_score = ai_res["score"].as_u64().unwrap_or(4).clamp(1, 5);
                         score = if issues.is_empty() { ai_score } else { ai_score.min(2) };
@@ -2761,6 +2801,7 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                 "ok": true,
                 "mode": if ai_calls > 0 { "vision+geometry" } else { "geometry" },
                 "ai_calls": ai_calls,
+                "ai_error": ai_error,
                 "checked": results.len(),
                 "flagged": flagged,
                 "results": results,
@@ -2872,6 +2913,35 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                 Err((code, e)) => respond_json(req, code, json!({"error": e})),
             }
         }
+        (Method::Post, "/api/clip/photo") => match read_body(&mut req, clip::MAX_PHOTO).and_then(|b| clip::add_photo(dir, &b)) {
+            Ok(v) => respond_json(req, 200, v),
+            Err(e) => respond_json(req, 400, json!({"error": e})),
+        },
+        (Method::Get, p) if p.starts_with("/api/clip/photo/") => match clip::photo(dir, &p["/api/clip/photo/".len()..]) {
+            Some(f) => {
+                let ct = video::image_type(&f.to_string_lossy()).unwrap_or("application/octet-stream");
+                respond_media(req, &f, ct)
+            }
+            None => respond_json(req, 404, json!({"error": "This picture is gone. Add it again."})),
+        },
+        (Method::Get, p) if p.starts_with("/api/clip/file/") => match p["/api/clip/file/".len()..].parse().ok().and_then(clip::saved) {
+            Some(f) if has_ext(&f.to_string_lossy(), &["mp4"]) => respond_media(req, &f, "video/mp4"),
+            _ => respond_json(req, 404, json!({"error": "This video is gone."})),
+        },
+        (Method::Post, "/api/clip/open") => {
+            let v = match read_json(&mut req, 16 * 1024) {
+                Ok(v) => v,
+                Err(e) => return respond_json(req, 400, json!({"error": e})),
+            };
+            match clip::home(dir, v["folder"].as_str().unwrap_or("")) {
+                Ok(d) => {
+                    let _ = fs::create_dir_all(&d);
+                    open_folder(&d);
+                    respond_json(req, 200, json!({"ok": true}))
+                }
+                Err((code, e)) => respond_json(req, code, json!({"error": e})),
+            }
+        }
         (Method::Post, "/api/tools/run") => {
             let v = match read_json(&mut req, 256 * 1024) {
                 Ok(v) => v,
@@ -2952,6 +3022,14 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
         // Backup: profile, settings (never the API key), Studio data, plans and AI results.
         (Method::Get, "/api/backup") => {
             let c = cfg.lock().unwrap().clone();
+            let last = {
+                let _guard = LAST_JSON_LOCK.lock().unwrap();
+                store::read(dir, "last.json")
+            };
+            let last = match last {
+                Ok(v) => v,
+                Err(e) => return respond_json(req, 500, json!({"error": format!("No backup was made. {e}")})),
+            };
             respond_json(req, 200, json!({
                 "app": "terra-studio", "version": 2, "created": now(),
                 "settings": {
@@ -2961,11 +3039,11 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                     "voicestudio_model": c.voicestudio_model, "pronunciations": c.pronunciations
                 },
                 "data": load_data(dir),
-                "last": load_json(&dir.join("last.json")),
+                "last": last,
             }))
         }
         (Method::Post, "/api/restore") => {
-            let v = match read_json(&mut req, MAX_UPLOAD) {
+            let v = match read_json(&mut req, 4 * MAX_UPLOAD) {
                 Ok(v) => v,
                 Err(e) => return respond_json(req, 400, json!({"error": e})),
             };
@@ -2973,6 +3051,11 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                 return respond_json(req, 400, json!({"error": "This file is not a Terra Studio backup."}));
             }
             let result = (|| -> Result<(), String> {
+                {
+                    let _l = LAST_JSON_LOCK.lock().unwrap();
+                    let _d = DATA_JSON_LOCK.lock().unwrap();
+                    store::copy_before_restore(dir)?;
+                }
                 if v["data"].is_object() {
                     let _g = DATA_JSON_LOCK.lock().unwrap();
                     write_atomic(&dir.join("data.json"), v["data"].to_string().as_bytes()).map_err(|e| e.to_string())?;
@@ -2982,25 +3065,7 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                     write_atomic(&dir.join("last.json"), v["last"].to_string().as_bytes()).map_err(|e| e.to_string())?;
                 }
                 let mut c = cfg.lock().unwrap();
-                let st = &v["settings"];
-                if let Some(m) = st["model"].as_str().filter(|m| MODELS.contains(m)) {
-                    c.model = m.to_string();
-                }
-                if let Some(e) = st["effort"].as_str().filter(|e| ["low", "medium", "high"].contains(e)) {
-                    c.effort = e.to_string();
-                }
-                if st["profile"].is_object() {
-                    c.profile = st["profile"].clone();
-                }
-                if let Some(p) = st["pronunciations"].as_str() {
-                    c.pronunciations = p.chars().take(32_000).collect();
-                }
-                if let Some(vp) = st["voice_provider"].as_str().filter(|p| ["eleven", "voicestudio", "gemini"].contains(p)) {
-                    c.voice_provider = vp.to_string();
-                }
-                if let Some(x) = st["gemini_tts_style"].as_str() {
-                    c.gemini_tts_style = x.trim().chars().take(240).collect();
-                }
+                restore_settings(&mut c, &v["settings"]);
                 save_config(dir, &c)
             })();
             match result {
@@ -3012,12 +3077,13 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
         (Method::Get, "/api/last") => {
             // Ideas that Claude Desktop sent (Terra Studio for Claude) are taken in here, once.
             let _guard = LAST_JSON_LOCK.lock().unwrap();
-            let path = dir.join("last.json");
-            let mut all = load_json(&path);
-            if take_claude_inbox(dir, &mut all) > 0 {
-                let _ = write_atomic(&path, all.to_string().as_bytes());
+            match store::read(dir, "last.json") {
+                Ok(mut all) => {
+                    take_claude_inbox(dir, &mut all);
+                    respond_json(req, 200, all)
+                }
+                Err(e) => respond_json(req, 500, json!({"error": e})),
             }
-            respond_json(req, 200, all)
         }
         // Registers TerraMCP.exe (next to TerraStudio.exe) in Claude Desktop's config, keeping everything else in it.
         (Method::Post, "/api/claude/install") => match claude_register() {
@@ -3040,7 +3106,7 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
             }
         }
         (Method::Post, "/api/last") => {
-            let v = match read_json(&mut req, 2 * 1024 * 1024) {
+            let v = match read_json(&mut req, MAX_LAST) {
                 Ok(v) => v,
                 Err(e) => return respond_json(req, 400, json!({"error": e})),
             };
@@ -3048,10 +3114,12 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                 return respond_json(req, 400, json!({"error": "bad key"}));
             };
             let _guard = LAST_JSON_LOCK.lock().unwrap();
-            let path = dir.join("last.json");
-            let mut all = load_json(&path);
+            let mut all = match store::read(dir, "last.json") {
+                Ok(v) => v,
+                Err(e) => return respond_json(req, 500, json!({"error": e})),
+            };
             all[key] = v["value"].clone();
-            match write_atomic(&path, all.to_string().as_bytes()) {
+            match write_atomic(&dir.join("last.json"), all.to_string().as_bytes()) {
                 Ok(()) => respond_json(req, 200, json!({"ok": true})),
                 Err(e) => respond_json(req, 500, json!({"error": e.to_string()})),
             }
@@ -3078,10 +3146,13 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                 return respond_json(req, 400, json!({"error": "invalid id"}));
             };
             let tdir = dir.join("thumbs");
-            for ext in ["jpg", "png", "webp"] {
-                let _ = fs::remove_file(tdir.join(format!("{stem}.{ext}")));
-            }
+            let clear = |keep: &str| {
+                for ext in ["jpg", "png", "webp"].into_iter().filter(|e| *e != keep) {
+                    let _ = fs::remove_file(tdir.join(format!("{stem}.{ext}")));
+                }
+            };
             if *req.method() == Method::Delete {
+                clear("");
                 return respond_json(req, 200, json!({"ok": true}));
             }
             let body = match read_body(&mut req, 8 * 1024 * 1024) {
@@ -3095,8 +3166,11 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                 _ => return respond_json(req, 400, json!({"error": "Choose a JPG, PNG or WebP image."})),
             };
             let _ = fs::create_dir_all(&tdir);
-            match fs::write(tdir.join(format!("{stem}.{ext}")), &body) {
-                Ok(()) => respond_json(req, 200, json!({"ok": true})),
+            match write_atomic(&tdir.join(format!("{stem}.{ext}")), &body) {
+                Ok(()) => {
+                    clear(ext);
+                    respond_json(req, 200, json!({"ok": true}))
+                }
                 Err(e) => respond_json(req, 500, json!({"error": format!("Could not save the image: {e}")})),
             }
         }
@@ -3131,8 +3205,7 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
         (Method::Post, "/api/quit") => {
             respond_json(req, 200, json!({"ok": true}));
             std::thread::sleep(Duration::from_millis(300));
-            voicestudio::stop_owned();
-            std::process::exit(0);
+            quit();
         }
         // The images in a video's 06 Thumbnail: the list, newest first, and each file. Read only.
         (Method::Get, p) if p.starts_with("/api/vthumbs/") => {
@@ -3152,27 +3225,61 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
             }
         }
         (Method::Get, p) if p.starts_with("/api/audio/") => {
-            match audio_path(dir, &p["/api/audio/".len()..]).and_then(|f| fs::read(&f).ok().map(|b| (f, b))) {
-                Some((f, bytes)) => {
+            match audio_path(dir, &p["/api/audio/".len()..]) {
+                Some(f) => {
                     let ct = if f.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("wav")) {
                         "audio/wav"
                     } else {
                         "audio/mpeg"
                     };
-                    respond(req, 200, ct, bytes)
+                    respond_media(req, &f, ct)
                 }
                 None => respond_json(req, 404, json!({"error": "not found"})),
             }
         }
         (Method::Get, p) if p.starts_with("/api/vmedia/") => {
-            match vmedia_path(&eleven::out_dir(dir), &p["/api/vmedia/".len()..])
-                .and_then(|(f, ct)| fs::read(&f).ok().map(|b| (b, ct)))
-            {
-                Some((bytes, ct)) => respond(req, 200, ct, bytes),
+            match vmedia_path(&eleven::out_dir(dir), &p["/api/vmedia/".len()..]) {
+                Some((f, ct)) => respond_media(req, &f, ct),
                 None => respond_json(req, 404, json!({"error": "not found"})),
             }
         }
         _ => respond_json(req, 404, json!({"error": "not found"})),
+    }
+}
+
+/// Letters, digits, "-" and "_": the shape of voice and model ids.
+fn safe_id(x: &str) -> bool {
+    x.len() < 80 && x.chars().all(|ch| ch.is_ascii_alphanumeric() || "-_".contains(ch))
+}
+
+/// Puts back the settings kept in a backup. Anything missing or odd stays as it is now.
+fn restore_settings(c: &mut Config, st: &Value) {
+    if let Some(m) = st["model"].as_str().map(current_model).filter(|m| MODELS.contains(m)) {
+        c.model = m.to_string();
+    }
+    if let Some(e) = st["effort"].as_str().filter(|e| ["low", "medium", "high"].contains(e)) {
+        c.effort = e.to_string();
+    }
+    if st["profile"].is_object() {
+        c.profile = st["profile"].clone();
+    }
+    if let Some(p) = st["pronunciations"].as_str() {
+        c.pronunciations = p.chars().take(32_000).collect();
+    }
+    if let Some(vp) = st["voice_provider"].as_str().filter(|p| ["eleven", "voicestudio", "gemini"].contains(p)) {
+        c.voice_provider = vp.to_string();
+    }
+    if let Some(x) = st["gemini_tts_style"].as_str() {
+        c.gemini_tts_style = x.trim().chars().take(240).collect();
+    }
+    if let Some(x) = st["eleven_model"].as_str().filter(|x| safe_id(x)) {
+        c.eleven_model = x.to_string();
+    }
+    if let Some(x) = st["gemini_tts_model"].as_str().map(str::trim).filter(|x| safe_id(x)) {
+        c.gemini_tts_model = x.to_string();
+    }
+    if let Some(x) = st["voicestudio_model"].as_str().map(str::trim).filter(|x| safe_id(x)) {
+        c.voicestudio_model = x.to_string();
     }
 }
 
@@ -3218,6 +3325,26 @@ fn archive_shot_files(vdir: &Path, slug: &str) -> Vec<String> {
         }
     }
     moved
+}
+
+/// Saves a new file for a shot. The file it replaces is kept: a "shot-" one in _removed,
+/// a Google Flow "clip-" one in _replaced. Nothing moves until the new file is on the disk.
+fn replace_shot_file(vdir: &Path, slug: &str, dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let part = dest.with_extension("part");
+    write_atomic(&part, bytes)?;
+    archive_shot_files(vdir, slug);
+    let cdir = vdir.join(video::SUBS[3]);
+    for ext in ["mp4", "mov", "m4v"] {
+        let name = format!("clip-{slug}.{ext}");
+        let old = cdir.join(&name);
+        if old.is_file() {
+            let rep = cdir.join("_replaced");
+            if fs::create_dir_all(&rep).is_ok() {
+                let _ = fs::rename(&old, video::free_path(&rep, &name, |p| p.exists()));
+            }
+        }
+    }
+    fs::rename(&part, dest)
 }
 
 fn normalize_bible_slot(slot: &str) -> &'static str {
@@ -3765,7 +3892,12 @@ fn resolve_inbox_plan_id(
     let req = requested.trim();
     if allow_new && (req == "new" || all["plans"]["data"].as_array().map(|a| a.is_empty()).unwrap_or(true)) {
         let plans = all["plans"]["data"].as_array_mut().unwrap();
-        let new_id = format!("mcp{}", now());
+        // Several packages can arrive in the same second, and each needs its own video.
+        let base = format!("mcp{}", now());
+        let new_id = std::iter::once(base.clone())
+            .chain((2..).map(|k| format!("{base}x{k}")))
+            .find(|id| !plans.iter().any(|p| p["id"].as_str() == Some(id)))
+            .unwrap();
         let date = if new_date.len() == 10 {
             new_date.to_string()
         } else {
@@ -3784,10 +3916,9 @@ fn resolve_inbox_plan_id(
         return Some(new_id);
     }
     let plans = all["plans"]["data"].as_array().unwrap();
-    if !req.is_empty() && req != "active" {
-        if plans.iter().any(|p| p["id"].as_str() == Some(req)) {
-            return Some(req.to_string());
-        }
+    // An id that matches nothing is refused, so that work never lands on another video.
+    if !matches!(req, "" | "active" | "new") {
+        return plans.iter().any(|p| p["id"].as_str() == Some(req)).then(|| req.to_string());
     }
     if let Some(pid) = prefer_id {
         if !pid.is_empty() && plans.iter().any(|p| p["id"].as_str() == Some(pid)) {
@@ -3818,15 +3949,27 @@ fn format_utc_ymd(secs: i64) -> String {
 }
 
 /// Moves ideas, packages, outlines, scripts, SEO packs, and infographic briefs from `claude-inbox.json`
-/// (written by `TerraMCP`) into Terra Studio state (`last.json`). Returns how many items were applied.
+/// (written by `TerraMCP`) into Terra Studio state and saves `last.json`. Returns how many items were applied.
+/// The taken file is deleted only after the save, so nothing is lost if saving fails or the app stops midway.
 fn take_claude_inbox(dir: &Path, all: &mut Value) -> usize {
-    let inbox = dir.join("claude-inbox.json");
     let taking = dir.join("claude-inbox.taking");
-    if fs::rename(&inbox, &taking).is_err() {
-        return 0;
+    let mut total = 0;
+    // A file left over from a take that did not finish goes first, then the current inbox.
+    for _ in 0..2 {
+        if !taking.exists() && fs::rename(dir.join("claude-inbox.json"), &taking).is_err() {
+            break;
+        }
+        let n = apply_claude_inbox(&load_json(&taking), all);
+        if n > 0 && write_atomic(&dir.join("last.json"), all.to_string().as_bytes()).is_err() {
+            break;
+        }
+        let _ = fs::remove_file(&taking);
+        total += n;
     }
-    let got = load_json(&taking);
-    let _ = fs::remove_file(&taking);
+    total
+}
+
+fn apply_claude_inbox(got: &Value, all: &mut Value) -> usize {
     let new: Vec<Value> = got["ideas"].as_array().cloned().unwrap_or_default();
     if !all.is_object() {
         *all = json!({});
@@ -3967,7 +4110,24 @@ fn take_claude_inbox(dir: &Path, all: &mut Value) -> usize {
         }
     }
 
-    // 5. Apply infographic briefs
+    // 5. Infographics that Claude made and saved (the page keeps the newest 24)
+    let made: Vec<Value> = got["graphics"].as_array().into_iter().flatten().filter(|g| g["code"].is_string() && g["title"].is_string()).cloned().collect();
+    if !made.is_empty() {
+        let mut list: Vec<Value> = all["graphics"]["data"].as_array().cloned().unwrap_or_default();
+        for (i, mut g) in made.into_iter().enumerate() {
+            g["id"] = json!(format!("gc{ts}x{i}"));
+            g["at"] = json!(ts);
+            g["photos"] = json!([]);
+            g["thumb"] = json!("");
+            g["script"] = json!(false);
+            list.insert(0, g);
+            n += 1;
+        }
+        list.truncate(24);
+        all["graphics"] = json!({"at": ts, "data": list});
+    }
+
+    // 6. Apply infographic briefs
     let new_briefs: Vec<Value> = got["briefs"].as_array().cloned().unwrap_or_default();
     if !new_briefs.is_empty() {
         if let Some(id) = resolve_inbox_plan_id(all, "active", created_id.as_deref(), false, "", "", "") {
@@ -4048,6 +4208,11 @@ fn thumb_file_stem(name: &str) -> String {
     let head = head.strip_suffix("thumbnail").unwrap_or(head);
     let title = file_slug(head, "video");
     format!("{title}-thumbnail{}", n.map(|d| format!("-{d}")).unwrap_or_default())
+}
+
+/// True when the name ends in one of these extensions, in any letter case.
+fn has_ext(name: &str, exts: &[&str]) -> bool {
+    Path::new(name).extension().and_then(|e| e.to_str()).is_some_and(|e| exts.iter().any(|x| e.eq_ignore_ascii_case(x)))
 }
 
 /// Lowercase words joined by dashes, safe as a Windows file name.
@@ -4133,6 +4298,16 @@ fn percent_decode(s: &str) -> String {
 
 // Claude API
 
+/// How this PC reaches Claude: the choice in Settings when that is Claude, else the Claude Code login, else the API key.
+fn claude_via(c: &Config) -> &'static str {
+    match active_provider(c) {
+        "claude" if !c.api_key.is_empty() => "claude",
+        _ if cli_ai::find_claude_cli().is_some() => "claude_cli",
+        _ if !c.api_key.is_empty() => "claude",
+        _ => "",
+    }
+}
+
 /// The provider used for generation: an explicit choice wins, otherwise
 /// whichever key is saved (Claude first). Empty means copy-paste mode.
 fn active_provider(c: &Config) -> &'static str {
@@ -4148,6 +4323,11 @@ fn active_provider(c: &Config) -> &'static str {
         _ => "",
     }
 }
+
+/// Room for one answer, thinking included. Only what is used is billed.
+const MAX_ANSWER_TOKENS: u32 = 32_000;
+/// Half an answer is never valid JSON, so say what happened instead of handing it over.
+const CUT_OFF: &str = "The answer was too long and was cut off before the end, so nothing was changed. Try again, ask for a shorter result, or lower Thinking depth in Settings.";
 
 fn generate(c: &Config, prompt: &str, test: bool, tier: &str) -> (u16, Value) {
     match active_provider(c) {
@@ -4170,7 +4350,7 @@ fn generate(c: &Config, prompt: &str, test: bool, tier: &str) -> (u16, Value) {
     let effort = if test { "low" } else if ["low", "medium", "high"].contains(&c.effort.as_str()) { c.effort.as_str() } else { "medium" };
     let mut body = json!({
         "model": model,
-        "max_tokens": if test { 1024 } else { 16000 },
+        "max_tokens": if test { 1024 } else { MAX_ANSWER_TOKENS },
         "output_config": {"effort": effort},
         "messages": [{"role": "user", "content": prompt}],
     });
@@ -4209,12 +4389,11 @@ fn generate(c: &Config, prompt: &str, test: bool, tier: &str) -> (u16, Value) {
                 })
                 .unwrap_or_default();
             if text.trim().is_empty() {
-                let why = if stop == "max_tokens" {
-                    "The answer was cut off before it finished. Try again, or lower Thinking depth in Settings."
-                } else {
-                    "Claude sent no answer. Try again."
-                };
+                let why = if stop == "max_tokens" { CUT_OFF } else { "Claude sent no answer. Try again." };
                 return (502, json!({"error": why, "model": resp["model"], "usage": usage(&resp)}));
+            }
+            if stop == "max_tokens" && !test {
+                return (502, json!({"error": CUT_OFF, "model": resp["model"], "usage": usage(&resp)}));
             }
             (
                 200,
@@ -4499,13 +4678,20 @@ mod gemini {
         image_with_refs(key, model, prompt, &[])
     }
 
-    /// Multimodal CTR critic for YouTube documentary thumbnails at phone & desktop feed sizes.
-    pub fn critique_thumbnail(key: &str, model: &str, bytes: &[u8], mime: &str, title: &str, thumb_text: &str, topic: &str) -> Result<Value, String> {
-        let prompt = format!(
-            "Critique this YouTube paleontology documentary thumbnail for Click-Through Rate (CTR) on both mobile (168px wide) and desktop feeds.\nTitle: {title}\nOverlay text: {thumb_text}\nSubject: {topic}\nEvaluate: (1) instant subject readability at 168px width, (2) figure-ground contrast, (3) curiosity gap vs title (no repetition), (4) bottom-right timestamp collision risk.\nReply ONLY with valid JSON: {{\"score\":1-10,\"readability_168px\":\"Pass\"|\"Borderline\"|\"Fail\",\"contrast\":\"short 1-sentence note\",\"curiosity_gap\":\"short 1-sentence note\",\"fixes\":[\"concrete fix max 12 words\"]}}."
-        );
+    /// The model for looking at pictures: the one chosen in Settings, else the newest Flash this key can use.
+    pub fn vision_model(key: &str, chosen: &str) -> Result<String, String> {
+        if !chosen.is_empty() {
+            return Ok(chosen.to_string());
+        }
+        let list = models(key).map_err(|(code, body)| friendly(code, &body))?;
+        pick_default(&list).ok_or_else(|| "No Gemini model can be used with this key.".to_string())
+    }
+
+    /// Asks about one picture and reads the JSON answer. The token limit leaves room for the
+    /// model's own thinking, which counts towards it.
+    fn vision_json(key: &str, model: &str, bytes: &[u8], mime: &str, prompt: &str, temperature: f64) -> Result<Value, String> {
         let resp = agent()
-            .post(&format!("{BASE}/models/{model}:generateContent"))
+            .post(&format!("{}/v1beta/models/{model}:generateContent", api_root()))
             .set("x-goog-api-key", key)
             .set("content-type", "application/json")
             .send_json(json!({
@@ -4513,21 +4699,41 @@ mod gemini {
                     {"inlineData": {"mimeType": mime, "data": base64_encode(bytes)}},
                     {"text": prompt}
                 ]}],
-                "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2, "maxOutputTokens": 400}
+                "generationConfig": {"responseMimeType": "application/json", "temperature": temperature, "maxOutputTokens": 8192}
             }));
         let v: Value = match resp {
             Ok(r) => r.into_json().map_err(|e| e.to_string())?,
             Err(ureq::Error::Status(code, r)) => return Err(friendly(code, &r.into_string().unwrap_or_default())),
-            Err(e) => return Err(e.to_string()),
+            Err(e) => return Err(friendly(0, &e.to_string())),
         };
-        let txt: String = v["candidates"][0]["content"]["parts"]
+        read_vision(&v)
+    }
+
+    fn read_vision(v: &Value) -> Result<Value, String> {
+        let cand = &v["candidates"][0];
+        let txt: String = cand["content"]["parts"]
             .as_array()
             .into_iter()
             .flatten()
             .filter(|p| p["thought"].as_bool() != Some(true))
             .filter_map(|p| p["text"].as_str())
             .collect();
-        serde_json::from_str::<Value>(&txt).map_err(|_| "Unreadable critique JSON".into())
+        serde_json::from_str::<Value>(&txt).ok().filter(Value::is_object).ok_or_else(|| {
+            match cand["finishReason"].as_str().unwrap_or("") {
+                "MAX_TOKENS" => "Gemini's answer was cut off. Try again.",
+                "SAFETY" | "PROHIBITED_CONTENT" => "Gemini declined to look at this picture.",
+                _ => "Gemini's answer could not be read. Try again.",
+            }
+            .to_string()
+        })
+    }
+
+    /// Multimodal CTR critic for YouTube documentary thumbnails at phone & desktop feed sizes.
+    pub fn critique_thumbnail(key: &str, model: &str, bytes: &[u8], mime: &str, title: &str, thumb_text: &str, topic: &str) -> Result<Value, String> {
+        let prompt = format!(
+            "Critique this YouTube paleontology documentary thumbnail for Click-Through Rate (CTR) on both mobile (168px wide) and desktop feeds.\nTitle: {title}\nOverlay text: {thumb_text}\nSubject: {topic}\nEvaluate: (1) instant subject readability at 168px width, (2) figure-ground contrast, (3) curiosity gap vs title (no repetition), (4) bottom-right timestamp collision risk.\nReply ONLY with valid JSON: {{\"score\":1-10,\"readability_168px\":\"Pass\"|\"Borderline\"|\"Fail\",\"contrast\":\"short 1-sentence note\",\"curiosity_gap\":\"short 1-sentence note\",\"fixes\":[\"concrete fix max 12 words\"]}}."
+        );
+        vision_json(key, model, bytes, mime, &prompt, 0.2)
     }
 
     /// Audits an episode visual against its narration prompt & wildlife documentary standards.
@@ -4535,30 +4741,7 @@ mod gemini {
         let audit_prompt = format!(
             "Audit this paleontology documentary 16:9 visual.\nEpisode subject: {topic}\nIntended shot: {shot_prompt}\nCheck strictly for: (1) deformed anatomy (extra limbs, double heads), (2) leaked gibberish/watermarks/on-screen text, (3) irrelevant modern clutter (swans, city bridges, cars, zoo fences, park benches), (4) flat/cartoon look or clear mismatch with intended shot.\nReply ONLY with valid JSON: {{\"score\":1-5,\"ok\":true|false,\"issues\":[\"short issue max 10 words\"],\"fix\":\"short regeneration tip\"}}."
         );
-        let resp = agent()
-            .post(&format!("{BASE}/models/{model}:generateContent"))
-            .set("x-goog-api-key", key)
-            .set("content-type", "application/json")
-            .send_json(json!({
-                "contents": [{"role": "user", "parts": [
-                    {"inlineData": {"mimeType": mime, "data": base64_encode(bytes)}},
-                    {"text": audit_prompt}
-                ]}],
-                "generationConfig": {"responseMimeType": "application/json", "temperature": 0.1, "maxOutputTokens": 300}
-            }));
-        let v: Value = match resp {
-            Ok(r) => r.into_json().map_err(|e| e.to_string())?,
-            Err(ureq::Error::Status(code, r)) => return Err(friendly(code, &r.into_string().unwrap_or_default())),
-            Err(e) => return Err(e.to_string()),
-        };
-        let txt: String = v["candidates"][0]["content"]["parts"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|p| p["thought"].as_bool() != Some(true))
-            .filter_map(|p| p["text"].as_str())
-            .collect();
-        serde_json::from_str::<Value>(&txt).map_err(|_| "Unreadable audit JSON".into())
+        vision_json(key, model, bytes, mime, &audit_prompt, 0.1)
     }
 
     pub fn generate(c: &Config, prompt: &str, test: bool) -> (u16, Value) {
@@ -4576,7 +4759,7 @@ mod gemini {
         } else {
             c.gemini_model.clone()
         };
-        let mut config = json!({"maxOutputTokens": if test { 256 } else { 16000 }});
+        let mut config = json!({"maxOutputTokens": if test { 1024 } else { MAX_ANSWER_TOKENS }});
         if !test {
             config["responseMimeType"] = json!("application/json");
         }
@@ -4614,7 +4797,7 @@ mod gemini {
         });
         if text.trim().is_empty() {
             let why = match finish {
-                "MAX_TOKENS" => "Gemini's answer was cut off before it finished. Try again.".to_string(),
+                "MAX_TOKENS" => CUT_OFF.to_string(),
                 "SAFETY" | "PROHIBITED_CONTENT" | "BLOCKLIST" | "RECITATION" => {
                     "Gemini declined this request. Change the topic or the wording, then try again.".to_string()
                 }
@@ -4624,6 +4807,9 @@ mod gemini {
                 _ => "Gemini sent no answer. Try again.".to_string(),
             };
             return (502, json!({"error": why, "provider": "gemini", "model": model, "usage": usage}));
+        }
+        if finish == "MAX_TOKENS" && !test {
+            return (502, json!({"error": CUT_OFF, "provider": "gemini", "model": model, "usage": usage}));
         }
         (200, json!({"text": text, "provider": "gemini", "model": model, "stop_reason": finish, "usage": usage}))
     }
@@ -4641,6 +4827,14 @@ mod gemini {
             let c = json!({"candidates": [{"content": {"parts": [{"thought": true, "inlineData": {"mimeType": "image/png", "data": "AAAA"}}, {"inlineData": {"mimeType": "image/webp", "data": "UklG"}}]}}]});
             assert_eq!(image_part(&c), Some((b"RIF".to_vec(), "webp")));
         }
+        #[test]
+        fn picture_answers_cut_off_are_reported() {
+            let ok = json!({"candidates": [{"finishReason": "STOP", "content": {"parts": [{"thought": true, "text": "hm"}, {"text": "{\"score\":7}"}]}}]});
+            assert_eq!(read_vision(&ok).unwrap()["score"], 7);
+            let cut = json!({"candidates": [{"finishReason": "MAX_TOKENS", "content": {"parts": [{"text": "{\"sco"}]}}]});
+            assert!(read_vision(&cut).unwrap_err().contains("cut off"));
+        }
+
         #[test]
         fn billing_errors_are_explained() {
             let free = r#"{"error":{"message":"Quota exceeded for metric generate_content_free_tier_requests, limit: 0"}}"#;
@@ -8329,7 +8523,7 @@ fn import(bytes: &[u8], filename: &str, dir: &Path) -> Result<Vec<String>, Strin
     Ok(found)
 }
 
-/// "Content 2024-08-25_2026-11-07 Channel.zip" -> "2024-08-25 sampai 2026-11-07"
+/// "Content 2024-08-25_2026-11-07 Channel.zip" -> "2024-08-25 to 2026-11-07"
 fn date_range(name: &str) -> Option<String> {
     let b = name.as_bytes();
     let is_date = |s: &[u8]| {
@@ -8339,7 +8533,7 @@ fn date_range(name: &str) -> Option<String> {
     (0..b.len().saturating_sub(20)).find_map(|i| {
         let (a, sep, c) = (&b[i..i + 10], b[i + 10], &b[i + 11..i + 21]);
         (is_date(a) && sep == b'_' && is_date(c)).then(|| {
-            format!("{} sampai {}", String::from_utf8_lossy(a), String::from_utf8_lossy(c))
+            format!("{} to {}", String::from_utf8_lossy(a), String::from_utf8_lossy(c))
         })
     })
 }
@@ -8519,6 +8713,171 @@ mod tests {
         assert!(!dir.join("claude-inbox.json").exists());
         assert_eq!(take_claude_inbox(&dir, &mut all), 0);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn tmp(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("terra-main-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn claude_inbox_survives_a_failed_save_and_a_leftover_take() {
+        let dir = tmp("inbox-keep");
+        let two = r#"{"packages":[{"video_id":"new","pick":"One","topic":"a"},{"video_id":"new","pick":"Two","topic":"b"}]}"#;
+        fs::write(dir.join("claude-inbox.json"), two).unwrap();
+        // last.json cannot be written while a folder has its name.
+        fs::create_dir_all(dir.join("last.json/x")).unwrap();
+        take_claude_inbox(&dir, &mut json!({}));
+        assert!(dir.join("claude-inbox.taking").exists());
+        fs::remove_dir_all(dir.join("last.json")).unwrap();
+        // Next time the leftover is applied and saved, together with what came in since.
+        fs::write(dir.join("claude-inbox.json"), r#"{"ideas":[{"title":"Later"}]}"#).unwrap();
+        let mut all = json!({});
+        assert_eq!(take_claude_inbox(&dir, &mut all), 3);
+        assert!(!dir.join("claude-inbox.taking").exists());
+        let saved = store::read(&dir, "last.json").unwrap();
+        assert_eq!(saved, all);
+        // Two new videos in the same second stay two videos.
+        let plans = saved["plans"]["data"].as_array().unwrap();
+        assert_eq!(plans.len(), 2);
+        assert_eq!(saved["work"]["data"].as_object().unwrap().len(), 2);
+        assert!(plans.iter().all(|p| thumb_stem(p["id"].as_str().unwrap()).is_some()));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn byte_ranges() {
+        assert_eq!(parse_range("bytes=0-", 100), Some(Ok((0, 99))));
+        assert_eq!(parse_range("bytes=10-19", 100), Some(Ok((10, 19))));
+        assert_eq!(parse_range("bytes=90-500", 100), Some(Ok((90, 99))));
+        assert_eq!(parse_range("bytes=-10", 100), Some(Ok((90, 99))));
+        assert_eq!(parse_range("bytes=100-", 100), Some(Err(())));
+        assert_eq!(parse_range("bytes=5-2", 100), Some(Err(())));
+        assert_eq!(parse_range("bytes=0-", 0), Some(Err(())));
+        assert_eq!(parse_range("items=0-1", 100), None);
+        assert_eq!(parse_range("bytes=0-1,5-6", 100), None);
+    }
+
+    #[test]
+    fn replacing_a_shot_keeps_the_old_files() {
+        let d = tmp("shot");
+        let (img, vid) = (d.join(video::SUBS[2]), d.join(video::SUBS[3]));
+        fs::create_dir_all(&img).unwrap();
+        fs::create_dir_all(&vid).unwrap();
+        fs::write(img.join("shot-3.png"), "paid image").unwrap();
+        fs::write(vid.join("clip-3.mp4"), "flow clip").unwrap();
+        replace_shot_file(&d, "3", &vid.join("shot-3.mp4"), b"new").unwrap();
+        assert_eq!(fs::read(vid.join("shot-3.mp4")).unwrap(), b"new");
+        assert_eq!(fs::read(img.join("_removed/shot-3.png")).unwrap(), b"paid image");
+        assert_eq!(fs::read(vid.join("_replaced/clip-3.mp4")).unwrap(), b"flow clip");
+        assert!(!img.join("shot-3.png").exists() && !vid.join("clip-3.mp4").exists());
+        // Same name again: the first attachment is kept too.
+        replace_shot_file(&d, "3", &vid.join("shot-3.mp4"), b"newer").unwrap();
+        assert_eq!(fs::read(vid.join("_removed/shot-3.mp4")).unwrap(), b"new");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// Runs the real request handler on a free port, with its own data folder.
+    fn serve(dir: &Path) -> String {
+        let server = Server::http("127.0.0.1:0").unwrap();
+        let port = server.server_addr().to_ip().unwrap().port();
+        let dir = dir.to_path_buf();
+        std::thread::spawn(move || {
+            let (cfg, seen) = (Mutex::new(Config::default()), AtomicU64::new(0));
+            for req in server.incoming_requests() {
+                handle(req, port, &cfg, &dir, &seen);
+            }
+        });
+        format!("http://127.0.0.1:{port}")
+    }
+
+    fn call(method: &str, url: &str, body: &[u8]) -> (u16, Value) {
+        let agent = ureq::AgentBuilder::new().try_proxy_from_env(false).build();
+        let r = match agent.request(method, url).set("X-Terra", "1").send_bytes(body) {
+            Ok(r) | Err(ureq::Error::Status(_, r)) => r,
+            Err(e) => panic!("{e}"),
+        };
+        (r.status(), r.into_json().unwrap_or(Value::Null))
+    }
+
+    #[test]
+    fn restore_keeps_a_copy_and_brings_back_every_setting() {
+        let dir = tmp("restore");
+        let base = serve(&dir);
+        let save = json!({"key": "work", "value": {"at": 1, "data": {"v1": {"topic": "now"}}}}).to_string();
+        assert_eq!(call("POST", &format!("{base}/api/last"), save.as_bytes()).0, 200);
+        let backup = json!({
+            "app": "terra-studio", "version": 2,
+            "settings": {"eleven_model": "eleven_v3", "gemini_tts_model": "gemini-tts-x", "voicestudio_model": "vs1", "effort": "high"},
+            "last": {"work": {"at": 2, "data": {"v1": {"topic": "restored"}}}}
+        });
+        assert_eq!(call("POST", &format!("{base}/api/restore"), backup.to_string().as_bytes()).0, 200);
+        assert_eq!(call("GET", &format!("{base}/api/last"), b"").1["work"]["data"]["v1"]["topic"], "restored");
+        let set = call("GET", &format!("{base}/api/backup"), b"").1["settings"].clone();
+        assert_eq!(set["eleven_model"], "eleven_v3");
+        assert_eq!(set["gemini_tts_model"], "gemini-tts-x");
+        assert_eq!(set["voicestudio_model"], "vs1");
+        let old = fs::read_dir(store::backups_dir(&dir)).unwrap().flatten().find(|e| e.file_name().to_string_lossy().starts_with("last-before-restore-")).unwrap();
+        assert!(fs::read_to_string(old.path()).unwrap().contains("now"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn saving_more_than_two_megabytes_works() {
+        let dir = tmp("big");
+        let base = serve(&dir);
+        let big = json!({"key": "work", "value": {"at": 1, "data": {"v1": {"notes": "x".repeat(3 * 1024 * 1024)}}}}).to_string();
+        assert_eq!(call("POST", &format!("{base}/api/last"), big.as_bytes()).0, 200);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_refused_thumbnail_leaves_the_old_one() {
+        let dir = tmp("thumb");
+        let base = serve(&dir);
+        let url = format!("{base}/api/thumb?id=v1");
+        assert_eq!(call("POST", &url, b"\x89PNG\r\n\x1a\n0000").0, 200);
+        assert_eq!(call("POST", &url, b"this is a text file").0, 400);
+        assert!(dir.join("thumbs/v1.png").exists());
+        assert_eq!(call("POST", &url, &[0xFF, 0xD8, 0xFF, 0xE0, 0, 0, 0, 0, 0, 0, 0, 0]).0, 200);
+        assert!(dir.join("thumbs/v1.jpg").exists() && !dir.join("thumbs/v1.png").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn media_is_sent_in_parts() {
+        let dir = tmp("media");
+        let f = dir.join("a.mp3");
+        fs::write(&f, (0..=255u8).cycle().take(100_000).collect::<Vec<_>>()).unwrap();
+        let server = Server::http("127.0.0.1:0").unwrap();
+        let url = format!("http://127.0.0.1:{}/", server.server_addr().to_ip().unwrap().port());
+        let t = std::thread::spawn(move || {
+            for _ in 0..2 {
+                respond_media(server.recv().unwrap(), &f, "audio/mpeg");
+            }
+        });
+        let agent = ureq::AgentBuilder::new().try_proxy_from_env(false).build();
+        let r = agent.get(&url).set("Range", "bytes=99990-").call().unwrap();
+        assert_eq!((r.status(), r.header("Content-Range")), (206, Some("bytes 99990-99999/100000")));
+        let mut got = Vec::new();
+        r.into_reader().read_to_end(&mut got).unwrap();
+        assert_eq!(got, (0..=255u8).cycle().take(100_000).skip(99_990).collect::<Vec<_>>());
+        let r = agent.get(&url).call().unwrap();
+        assert_eq!((r.status(), r.header("Content-Length"), r.header("Accept-Ranges")), (200, Some("100000"), Some("bytes")));
+        t.join().unwrap();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn older_claude_choices_move_to_the_current_models() {
+        assert_eq!(current_model("claude-opus-5-5"), "claude-opus-5-6");
+        assert_eq!(current_model("claude-sonnet-5-5"), "claude-sonnet-5-6");
+        assert!(MODELS.iter().all(|m| current_model(m) == *m));
+        let mut c = Config::default();
+        restore_settings(&mut c, &json!({"model": "claude-opus-5-5"}));
+        assert_eq!(c.model, "claude-opus-5-6");
     }
 
     #[test]
@@ -8776,7 +9135,7 @@ mod tests {
         assert_eq!(iso_date("2024-08-25"), "2024-08-25");
         assert_eq!(
             date_range("Content 2024-08-25_2026-11-07 My Channel.zip").as_deref(),
-            Some("2024-08-25 sampai 2026-11-07")
+            Some("2024-08-25 to 2026-11-07")
         );
         assert_eq!(percent_decode("Content%202024.zip"), "Content 2024.zip");
         assert_eq!(iso_date("2024-08-2é"), "");
@@ -8794,7 +9153,7 @@ mod youtube {
     use std::collections::hash_map::RandomState;
     use std::hash::{BuildHasher, Hasher};
 
-    const SCOPES: &str = "https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.force-ssl https://www.googleapis.com/auth/yt-analytics.readonly https://www.googleapis.com/auth/yt-analytics-monetary.readonly";
+    const SCOPES: &str = "https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly https://www.googleapis.com/auth/yt-analytics-monetary.readonly";
     static STATE: Mutex<String> = Mutex::new(String::new());
 
     fn agent() -> ureq::Agent {
@@ -8904,149 +9263,6 @@ mod youtube {
             &[("refresh_token", &c.yt_refresh), ("client_id", &c.yt_client_id), ("client_secret", &c.yt_secret), ("grant_type", "refresh_token")],
         )?;
         v["access_token"].as_str().map(String::from).ok_or_else(|| "Google gave no access token.".into())
-    }
-
-    fn upload_agent() -> ureq::Agent {
-        ureq::AgentBuilder::new()
-            .timeout_connect(Duration::from_secs(30))
-            .timeout_read(Duration::from_secs(600))
-            .timeout_write(Duration::from_secs(1800))
-            .try_proxy_from_env(true)
-            .build()
-    }
-
-    /// Uploads a local video file to YouTube as a Private or Unlisted draft via resumable upload,
-    /// then optionally attaches a thumbnail and English .srt caption track.
-    pub fn upload_draft(
-        c: &Config,
-        video_path: &Path,
-        title: &str,
-        description: &str,
-        tags: &[String],
-        privacy: &str,
-        thumb_path: Option<&Path>,
-        srt_path: Option<&Path>,
-    ) -> Result<Value, String> {
-        let token = access_token(c)?;
-        let len = fs::metadata(video_path).map_err(|e| format!("Could not read video file: {e}"))?.len();
-        if len == 0 {
-            return Err("The video file is empty.".into());
-        }
-        let mime = if video_path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("mov")) {
-            "video/quicktime"
-        } else {
-            "video/mp4"
-        };
-        let meta = json!({
-            "snippet": {
-                "title": title.chars().take(100).collect::<String>(),
-                "description": description.chars().take(5000).collect::<String>(),
-                "tags": tags,
-                "categoryId": "27"
-            },
-            "status": {
-                "privacyStatus": privacy,
-                "selfDeclaredMadeForKids": false
-            }
-        });
-        let init = upload_agent()
-            .post("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status")
-            .set("Authorization", &format!("Bearer {token}"))
-            .set("X-Upload-Content-Length", &len.to_string())
-            .set("X-Upload-Content-Type", mime)
-            .send_json(meta);
-        let location = match init {
-            Ok(r) => r.header("location").map(String::from)
-                .ok_or_else(|| "YouTube did not return an upload session URL.".to_string())?,
-            Err(ureq::Error::Status(403, r)) => {
-                let body = r.into_string().unwrap_or_default();
-                if body.to_lowercase().contains("insufficient") || body.to_lowercase().contains("scope") {
-                    return Err("Your YouTube connection was read-only. Go to Settings > YouTube and click Connect YouTube once to allow draft uploads.".into());
-                }
-                return Err(friendly(403, &body));
-            }
-            Err(ureq::Error::Status(code, r)) => return Err(friendly(code, &r.into_string().unwrap_or_default())),
-            Err(e) => return Err(friendly(0, &e.to_string())),
-        };
-
-        let file = fs::File::open(video_path).map_err(|e| format!("Could not open video file: {e}"))?;
-        let put = upload_agent()
-            .put(&location)
-            .set("Authorization", &format!("Bearer {token}"))
-            .set("Content-Type", mime)
-            .set("Content-Length", &len.to_string())
-            .send(file);
-        let uploaded: Value = match put {
-            Ok(r) => r.into_json().map_err(|e| format!("Invalid upload response: {e}"))?,
-            Err(ureq::Error::Status(code, r)) => return Err(friendly(code, &r.into_string().unwrap_or_default())),
-            Err(e) => return Err(friendly(0, &e.to_string())),
-        };
-        let video_id = uploaded["id"].as_str().unwrap_or("").trim().to_string();
-        if video_id.is_empty() {
-            return Err("YouTube upload finished but returned no video ID.".into());
-        }
-
-        let mut warnings: Vec<String> = Vec::new();
-        let mut thumbnail_ok = false;
-        if let Some(tp) = thumb_path {
-            if let Ok(bytes) = fs::read(tp) {
-                let tmime = if tp.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("png")) {
-                    "image/png"
-                } else {
-                    "image/jpeg"
-                };
-                match upload_agent()
-                    .post(&format!("https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId={}&uploadType=media", enc(&video_id)))
-                    .set("Authorization", &format!("Bearer {token}"))
-                    .set("Content-Type", tmime)
-                    .send_bytes(&bytes)
-                {
-                    Ok(_) => thumbnail_ok = true,
-                    Err(ureq::Error::Status(code, r)) => warnings.push(format!("Thumbnail skipped (HTTP {code}): {}", r.into_string().unwrap_or_default().chars().take(120).collect::<String>())),
-                    Err(e) => warnings.push(format!("Thumbnail skipped: {e}")),
-                }
-            }
-        }
-
-        let mut captions_ok = false;
-        if let Some(sp) = srt_path {
-            if let Ok(srt_bytes) = fs::read(sp) {
-                let boundary = format!("terra_srt_{}", now());
-                let meta_json = json!({
-                    "snippet": {
-                        "videoId": video_id,
-                        "language": "en",
-                        "name": "English",
-                        "isDraft": false
-                    }
-                })
-                .to_string();
-                let mut body = Vec::with_capacity(srt_bytes.len() + 512);
-                body.extend_from_slice(format!("--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{meta_json}\r\n--{boundary}\r\nContent-Type: application/octet-stream\r\n\r\n").as_bytes());
-                body.extend_from_slice(&srt_bytes);
-                body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
-                match upload_agent()
-                    .post("https://www.googleapis.com/upload/youtube/v3/captions?uploadType=multipart&part=snippet")
-                    .set("Authorization", &format!("Bearer {token}"))
-                    .set("Content-Type", &format!("multipart/related; boundary={boundary}"))
-                    .send_bytes(&body)
-                {
-                    Ok(_) => captions_ok = true,
-                    Err(ureq::Error::Status(code, r)) => warnings.push(format!("Captions skipped (HTTP {code}): {}", r.into_string().unwrap_or_default().chars().take(120).collect::<String>())),
-                    Err(e) => warnings.push(format!("Captions skipped: {e}")),
-                }
-            }
-        }
-
-        Ok(json!({
-            "video_id": video_id,
-            "studio_url": format!("https://studio.youtube.com/video/{video_id}/edit"),
-            "watch_url": format!("https://youtu.be/{video_id}"),
-            "privacy": privacy,
-            "thumbnail_ok": thumbnail_ok,
-            "captions_ok": captions_ok,
-            "warnings": warnings
-        }))
     }
 
     /// Days since 1970-01-01 -> "YYYY-MM-DD" (proleptic Gregorian).
@@ -9393,7 +9609,7 @@ mod youtube {
         data["videos"] = json!(videos);
         data["totals"] = totals;
         data["currency"] = json!("IDR");
-        data["range"] = json!(format!("{start} sampai {end}"));
+        data["range"] = json!(format!("{start} to {end}"));
         data["imported_at"] = json!(now() * 1000);
         data["source"] = json!("youtube-api");
         data["reach"] = reach_state;

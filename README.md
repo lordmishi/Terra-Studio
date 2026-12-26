@@ -4,14 +4,15 @@ Aplikasi desktop Windows (Rust) untuk kreator YouTube dokumenter: perencanaan to
 
 > **Catatan:** Semua screenshot di bawah menggunakan **data sampel sintetis** (*Prehistory Sample Channel*) dan tidak menyertakan data channel atau kunci API pribadi apa pun.
 
-## Tampilan Aplikasi (v7.1.0)
+## Tampilan Aplikasi (v7.2.1)
 
 ### Fitur Terbaru (v7.0 – v7.1)
 - **Fix Voice Terpotong di Tengah Paragraf:** Penggabungan chunk MP3 kini membersihkan header ID3v2/ID3v1 serta frame metadata Xing/Info/VBRI di semua engine TTS, ukuran chunk Gemini TTS diturunkan ke 900 karakter, dilengkapi deteksi otomatis + *auto-retry* jika chunk terpotong, serta `silenceremove` yang lebih aman (`-48dB` + `stop_silence=0.35s`).
 - **Pronunciation Dictionary (Settings → Voice over):** Kamus pelafalan (`Term = Phonetic`) otomatis sebelum teks dikirim ke ElevenLabs, Gemini TTS, maupun VoiceStudio tanpa mengubah naskah atau subtitle.
 - **Patch Audio per Kalimat / Paragraf:** Re-voice satu kalimat/paragraf bermasalah lalu sambung otomatis ke file act via FFmpeg tanpa mengulang 1 act penuh.
 - **ElevenLabs SFX Generator & Sound Library Preview:** Generate efek suara langsung ke folder `Sound library` dan dengarkan preview langsung di tab Editing.
-- **Direct YouTube Draft Upload:** Upload video `.mp4`/`.mov` langsung sebagai *Private/Unlisted Draft* lengkap dengan judul, deskripsi, tags, thumbnail, dan subtitle `.srt`.
+- **Infographics page:** Describe the infographic you want, Claude makes it, and you save it as a picture, a video or a transparent overlay for Premiere.
+- **Manual upload:** Copy buttons for the title, description and tags in the Upload step; you upload the video yourself in YouTube Studio.
 - **Backup & Restore Lengkap:** Ekspor/impor profil, data Studio, kalender, hasil AI, serta kamus pelafalan dan preferensi voice (tanpa mengekspor API key rahasia).
 
 ### Dashboard (Light & Dark Look)

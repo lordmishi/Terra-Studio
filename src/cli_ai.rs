@@ -596,7 +596,8 @@ pub fn generate_claude(model_override: &str, prompt: &str, test: bool) -> (u16, 
         return (400, json!({"error": "Claude CLI was not found on this PC. Install Claude Code (npm i -g @anthropic-ai/claude-code) and run 'claude auth login' once."}));
     };
     let args = claude_args(model_override, test);
-    let timeout = if test { 90 } else { 360 };
+    // Writing an infographic can take several minutes.
+    let timeout = if test { 90 } else { 600 };
     match run_piped(&exe, &[], &args, prompt, timeout, "Claude CLI", "claude_cli", &[]) {
         Ok(text) => {
             let m = if model_override.trim().is_empty() { "Claude CLI (default)" } else { model_override.trim() };
