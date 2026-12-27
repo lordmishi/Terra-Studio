@@ -21,7 +21,7 @@
     <div class="rail-sp"></div>
     <button type="button" class="rail-plus" id="rail-plus" aria-label="New video plan" data-tip="New video"><i aria-hidden="true">+</i><span>New video</span></button>
     <button type="button" class="skin" id="skin-tog" role="switch" aria-checked="false" aria-label="Charcoal theme" data-tip="Switch Forest / Charcoal"><u aria-hidden="true"><i class="sun"><svg viewBox="0 0 14 14"><path d="M7 1.5c2.8 1.9 4.2 4.3 4.2 6.6A4.2 4.2 0 1 1 2.8 8.1C2.8 5.8 4.2 3.4 7 1.5"/><path d="M7 5v6.5"/></svg></i><i class="moon"><svg viewBox="0 0 14 14"><path d="M12.25 8.4A5.6 5.6 0 0 1 5.6 1.75a5.6 5.6 0 1 0 6.65 6.65"/></svg></i></u><span id="skin-name">Forest</span></button>
-    <p class="ver">v7.7.0</p>
+    <p class="ver">v7.7.1</p>
   </aside>
   <aside class="side" aria-label="Calendar and schedule">
     <div class="box calw">
@@ -2258,7 +2258,7 @@ function tlEdit(id,P,S){const w=work(id),p=plans().find(x=>x.id===id);if(!w.fold
         <button type="button" class="btn ghost sm" data-tl-check${!ready||TL.run[ck]?" disabled":""}>${cr?"Check again":"Check clips"}</button>${tlSt(ck)}
         ${cr?`<p class="note">${cr.clips.length?`${plural(cr.clips.length,"clip")} checked, ${bad.length?`<b class="err">${plural(bad.length,"problem")}</b>`:"no problems"}.`:"No clips in 04 Video clips or 05 Infographics yet."}</p>
         <ul class="tl-grid">${cr.clips.map(c=>`<li${c.problem?' class="bad"':""}>${c.thumb?`<img src="${esc(c.thumb)}" alt="" loading="lazy">`:`<span class="tl-noimg" aria-hidden="true">?</span>`}<b>${esc(c.file)}</b><small>${c.problem?esc(c.problem):`${c.seconds} s · ${c.width}×${c.height}${c.audio?" · sound":""}`}</small></li>`).join("")}</ul>`:""}</div>
-      <div><h4>Make a Short from the finished video</h4><p class="note">Export the finished video from Premiere into 08 Premiere (H.264). The app cuts a part, fills a 9:16 frame with the middle of the picture, and adds big captions from Whisper. Saved in 07 Upload. About 2 to 5 minutes.</p>
+      <div><h4>Make a Short from the finished video</h4><p class="note">Export the finished video from Premiere into 08 Premiere (H.264). The app cuts a part, fills a 9:16 frame where the AI sees the animal, and adds big captions from Whisper. Saved in 07 Upload. About 2 to 5 minutes.</p>
         ${!exports.length?`<p class="note"><b>No export in 08 Premiere yet.</b> <button type="button" class="linkish" data-tl-rescan-ed>Look again</button></p>`:`<div class="tl-form">
           <label>Video<select data-tl-sh="file">${exports.map(x=>`<option${x===o.file?" selected":""}>${esc(x)}</option>`).join("")}</select></label>
           <label>Start at<select data-tl-sh="start">${sugg.map(([v,l])=>`<option value="${v}"${v===o.start?" selected":""}>${esc(l)}</option>`).join("")}<option value="custom"${o.start==="custom"?" selected":""}>Other time…</option></select></label>
@@ -2321,14 +2321,14 @@ document.addEventListener("click",e=>{const t=e.target.closest?.("button");if(!t
     const start=o.start==="custom"?tlAt(o.at):+o.start;if(start==null){TL.res[k]={error:"Type the start time as m:ss, for example 4:20."};tlPaint(k);return}
     const scText=(()=>{const n=narrOf(id);return n?narrText(n):""})();
     const vocab=plans().map(p=>`${work(p.id).topic||""} ${p.title||""}`).join(" ").slice(0,4000);
-    tlGo(k,{_id:id,kind:"short",folder:w.folder,file:o.file,start,seconds:+o.len,style:o.style||"kinetic",title:o.title,script:scText,vocab},r=>({msg:`Saved as ${r.file} in 07 Upload.${r.captions?"":" It has no captions: "+(r.note||"Whisper did not run.")}`}),tlRe);return}
+    tlGo(k,{_id:id,kind:"short",folder:w.folder,file:o.file,start,seconds:+o.len,style:o.style||"kinetic",title:o.title,script:scText,vocab},r=>({msg:`Saved as ${r.file} in 07 Upload.${r.note?" "+r.note:""}`}),tlRe);return}
   if(t.hasAttribute("data-tl-ytshort")){const id=ED.id,w=work(id),yo=TL.yt||{};const k=tlKey(id,"ytshort");
     const vid=(yo.video&&yo.video!=="__url")?yo.video:(yo.url||"");
     if(!vid.trim()){TL.res[k]={error:"Choose a YouTube video or paste a YouTube URL."};tlPaint(k);return}
     const start=tlAt(yo.at||"0:00");if(start==null){TL.res[k]={error:"Type the start time as m:ss, for example 0:30."};tlPaint(k);return}
     const scText=(()=>{const n=narrOf(id);return n?narrText(n):""})();
     const vocab=plans().map(p=>`${work(p.id).topic||""} ${p.title||""}`).join(" ").slice(0,4000);
-    tlGo(k,{_id:id,kind:"ytshort",folder:w.folder,video:vid.trim(),start,seconds:+yo.len||45,style:yo.style||"kinetic",title:yo.title||"",script:scText,vocab},r=>({msg:`Saved as ${r.file} in ${w.folder?"07 Upload":"Shorts"}.${r.captions?"":" No captions: "+(r.note||"Whisper did not run.")}`}),tlRe);return}});
+    tlGo(k,{_id:id,kind:"ytshort",folder:w.folder,video:vid.trim(),start,seconds:+yo.len||45,style:yo.style||"kinetic",title:yo.title||"",script:scText,vocab},r=>({msg:`Saved as ${r.file} in ${w.folder?"07 Upload":"Shorts"}.${r.note?" "+r.note:""}`}),tlRe);return}});
 async function makePack(revoice){const f=lastNarr;if(!f||PK.run||!ownScript(f))return null;const id=mkId(),s=pkState(f,revoice),{w,p,acts}=s,n=acts.length,thumb=mkPlan()?.thumb?id:"";
   const fail=msg=>{PK={run:false,at:-1,msg,err:true,id,stop:false};pkRender(lastNarr);return null};
   if(acts.some(a=>!a.text))return fail("The script is empty.");
@@ -6200,7 +6200,7 @@ function cutPost(c,o){return {id:socUid("sp"),videoId:c.id,yt:c.yt,film:c.title,
 function cutComment(p){const t=String(p?.firstComment||""),id=p?.yt||cutYt(plans().find(x=>x.id===p?.videoId))?.id;return t&&id&&!/https?:|youtu/i.test(t.replace(/YouTube/gi,""))?`${t} https://youtu.be/${id}`:t}
 async function cutMake(src,i){const c=cutAll()[src],m=c?.parts[i],k=cutKey(src,i);if(!m||TL.run[k])return false;
   const n=c.id?narrOf(c.id):null,vocab=[c.title,...plans().map(p=>`${work(p.id).topic||""} ${p.title||""}`)].join(" ").slice(0,4000);
-  await tlGo(k,{_id:c.folder?c.id:"",kind:c.yt?"ytshort":"short",folder:c.folder,file:c.file,video:c.yt,start:m.s,seconds:+(m.e-m.s).toFixed(2),style:"kinetic",title:m.top,name:m.name,end:`The full film: ${socBrand()}`,script:n?narrText(n):"",vocab},r=>({msg:r.captions?"":"It has no captions: "+(r.note||"Whisper did not run.")}),cutPaint);
+  await tlGo(k,{_id:c.folder?c.id:"",kind:c.yt?"ytshort":"short",folder:c.folder,file:c.file,video:c.yt,start:m.s,seconds:+(m.e-m.s).toFixed(2),style:"kinetic",title:m.top,name:m.name,end:`The full film: ${socBrand()}`,say:m.say,topic:c.topic,script:n?narrText(n):"",vocab},r=>({msg:r.note||""}),cutPaint);
   const f=TL.res[k]?.data?.file;if(!f)return false;
   const again=m.media;m.media=(c.folder?c.folder+"/07 Upload/":"Shorts/")+f;
   const posts=socPosts();

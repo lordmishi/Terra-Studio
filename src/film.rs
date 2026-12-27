@@ -16,7 +16,7 @@ use std::sync::Mutex;
 const W: usize = 1920;
 const H: usize = 1080;
 /// The AI clips are 24 fps, so the film is too.
-const FPS: usize = 24;
+pub(crate) const FPS: usize = 24;
 /// Frames one shot takes to melt into the next.
 const MELT: usize = 9;
 /// Stills are kept larger than the frame, so a slow zoom stays sharp.

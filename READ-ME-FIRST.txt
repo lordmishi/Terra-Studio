@@ -1,8 +1,8 @@
-TERRA STUDIO 7.7.0 (Windows 10/11, 64-bit)
+TERRA STUDIO 7.7.1 (Windows 10/11, 64-bit)
 ==========================================
 
 INSTALL
-Easiest: double-click TerraStudio-Setup-7.7.0.exe, then Next and Install.
+Easiest: double-click TerraStudio-Setup-7.7.1.exe, then Next and Install.
 No admin rights needed. A "Terra Studio" shortcut appears in the Start
 Menu and on the desktop. Uninstall through Settings > Apps.
 Zip version (no install): click "Extract all" first; do not run
@@ -13,7 +13,7 @@ Run the new installer, or extract the new zip and open TerraStudio.exe.
 If the old version is still running, the new one closes it. Your data and
 settings are kept (they live in %APPDATA%\TerraStudio).
 
-NEW IN 7.7.0
+NEW IN 7.7.1
 - Shorts and posts from one film (Social > Growth Planner > Find the best
   parts). Replaces the 7-day pack and the promo pack.
   * Works with a finished film and with your published YouTube videos, the
@@ -26,12 +26,15 @@ NEW IN 7.7.0
     YouTube lets you do this only in YouTube Studio.
   * On Facebook the first comment gets the link to the film once it is
     public. For a scheduled post, press Send First Comment when it is live.
-  * Vertical video shows the middle of the picture, so watch the sides.
+  * AI looks where the animal is in every shot, so it stays in the upright
+    picture. Maps and comparisons are shown in full. Without an AI that can
+    look at pictures, a Short shows the middle.
 - Facebook's AI label: on by default when you post from the app. Since
   December 2026 Facebook shows realistic AI pictures and videos without it
   only to people who already follow the Page.
 - FB Monetization Goal shows Facebook's own rules instead of a percentage.
-- Fixed: a Short could lose its title, and a pasted YouTube link could be
+- Fixed: captions broke rare words into pieces and got names wrong, a Short
+  could lose its title, and a pasted YouTube link could be
   ignored.
 
 NEW IN 7.6.3

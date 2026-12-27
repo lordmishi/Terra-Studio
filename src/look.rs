@@ -83,7 +83,7 @@ fn ask(topic: &str, names: &[String]) -> String {
     )
 }
 
-type See<'a> = &'a (dyn Fn(&Path, &str, &str) -> Result<Value, String> + Sync);
+pub type See<'a> = &'a (dyn Fn(&Path, &str, &str) -> Result<Value, String> + Sync);
 
 /// A file of the video that still has to be looked at.
 struct Todo {
@@ -184,6 +184,123 @@ fn on_sheets(b: &Path, id: u64, what: &str, (from, to): (f64, f64), cols: usize,
 /// A text from the AI or the page on one line, cut to `max` characters.
 fn line(v: &Value, max: usize) -> String {
     v.as_str().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ").chars().take(max).collect()
+}
+
+/// The size at which shots are told apart, and how many pictures of a Short the AI looks at.
+const TINY: (usize, usize) = (64, 36);
+const AIMS: usize = 36;
+
+/// The shots of a video as [start, end], found where the picture changes a lot within 0.4 seconds. That covers cuts and dissolves.
+fn shots(pics: &[Vec<u8>], fps: f64) -> Vec<(f64, f64)> {
+    let gap = (fps * 0.4).round() as usize;
+    let far = |i: usize| pics[i].iter().zip(&pics[i - gap]).map(|(&a, &b)| a.abs_diff(b) as u64).sum::<u64>() as f64 / pics[i].len() as f64 > 16.0;
+    let (mut cuts, mut i) = (vec![0.0], gap);
+    while i < pics.len() {
+        if !far(i) {
+            i += 1;
+            continue;
+        }
+        let from = i;
+        while i < pics.len() && far(i) {
+            i += 1;
+        }
+        let at = ((from + i - 1) as f64 / 2.0 - gap as f64 / 2.0 + 0.5).round() / fps;
+        if at - cuts.last().unwrap() >= 0.5 {
+            cuts.push(at);
+        }
+    }
+    let end = pics.len() as f64 / fps;
+    cuts.iter().enumerate().map(|(k, &a)| (a, cuts.get(k + 1).copied().unwrap_or(end))).collect()
+}
+
+/// Ten columns, so the AI can say where something is.
+fn columns(p: &mut Pic) {
+    for k in 1..10 {
+        let x = p.w * k / 10;
+        for row in p.y.chunks_mut(p.w) {
+            row[x] = if row[x] > 120 { 20 } else { 230 };
+        }
+    }
+}
+
+fn ask_aim(topic: &str, n: usize) -> String {
+    let topic = if topic.is_empty() { "prehistoric animals" } else { topic };
+    format!(
+        "This sheet holds {n} numbered pictures from a documentary about {topic}. The number of a picture is above its top left corner. They are read from left to right, top to bottom. Thin lines split every picture into ten equal columns, at 10, 20, 30 and so on up to 90 percent of its width.\n\
+        The film becomes an upright video that shows only a strip of each picture, about three columns wide. Say where the strip has to be, so that the viewer sees what the picture is about. For each picture give:\n\
+        - what: its main subject in a few words. That is the animal it is about, or without an animal the person or thing.\n\
+        - head: the left and right edge of the subject's head in percent of the picture's width, or null when there is no head.\n\
+        - body: the left and right edge of the whole subject, or null when the picture is only a landscape.\n\
+        - wide: true only for a map, chart, table, size comparison or large text that makes no sense when its sides are cut off.\n\
+        Return ONLY valid JSON: {{\"pictures\":[{{\"n\":1,\"what\":\"a bear walking to the left\",\"head\":[22,34],\"body\":[22,71],\"wide\":false}}]}} with all {n} pictures."
+    )
+}
+
+/// The middle of the strip as a part of the width: the whole subject when it fits, else its head with as much of the body as there is room for.
+fn strip(p: &Value) -> Option<f64> {
+    let span = |v: &Value| Some((v[0].as_f64()?, v[1].as_f64()?)).filter(|(a, b)| a < b && *a >= 0.0 && *b <= 100.0);
+    const HALF: f64 = 14.5;
+    let mid = |(a, b): (f64, f64)| (a + b) / 2.0;
+    let x = match (span(&p["head"]), span(&p["body"])) {
+        (Some(h), Some(b)) if h.1 - h.0 < 2.0 * HALF => mid(b).clamp(h.1 - HALF, h.0 + HALF),
+        (Some(h), _) => mid(h),
+        (None, Some(b)) => mid(b),
+        _ => return None,
+    };
+    Some((x / 100.0).clamp(0.0, 1.0))
+}
+
+/// Finds what an upright video has to show of each shot in a wide one. Gives back the shots as {from, to, wide, at: [[second, middle], …]},
+/// and why the AI could not help. A shot without an answer shows its middle.
+pub fn aim(b: &Path, id: u64, clip: &Path, secs: f64, topic: &str, see: See) -> (Vec<Value>, String) {
+    let Some(i) = info(b, clip) else { return (Vec::new(), String::new()) };
+    say(id, "Finding the shots".into(), 2.0);
+    let mut pics = Vec::new();
+    if let Some(mut f) = Frames::open(b, clip, 0.0, &fill(TINY.0, TINY.1, i.matrix), TINY, false, false) {
+        while let Some(p) = f.next() {
+            pics.push(p.y);
+        }
+    }
+    let list = shots(&pics, crate::film::FPS as f64);
+    if pics.is_empty() {
+        return (Vec::new(), String::new());
+    }
+    // One look for a short shot, and one for every 3 seconds of a longer one, because the animal walks.
+    let mut looks: Vec<(usize, f64)> = Vec::new();
+    for (k, &(a, z)) in list.iter().enumerate() {
+        let n = ((z - a) / 3.0).ceil().max(1.0);
+        looks.extend((0..n as usize).map(|q| (k, a + (z - a) * (q as f64 + 0.5) / n)));
+    }
+    looks.truncate(AIMS);
+    let mut good = Vec::new();
+    for &(k, t) in &looks {
+        if let Some(mut p) = Frames::open(b, clip, t.min(secs - 0.1).max(0.0), &fill(CELL.0, CELL.1, i.matrix), CELL, false, true).and_then(|mut f| f.next()) {
+            columns(&mut p);
+            good.push((k, t, p));
+        }
+    }
+    let sets: Vec<_> = good.chunks(PER_SHEET).collect();
+    let sheets: Vec<_> = sets.iter().map(|set| (set.iter().enumerate().map(|(i, x)| (i + 1, x.2.clone())).collect(), ask_aim(&line(&json!(topic), 120), set.len()))).collect();
+    let (answers, error) = on_sheets(b, id, "The AI is looking where the animal is", (3.0, 10.0), COLS, &sheets, see);
+    let mut found: Vec<(Vec<(f64, f64)>, usize)> = vec![(Vec::new(), 0); list.len()];
+    for (n, answer) in answers {
+        for p in answer["pictures"].as_array().into_iter().flatten() {
+            let Some((k, t, _)) = (p["n"].as_u64().unwrap_or(0) as usize).checked_sub(1).and_then(|i| sets[n].get(i)) else { continue };
+            found[*k].1 += usize::from(p["wide"] == true);
+            if let Some(x) = strip(p) {
+                found[*k].0.push((*t, x));
+            }
+        }
+    }
+    let out = list
+        .iter()
+        .zip(found)
+        .map(|(&(from, to), (mut at, wide))| {
+            at.sort_by(|a, b| a.0.total_cmp(&b.0));
+            json!({"from": from, "to": to, "wide": wide > 0 && wide * 2 >= looks.iter().filter(|l| list[l.0] == (from, to)).count(), "at": at.iter().map(|x| json!([x.0, x.1])).collect::<Vec<_>>()})
+        })
+        .collect();
+    (out, error)
 }
 
 /// Describes the pictures of `v.files` that are new or changed since `v.have`. Pictures that no program here can read come back in `bad`.
@@ -423,6 +540,27 @@ pub fn check(b: &Path, id: u64, d: &Path, v: &Value, see: See) -> Result<Value, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_upright_video_follows_the_animal() {
+        // Two plain shots with a hard cut after 2 seconds, then a dissolve of 12 frames around second 4.
+        let pic = |y: u8| vec![y; 64 * 36];
+        let mut pics = vec![pic(40); 60];
+        pics.extend(vec![pic(120); 54]);
+        pics.extend((0..12).map(|i| pic(120 + i * 8)));
+        pics.extend(vec![pic(216); 60]);
+        let s = shots(&pics, 30.0);
+        assert_eq!(s.len(), 3, "{s:?}");
+        assert!((s[1].0 - 2.0).abs() < 0.05 && (s[2].0 - 4.0).abs() < 0.15 && s[0].0 == 0.0 && (s[2].1 - 6.2).abs() < 0.01, "{s:?}");
+        let at = |v: Value| strip(&v).map(|x| (x * 1000.0).round());
+        // It fits: the middle of the body. It does not: the head stays in, towards the body.
+        assert_eq!(at(json!({"head": [40, 48], "body": [40, 64]})), Some(520.0));
+        assert_eq!(at(json!({"head": [10, 20], "body": [10, 90]})), Some(245.0));
+        assert_eq!(at(json!({"head": [80, 92], "body": [30, 92]})), Some(775.0));
+        assert_eq!(at(json!({"head": null, "body": [60, 80]})), Some(700.0));
+        assert_eq!(at(json!({"head": null, "body": null})), None);
+        assert_eq!(at(json!({"head": [50, 20], "body": "left"})), None);
+    }
 
     fn plain(size: (usize, usize), y: u8) -> Pic {
         Pic { w: size.0, h: size.1, y: vec![y; size.0 * size.1], u: vec![128; size.0 * size.1 / 4], v: vec![128; size.0 * size.1 / 4], a: Vec::new() }

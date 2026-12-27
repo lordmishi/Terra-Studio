@@ -873,8 +873,8 @@ pub fn tool(app: &Path, c: &crate::Config, v: &Value) -> Result<u64, (u16, Strin
                 "check-pics" => crate::look::check(&b, id, &d, &v, &|dir, name, ask| crate::see(&c, dir, name, ask)),
                 "openings" => t_openings(&b, id, &v),
                 "words" => t_words(&b, id, &v),
-                "ytshort" => t_ytshort(&b, id, &d, has_folder, &v),
-                _ => t_short(&b, id, &d, &v),
+                "ytshort" => t_ytshort(&b, id, &d, has_folder, &v, &|dir, name, ask| crate::see(&c, dir, name, ask)),
+                _ => t_short(&b, id, &d, &v, &|dir, name, ask| crate::see(&c, dir, name, ask)),
             })
         };
         update(id, |j| {
@@ -1071,7 +1071,86 @@ fn listen(b: &Path, id: u64, src: &Path, what: &str) -> Result<Vec<(String, f64,
     })?;
     let v: Value = serde_json::from_slice(&fs::read(&js).map_err(|e| video::why(&e))?).map_err(|e| e.to_string())?;
     let _ = fs::remove_file(&js);
-    Ok(v.as_array().map(|a| a.iter().map(|w| (w["text"].as_str().unwrap_or("").to_string(), w["start"].as_f64().unwrap_or(0.0), w["end"].as_f64().unwrap_or(0.0))).collect()).unwrap_or_default())
+    Ok(whole_words(v.as_array().into_iter().flatten().map(|w| (w["text"].as_str().unwrap_or("").to_string(), w["start"].as_f64().unwrap_or(0.0), w["end"].as_f64().unwrap_or(0.0)))))
+}
+
+/// Whisper hands rare words over in pieces (" Mag", "ist", "ether", "ium"). Only a piece with a space in front starts a new word.
+fn whole_words(pieces: impl Iterator<Item = (String, f64, f64)>) -> Vec<(String, f64, f64)> {
+    let mut out: Vec<(String, f64, f64)> = Vec::new();
+    for (text, start, end) in pieces {
+        match out.last_mut() {
+            Some(last) if !text.starts_with(char::is_whitespace) => {
+                last.0.push_str(&text);
+                last.2 = end.max(last.2);
+            }
+            _ => out.push((text, start, end)),
+        }
+    }
+    out.retain_mut(|w| {
+        w.0 = w.0.trim().to_string();
+        !w.0.is_empty()
+    });
+    out
+}
+
+/// Gives the words of `say`, which are spelled right, the times at which Whisper heard them. None when too few of them were heard.
+fn on_time(say: &str, heard: &[(String, f64, f64)]) -> Option<Vec<(String, f64, f64)>> {
+    let want: Vec<&str> = say.split_whitespace().collect();
+    let (n, m) = (want.len(), heard.len());
+    if n == 0 || m == 0 || n > 600 || m > 600 {
+        return None;
+    }
+    // The best way to lay the two texts side by side; skipping a word on either side costs a little.
+    const SKIP: f64 = -0.35;
+    let (a, b): (Vec<String>, Vec<String>) = (want.iter().map(|w| norm(w)).collect(), heard.iter().map(|w| norm(&w.0)).collect());
+    let fit: Vec<Vec<f64>> = a.iter().map(|x| b.iter().map(|y| similar(x, y)).collect()).collect();
+    let mut best = vec![vec![0.0; m + 1]; n + 1];
+    for (i, row) in best.iter_mut().enumerate() {
+        row[0] = SKIP * i as f64;
+    }
+    for j in 0..=m {
+        best[0][j] = SKIP * j as f64;
+    }
+    for i in 1..=n {
+        for j in 1..=m {
+            best[i][j] = (best[i - 1][j - 1] + fit[i - 1][j - 1] * 1.6 - 0.6).max(best[i - 1][j] + SKIP).max(best[i][j - 1] + SKIP);
+        }
+    }
+    let mut at: Vec<Option<(f64, f64)>> = vec![None; n];
+    let (mut i, mut j, mut sure) = (n, m, 0);
+    while i > 0 && j > 0 {
+        if (best[i][j] - best[i - 1][j - 1] - fit[i - 1][j - 1] * 1.6 + 0.6).abs() < 1e-9 {
+            at[i - 1] = Some((heard[j - 1].1, heard[j - 1].2));
+            sure += usize::from(fit[i - 1][j - 1] >= 0.8);
+            (i, j) = (i - 1, j - 1);
+        } else if (best[i][j] - best[i - 1][j] - SKIP).abs() < 1e-9 {
+            i -= 1;
+        } else {
+            j -= 1;
+        }
+    }
+    if sure * 2 < n {
+        return None;
+    }
+    // Words that were not heard share the time between their neighbours.
+    let mut out: Vec<(String, f64, f64)> = Vec::with_capacity(n);
+    let mut i = 0;
+    while i < n {
+        if let Some((s, e)) = at[i] {
+            out.push((want[i].to_string(), s, e));
+            i += 1;
+            continue;
+        }
+        let k = (i..n).find(|&k| at[k].is_some()).unwrap_or(n);
+        let from = out.last().map_or(heard[0].1, |w| w.2);
+        let to = if k < n { at[k].unwrap().0.max(from) } else { heard[m - 1].2.max(from) };
+        let step = (to - from) / (k - i) as f64;
+        for (q, w) in want[i..k].iter().enumerate() {
+            out.push((w.to_string(), from + step * q as f64, from + step * (q + 1) as f64));
+        }
+        i = k;
+    }
+    Some(out)
 }
 
 fn phonetic_norm(s: &str) -> String {
@@ -1347,13 +1426,42 @@ fn t_names(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
     Ok(json!({"acts": out}))
 }
 
-fn t_short(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
+/// Draws the part in `seg` as an upright video with captions. Gives back the file, whether it has captions, and what went wrong on the way.
+/// `known` are the words of the part with their times, when they need no listening.
+fn upright(b: &Path, id: u64, seg: &Path, secs: f64, v: &Value, variant: usize, known: Vec<(String, f64, f64)>, see: crate::look::See) -> Result<(PathBuf, bool, String), String> {
+    let mut notes = Vec::new();
+    let words = if known.is_empty() {
+        // Captions are a bonus: without Whisper the Short is still made, just without them.
+        match listen(b, id, seg, "the part for captions") {
+            Ok(w) => on_time(v["say"].as_str().unwrap_or(""), &w).unwrap_or_else(|| snap_words_to_script(w, v["script"].as_str().unwrap_or(""), v["vocab"].as_str().unwrap_or(""))),
+            Err(e) => {
+                notes.push(format!("It has no captions: {e}"));
+                Vec::new()
+            }
+        }
+    } else {
+        known
+    };
+    let (shots, missed) = crate::look::aim(b, id, seg, secs, v["topic"].as_str().unwrap_or(""), see);
+    if !missed.is_empty() {
+        notes.push(format!("It shows the middle of the picture, because the AI could not look for the animal: {missed}"));
+    }
+    let title: String = v["title"].as_str().unwrap_or("").chars().take(90).collect();
+    let end: String = v["end"].as_str().unwrap_or("").chars().take(70).collect();
+    let style = if v["style"].as_str() == Some("classic") { "classic" } else { "kinetic" };
+    let ws: Vec<Value> = words.iter().map(|(t, s, e)| json!({"text": t, "start": s, "end": e})).collect();
+    let out = b.join("work").join(format!("short-{id}.mp4"));
+    let props = json!({"seconds": secs, "src": format!("tmp/{id}.mp4"), "words": ws, "shots": shots, "title": title, "end": end, "style": style, "variant": variant});
+    remotion(b, id, "Short", &props, &out, "Drawing the Short")?;
+    Ok((out, !ws.is_empty(), notes.join(" ")))
+}
+
+fn t_short(b: &Path, id: u64, d: &Path, v: &Value, see: crate::look::See) -> Result<Value, String> {
     let file = v["file"].as_str().unwrap_or("");
     let src = input(d, video::SUBS[7], file, &VIDEO_EXT)?;
     let start = v["start"].as_f64().filter(|s| s.is_finite() && *s >= 0.0 && *s < 36_000.0).ok_or("The start time is not valid.")?;
     let secs = v["seconds"].as_f64().filter(|s| (10.0..=60.0).contains(s)).unwrap_or(45.0);
     let title: String = v["title"].as_str().unwrap_or("").chars().take(90).collect();
-    let style = if v["style"].as_str() == Some("kinetic") { "kinetic" } else { "classic" };
     let tmp = kit(b).join("public").join("tmp");
     fs::create_dir_all(&tmp).map_err(|e| video::why(&e))?;
     let seg = tmp.join(format!("{id}.mp4"));
@@ -1369,19 +1477,12 @@ fn t_short(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
         let _ = fs::remove_file(&seg);
         return Err("Start time is past the end of the video.".into());
     }
-    // Captions are a bonus: without Whisper the Short is still made, just without them.
-    let (words, note) = match listen(b, id, &seg, "the part for captions") {
-        Ok(w) => (snap_words_to_script(w, v["script"].as_str().unwrap_or(""), v["vocab"].as_str().unwrap_or("")), String::new()),
-        Err(e) => (Vec::new(), e),
-    };
-    let ws: Vec<Value> = words.iter().map(|(t, s, e)| json!({"text": t, "start": s, "end": e})).collect();
-    let out = b.join("work").join(format!("short-{id}.mp4"));
     let variant = fnv(&[title.as_bytes(), &start.to_bits().to_le_bytes()]).bytes().fold(0usize, |a, c| a.wrapping_add(c as usize)) % 4;
-    let r = remotion(b, id, "Short", &json!({"seconds": secs, "src": format!("tmp/{id}.mp4"), "words": ws, "title": title, "end": short_end(v), "style": style, "variant": variant}), &out, "Drawing the Short");
+    let r = upright(b, id, &seg, secs, v, variant, Vec::new(), see);
     let _ = fs::remove_file(&seg);
-    r?;
+    let (out, captions, note) = r?;
     let f = place(&out, &d.join(video::SUBS[6]), &short_name(v, "short.mp4".into()))?;
-    Ok(json!({"file": f, "captions": !ws.is_empty(), "note": note}))
+    Ok(json!({"file": f, "captions": captions, "note": note}))
 }
 
 pub fn parse_yt_id(raw: &str) -> Option<String> {
@@ -1534,9 +1635,16 @@ fn short_name(v: &Value, other: String) -> String {
     }
 }
 
-/// The words shown in the last seconds of a Short, which lead to the full video.
-fn short_end(v: &Value) -> String {
-    v["end"].as_str().unwrap_or("").chars().take(70).collect()
+/// The words of a part of a published video, timed from the start of the part. Empty when its captions can't be read.
+fn part_words(b: &Path, id: u64, vid: &str, start: f64, secs: f64) -> Vec<(String, f64, f64)> {
+    let dir = b.join("work").join(format!("words-{id}"));
+    if fs::create_dir_all(&dir).is_err() {
+        return Vec::new();
+    }
+    let r = captions(&dir, vid, &|x| caption_times(x).len() >= 50);
+    let _ = fs::remove_dir_all(&dir);
+    let all = r.map(|x| caption_times(&x)).unwrap_or_default();
+    all.into_iter().filter(|w| w.1 >= start - 0.05 && w.1 < start + secs - 0.1).map(|(w, s, e)| (w, (s - start).max(0.0), e - start)).collect()
 }
 
 fn find_ytdlp() -> Option<PathBuf> {
@@ -1566,13 +1674,11 @@ fn find_ytdlp() -> Option<PathBuf> {
     None
 }
 
-fn t_ytshort(b: &Path, id: u64, d: &Path, has_folder: bool, v: &Value) -> Result<Value, String> {
+fn t_ytshort(b: &Path, id: u64, d: &Path, has_folder: bool, v: &Value, see: crate::look::See) -> Result<Value, String> {
     let raw = v["video"].as_str().unwrap_or("");
     let vid = parse_yt_id(raw).ok_or("Enter a valid YouTube video ID or URL.")?;
     let start = v["start"].as_f64().filter(|s| s.is_finite() && *s >= 0.0 && *s < 36_000.0).ok_or("The start time is not valid.")?;
     let secs = v["seconds"].as_f64().filter(|s| (10.0..=60.0).contains(s)).unwrap_or(45.0);
-    let title: String = v["title"].as_str().unwrap_or("").chars().take(90).collect();
-    let style = if v["style"].as_str() == Some("classic") { "classic" } else { "kinetic" };
 
     let work = b.join("work");
     fs::create_dir_all(&work).map_err(|e| video::why(&e))?;
@@ -1624,20 +1730,16 @@ fn t_ytshort(b: &Path, id: u64, d: &Path, has_folder: bool, v: &Value) -> Result
         return Err("Start time is past the end of the YouTube video.".into());
     }
 
-    let (words, note) = match listen(b, id, &seg, "the YouTube clip for captions") {
-        Ok(w) => (snap_words_to_script(w, v["script"].as_str().unwrap_or(""), v["vocab"].as_str().unwrap_or("")), String::new()),
-        Err(e) => (Vec::new(), e),
-    };
-    let ws: Vec<Value> = words.iter().map(|(t, s, e)| json!({"text": t, "start": s, "end": e})).collect();
-    let out = work.join(format!("ytshort-{id}.mp4"));
+    // The page sends what is said in the part. Without it, YouTube's own captions know the words and their times.
+    let known = if v["say"].as_str().unwrap_or("").is_empty() { part_words(b, id, &vid, start, secs) } else { Vec::new() };
     let variant = fnv(&[vid.as_bytes(), &start.to_bits().to_le_bytes()]).bytes().fold(0usize, |a, c| a.wrapping_add(c as usize)) % 4;
-    let r = remotion(b, id, "Short", &json!({"seconds": secs, "src": format!("tmp/{id}.mp4"), "words": ws, "title": title, "end": short_end(v), "style": style, "variant": variant}), &out, "Rendering 9:16 Short");
+    let r = upright(b, id, &seg, secs, v, variant, known, see);
     let _ = fs::remove_file(&seg);
-    r?;
+    let (out, captions, note) = r?;
 
     let target_dir = if has_folder { d.join(video::SUBS[6]) } else { d.join("Shorts") };
     let fname = place(&out, &target_dir, &short_name(v, format!("yt-{vid}-{}s.mp4", start.round() as u64)))?;
-    Ok(json!({"file": fname, "dir": target_dir.display().to_string(), "captions": !ws.is_empty(), "note": note}))
+    Ok(json!({"file": fname, "dir": target_dir.display().to_string(), "captions": captions, "note": note}))
 }
 
 #[cfg(test)]
@@ -1662,6 +1764,20 @@ mod tests {
         assert!((t[1].2 - 1.1).abs() < 1e-9 && t.iter().all(|x| x.2 >= x.1));
         let line = caption_times(&json!({"events": [{"tStartMs": 1000, "dDurationMs": 2000, "segs": [{"utf8": "The bear\nran away"}]}]}));
         assert_eq!(line.iter().map(|x| x.1).collect::<Vec<_>>(), [1.0, 1.5, 2.0, 2.5]);
+    }
+
+    #[test]
+    fn captions_have_whole_words_on_time() {
+        let w = |t: &str, s: f64| (t.to_string(), s, s + 0.2);
+        let heard = whole_words([w(" The", 0.0), w(" Mag", 0.2), w("ist", 0.4), w("ether", 0.6), w("ium", 0.8), w(".", 1.0), w(" Ethereum", 1.4), w(" possessed", 1.8), w(" carn", 2.2), w("ials", 2.4)].into_iter());
+        assert_eq!(heard.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), ["The", "Magistetherium.", "Ethereum", "possessed", "carnials"]);
+        assert!((heard[1].1, heard[1].2) == (0.2, 1.2));
+        let got = on_time("The Megistotherium. Megistotherium possessed huge carnassials", &heard).unwrap();
+        assert_eq!(got.iter().map(|x| x.0.as_str()).collect::<Vec<_>>().join(" "), "The Megistotherium. Megistotherium possessed huge carnassials");
+        assert_eq!((got[2].1, got[3].1, got[5].1), (1.4, 1.8, 2.2));
+        assert!(got.windows(2).all(|p| p[0].1 <= p[1].1), "{got:?}");
+        assert!(on_time("Something else entirely was said here", &heard).is_none());
+        assert!(on_time("", &heard).is_none() && on_time("The", &[]).is_none());
     }
 
     #[test]
