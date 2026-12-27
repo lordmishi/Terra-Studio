@@ -2,7 +2,7 @@
 //! Fetches real-world B-roll landscapes, water, volcanoes, and modern comparison animals
 //! from Wikimedia Commons, NASA Image & Video Library (0 API key), and Pexels Video/Photo (optional free key).
 
-use crate::{video, write_atomic};
+use crate::{replace_shot_file, video, write_atomic};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -833,29 +833,8 @@ pub fn download_for_shot(vdir: &Path, shot_slug: &str, item: &StockItem) -> Resu
     let dest_dir = vdir.join(sub);
     fs::create_dir_all(&dest_dir).map_err(|e| format!("Could not open {sub}: {}", video::why(&e)))?;
 
-    for old_sub in [video::SUBS[2], video::SUBS[3]] {
-        let d0 = vdir.join(old_sub);
-        for old_ext in ["jpg", "jpeg", "png", "webp", "mp4", "mov", "m4v"] {
-            let p0 = d0.join(format!("shot-{shot_slug}.{old_ext}"));
-            if p0.is_file() {
-                let _ = fs::remove_file(&p0);
-            }
-        }
-    }
-    let cdir = vdir.join(video::SUBS[3]);
-    for old_ext in ["mp4", "mov", "m4v"] {
-        let cp = cdir.join(format!("clip-{shot_slug}.{old_ext}"));
-        if cp.is_file() {
-            let rep = cdir.join("_replaced");
-            if fs::create_dir_all(&rep).is_ok() {
-                let dst = video::free_path(&rep, &format!("clip-{shot_slug}.{old_ext}"), |p| p.exists());
-                let _ = fs::rename(&cp, &dst);
-            }
-        }
-    }
-
     let fname = format!("shot-{shot_slug}.{ext}");
-    write_atomic(&dest_dir.join(&fname), &bytes).map_err(|e| format!("Could not save {fname}: {}", video::why(&e)))?;
+    replace_shot_file(vdir, shot_slug, &dest_dir.join(&fname), &bytes).map_err(|e| format!("Could not save {fname}: {}", video::why(&e)))?;
     record_credit_and_used(vdir, shot_slug, item);
 
     Ok(json!({

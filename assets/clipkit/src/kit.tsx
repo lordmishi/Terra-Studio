@@ -1,6 +1,7 @@
 import { loadFont } from "@remotion/fonts";
 import React from "react";
-import { AbsoluteFill, Easing, interpolate, staticFile, useCurrentFrame } from "remotion";
+import { AbsoluteFill, Easing, Img, interpolate, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
+import { SHAPES, ShapeKey, manArm, manBody } from "./shapes";
 
 export const AMBER = "#F2A230";
 export const TEXT = "#EDE6DA";
@@ -44,15 +45,51 @@ export const fadeUp = (frame: number, start: number, dist = 18) => ({
 
 export const Headline: React.FC<{ kicker?: string; title?: string; align?: "left" | "right" | "center" }> = ({ kicker, title, align = "right" }) => {
   const frame = useCurrentFrame();
+  const { width } = useVideoConfig();
   if (!kicker && !title) return null;
   const pos: React.CSSProperties = align === "right" ? { right: 120, textAlign: "right" } : align === "left" ? { left: 120, textAlign: "left" } : { left: 0, right: 0, textAlign: "center" };
   return (
     <div style={{ position: "absolute", top: 96, ...pos, fontFamily: FONT, textTransform: "uppercase", textShadow, ...fadeUp(frame, 4, -16) }}>
       {kicker ? <div style={{ fontWeight: 500, fontSize: 34, letterSpacing: 6, color: AMBER }}>{kicker}</div> : null}
-      {title ? <div style={{ fontWeight: 700, fontSize: 84, lineHeight: 1.0, color: TEXT, letterSpacing: 1, maxWidth: 1500 }}>{title}</div> : null}
+      {title ? <div style={{ fontWeight: 700, fontSize: 84, lineHeight: 1.0, color: TEXT, letterSpacing: 1, maxWidth: Math.min(1500, width - 240) }}>{title}</div> : null}
     </div>
   );
 };
+
+// Side-view figures for AI-written clips, drawn inside an <svg>. `size` is the measured size in pixels: shoulder
+// height for land animals, body length for the whale, standing height for the bird. x is the left edge, ground the feet.
+export const animalBox = (shape: ShapeKey, size: number) => {
+  const s = SHAPES[shape];
+  const k = size / s.size;
+  return { width: s.width * k, height: ((s.measure === "length" ? 148 : 200) - s.top) * k };
+};
+export const Animal: React.FC<{ shape: ShapeKey; x: number; ground: number; size: number; subject?: boolean; style?: React.CSSProperties }> = ({ shape, x, ground, size, subject, style }) => {
+  const s = SHAPES[shape];
+  const k = size / s.size;
+  return (
+    <g style={style}>
+      <g transform={`translate(${x} ${ground - (s.measure === "length" ? 148 : 200) * k}) scale(${k})`}>
+        {s.far ? <path d={s.far} fill={subject ? "#A8691C" : "#6E675F"} /> : null}
+        <path d={s.near} fill={subject ? AMBER : MUTED} />
+        {s.extra ? <path d={s.extra} fill={TEXT} fillOpacity={0.85} /> : null}
+        {s.eye ? <circle cx={s.eye[0]} cy={s.eye[1]} r={2.2} fill={subject ? "#5A3608" : "#4A4540"} /> : null}
+      </g>
+    </g>
+  );
+};
+// A standing adult centred on x. `size` is the height in pixels, and the figure is 0.17 of that wide.
+export const Person: React.FC<{ x: number; ground: number; size: number; style?: React.CSSProperties }> = ({ x, ground, size, style }) => (
+  <g style={style}>
+    <g transform={`translate(${x} ${ground}) scale(${size / 1000}) translate(-25 -1000)`}>
+      <path d={manBody} fill={TEXT} fillOpacity={0.88} />
+      <path d={manArm} fill="#CFC7BA" />
+    </g>
+  </g>
+);
+
+// One of the pictures the user added. `src` is an entry of the clip's `photos`; without one it draws nothing.
+export const Photo: React.FC<{ src?: string; style?: React.CSSProperties }> = ({ src, style }) =>
+  src ? <Img src={staticFile(src)} style={{ objectFit: "cover", ...style }} /> : null;
 
 export const Label: React.FC<{
   x: number; y: number; title: string; lines?: string[]; color?: string; start: number;
