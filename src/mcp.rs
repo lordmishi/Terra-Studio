@@ -490,7 +490,7 @@ fn tools() -> Value {
             "include_full_script": {"type": "boolean", "description": "Set true to include full narration act text (default false)"}
         }}, "annotations": {"readOnlyHint": true}},
         {"name": "check_animal", "description": "Check whether the channel already has a published video or a calendar entry about an animal (genus or common name). Use this before suggesting any topic.", "inputSchema": {"type": "object", "properties": {"name": {"type": "string", "description": "Genus or common name, e.g. Smilodon or giant lion"}}, "required": ["name"]}, "annotations": {"readOnlyHint": true}},
-        {"name": "get_channel_rules", "description": "The channel's fixed house rules: topics, titles, thumbnails, scripts of 3,000 to 5,000 words in 5 acts, the pre-upload checklist and the CTR rule. Read these before suggesting topics or writing anything.", "inputSchema": none, "annotations": {"readOnlyHint": true}},
+        {"name": "get_channel_rules", "description": "The channel's fixed house rules: topics, titles, thumbnails, scripts of 3,000 to 5,500 words in 5 acts, the pre-upload checklist and the CTR rule. Read these before suggesting topics or writing anything.", "inputSchema": none, "annotations": {"readOnlyHint": true}},
         {"name": "add_idea", "description": "Send one approved video idea to Terra Studio's Ideas tab. Only call this after the owner agreed to the idea, and after check_animal says the animal is new.", "inputSchema": {"type": "object", "properties": {
             "title": {"type": "string", "description": "Video title, under 60 characters, naming the animal"},
             "subject": {"type": "string", "description": "The animal's usual name"},

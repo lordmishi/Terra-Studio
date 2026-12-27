@@ -4,6 +4,9 @@
    Skin 2 (data-skin="batu"): Obsidian Charcoal (#141414) outer shell & analytics cards + Pure White (#FFFFFF) production sheets.
    Radius scale: 0, 8, 12, 16, 22, 28, 999px. Fonts bundled offline. */
 @font-face{font-family:"Archivo";src:url(/fonts/archivo.woff2) format("woff2");font-weight:600 800;font-stretch:100% 125%;font-display:swap}
+@font-face{font-family:"Anton";src:url(/fonts/anton.woff2) format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:"Jost";src:url(/fonts/jost.woff2) format("woff2");font-weight:300;font-display:swap}
+@font-face{font-family:"Libre Caslon Text";src:url(/fonts/caslon.woff2) format("woff2");font-weight:700;font-display:swap}
 @font-face{font-family:"Familjen Grotesk";src:url(/fonts/familjen.woff2) format("woff2");font-weight:400 700;font-display:swap}
 :root{
   --page:#EBF2EC;
@@ -797,9 +800,10 @@ details.mtable{margin-top:12px}details.mtable summary,#yt-setup summary,#fb-setu
 .trow input{width:16px;height:16px;min-height:0;margin:0}.trow .t{font-weight:600;overflow-wrap:anywhere}.trow small{display:block;font-weight:500;font-size:12px;color:var(--muted)}
 .checks{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end}
 .checks i{font-style:normal;font-size:11.5px;font-weight:700;border-radius:8px;padding:2px 7px;background:var(--pan2);color:var(--muted)}.checks i.y{color:var(--ok);background:var(--ok-bg)}
-.mk-thumb{aspect-ratio:16/9;max-width:100%;border-radius:12px;background:#1A1815;position:relative;overflow:hidden;margin:12px 0 8px}
-.mk-thumb span{position:absolute;left:6%;top:10%;right:30%;font:800 clamp(22px,3vw,36px)/.98 var(--f-display);color:#fff;text-transform:uppercase;overflow-wrap:anywhere}
-.mk-thumb.ph span{color:rgba(255,255,255,.45)}
+.mk-thumb{display:block;aspect-ratio:16/9;width:100%;border-radius:12px;background:#1A1815;position:relative;overflow:hidden;margin:12px 0 8px}
+.mk-thumb.ph{opacity:.55}
+.gstyle{display:grid;grid-template-columns:minmax(0,240px) minmax(0,1fr);gap:10px 18px;align-items:start;margin-top:12px}
+.gstyle canvas{display:block;width:100%;aspect-ratio:16/9;border-radius:12px;background:#141414}
 .rules{list-style:none;padding:0;margin:12px 0 0;display:grid;gap:8px;font-size:14px}
 .rules li{display:grid;grid-template-columns:22px minmax(0,1fr);gap:8px}.rules .y{color:var(--ok);font-weight:800}.rules .n{color:var(--warn);font-weight:800}.rules .u{color:var(--muted);font-weight:800}
 #script-len .btn{height:34px;font-size:13px;padding:0 12px}#script-len .btn[aria-pressed="true"]{background:var(--ink);color:var(--inv)}
@@ -1227,7 +1231,7 @@ dialog::backdrop{background:var(--scrim)}
   .idea2{grid-template-columns:56px minmax(0,1fr)}.idea-act{grid-column:2;display:flex;flex-wrap:wrap;gap:6px}
 }
 @media (max-width:900px){
-  .panel,.ed-cols,.tl-two,.tl-form,.gthumbs,.gphone,.gpos,.soc-card-grid{grid-template-columns:minmax(0,1fr)}
+  .panel,.ed-cols,.tl-two,.tl-form,.gthumbs,.gphone,.gpos,.gstyle,.soc-card-grid{grid-template-columns:minmax(0,1fr)}
   .vd-phases{grid-template-columns:repeat(2,minmax(0,1fr))}
   .ed-files li{grid-template-columns:minmax(0,1fr)}
   .soc-card-prev{order:-1}
