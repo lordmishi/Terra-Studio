@@ -249,8 +249,9 @@ impl Drop for Frames {
 }
 
 /// Scales to fill `w` x `h`, keeping a little more of the top, where heads are.
+/// The even size in between matters: the clip maker's FFmpeg can crash on a picture with an odd height or width.
 pub(crate) fn fill(w: usize, h: usize, matrix: &str) -> String {
-    format!("scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos:out_color_matrix=bt709:out_range=tv{matrix},crop={w}:{h}:(iw-ow)/2:(ih-oh)*0.4")
+    format!("scale={w}:{h}:force_original_aspect_ratio=increase:force_divisible_by=2:flags=lanczos:out_color_matrix=bt709:out_range=tv{matrix},crop={w}:{h}:(iw-ow)/2:(ih-oh)*0.4")
 }
 
 /// A still at working size. A tall or square one stands in full on a soft, dark copy of itself.

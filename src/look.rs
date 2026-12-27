@@ -17,9 +17,14 @@ const CELL: (usize, usize) = (480, 270);
 const STRIP: usize = 34;
 const COLS: usize = 3;
 const PER_SHEET: usize = 12;
-/// A check needs to see paws and letters, so its sheets hold four larger pictures, two in a row.
-const BIG: (usize, usize) = (640, 360);
+/// A check needs to see paws, so its sheets hold four larger pictures, two in a row.
+const BIG: (usize, usize) = (800, 450);
 const PER_CHECK: usize = 4;
+/// Handwriting on a card can only be read when the picture has a sheet of its own.
+const READ: (usize, usize) = (1600, 900);
+/// The pictures of the main animal go on one sheet, so they can be compared.
+const SIDE: (usize, usize) = (400, 226);
+const PER_COMPARE: usize = 20;
 /// The grid of brightness that tells whether two pictures look the same.
 const LOOK: (usize, usize) = (16, 9);
 
@@ -97,8 +102,8 @@ impl Todo {
     }
 }
 
-/// The files of `v.files` that are new or changed since `v.have`.
-fn todo(d: &Path, v: &Value) -> Vec<Todo> {
+/// The files of `v.files` that exist, or only those that are new or changed since `v.have`.
+fn files(d: &Path, v: &Value, new: bool) -> Vec<Todo> {
     let mut out = Vec::new();
     for x in v["files"].as_array().into_iter().flatten().take(400) {
         let (sub, file) = (x["sub"].as_str().unwrap_or(""), x["file"].as_str().unwrap_or(""));
@@ -109,7 +114,7 @@ fn todo(d: &Path, v: &Value) -> Vec<Todo> {
         let Ok(m) = fs::metadata(&path) else { continue };
         let when = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |t| t.as_secs());
         let (key, stamp) = (format!("{sub}/{file}"), format!("{}-{when}", m.len()));
-        if v["have"][&key].as_str() != Some(&stamp) {
+        if !new || v["have"][&key].as_str() != Some(&stamp) {
             out.push(Todo { key, stamp, file: file.to_string(), path, asked: x.clone() });
         }
     }
@@ -142,7 +147,7 @@ fn small(b: &Path, list: &[Todo], size: (usize, usize), moments: &(dyn Fn(&Todo)
 }
 
 /// Shows the AI each sheet with its question, three at a time. Gives back the answers it got, and why it stopped if it did.
-fn on_sheets(b: &Path, id: u64, what: &str, cols: usize, sheets: &[(Vec<(usize, Pic)>, String)], see: See) -> (Vec<(usize, Value)>, String) {
+fn on_sheets(b: &Path, id: u64, what: &str, (from, to): (f64, f64), cols: usize, sheets: &[(Vec<(usize, Pic)>, String)], see: See) -> (Vec<(usize, Value)>, String) {
     let home = b.join("work").join("look");
     let _ = fs::remove_dir_all(&home);
     let (next, done) = (AtomicUsize::new(0), AtomicUsize::new(0));
@@ -155,7 +160,7 @@ fn on_sheets(b: &Path, id: u64, what: &str, cols: usize, sheets: &[(Vec<(usize, 
         fs::write(dir.join("sheet.jpg"), jpg).map_err(|e| video::why(&e))?;
         see(&dir, "sheet.jpg", &sheets[n].1)
     };
-    say(id, what.into(), 15.0);
+    say(id, what.into(), from);
     std::thread::scope(|s| {
         for _ in 0..3 {
             s.spawn(|| loop {
@@ -168,7 +173,7 @@ fn on_sheets(b: &Path, id: u64, what: &str, cols: usize, sheets: &[(Vec<(usize, 
                     Err(e) => *error.lock().unwrap() = e,
                 }
                 let n = done.fetch_add(1, Ordering::SeqCst) + 1;
-                say(id, what.into(), 15.0 + 85.0 * n as f64 / sheets.len() as f64);
+                say(id, what.into(), from + (to - from) * n as f64 / sheets.len() as f64);
             });
         }
     });
@@ -183,7 +188,7 @@ fn line(v: &Value, max: usize) -> String {
 
 /// Describes the pictures of `v.files` that are new or changed since `v.have`. Pictures that no program here can read come back in `bad`.
 pub fn look(b: &Path, id: u64, d: &Path, v: &Value, see: See) -> Result<Value, String> {
-    let list = todo(d, v);
+    let list = files(d, v, true);
     if list.is_empty() {
         return Ok(json!({"seen": {}, "bad": [], "error": ""}));
     }
@@ -204,7 +209,7 @@ pub fn look(b: &Path, id: u64, d: &Path, v: &Value, see: See) -> Result<Value, S
             (set.iter().enumerate().map(|(i, x)| (i + 1, x.1.clone())).collect(), ask(&topic, &names))
         })
         .collect();
-    let (answers, error) = on_sheets(b, id, &format!("The AI is looking at {} pictures", good.len()), COLS, &sheets, see);
+    let (answers, error) = on_sheets(b, id, &format!("The AI is looking at {} pictures", good.len()), (15.0, 100.0), COLS, &sheets, see);
     let mut seen = Map::new();
     for (n, answer) in answers {
         for p in answer["pictures"].as_array().into_iter().flatten() {
@@ -233,29 +238,65 @@ fn looks(p: &Pic) -> String {
 fn ask_check(topic: &str, facts: &str, set: &[String]) -> String {
     format!(
         "You check the pictures of a factual documentary about {topic} before it is published. This sheet holds {n} files. The number of a file is above its picture. Two pictures with the same number are an earlier and a later moment of one video clip.\n\
-        {facts}Report only mistakes that a viewer would notice and that you can point at:\n\
-        - animal: the main animal is clearly another one than the words need, for example a modern lion or hyena in place of the extinct animal, or an animal from a much later or earlier time.\n\
+        {facts}For each file, first look at the picture as if you did not know the topic, and say in \"shows\" which animal it really looks like, how many legs, heads and tails you can count on it, and what else is there. Say \"main\": true when it shows {topic} alive, and \"writing\": true when there is any writing in it, also on a label, a card, a page or a sign and also when you cannot read it.\n\
+        Then report the mistakes that a viewer would notice:\n\
+        - animal: the main animal is clearly another one than the words need, for example a modern lion, hyena or horse in place of an extinct animal, or an animal from a much later or earlier time.\n\
         - body: too many or missing legs, heads, eyes or tails, bodies that melt together, a face that is broken.\n\
         - place: modern things, people or buildings that the words do not ask for.\n\
-        - text: misspelled or meaningless words, a watermark or a logo.\n\
+        - text: a watermark or a logo, or large words that are misspelled. Small writing is checked later.\n\
         - change: in a clip, the animal turns into another one or its body changes shape between the two moments.\n\
         - broken: the picture is blank, very blurred or cut off.\n\
-        These are not mistakes: a skeleton, skull, map, chart or museum scene; another animal that the words name; a wide view with no animal; a style you do not like. Nobody knows the exact fur or colors of extinct animals. The pictures are small, so when you are not sure, do not report it.\n\
+        These are not mistakes: a skeleton, skull, map, chart or museum scene; another animal that the words name; a wide view with no animal; legs hidden behind grass or another leg; a style you do not like. Nobody knows the exact fur or colors of extinct animals.\n\
         The files, with the words the viewer hears while seeing them:\n{list}\n\
-        Return ONLY valid JSON: {{\"pictures\":[{{\"n\":1,\"problems\":[{{\"kind\":\"body\",\"what\":\"The front left leg is missing.\",\"fix\":\"Show all four legs.\"}}]}}]}} with all {n} files. A file without mistakes has \"problems\":[]. Write \"what\" and \"fix\" in plain English, each in at most 16 words.",
+        Return ONLY valid JSON: {{\"pictures\":[{{\"n\":1,\"shows\":\"a brown bear with five legs beside a river\",\"main\":true,\"writing\":false,\"problems\":[{{\"kind\":\"body\",\"what\":\"The animal has five legs.\",\"fix\":\"Show four legs.\"}}]}}]}} with all {n} files. A file without mistakes has \"problems\":[]. Write \"what\" and \"fix\" in plain English, each in at most 16 words.",
         n = set.len(),
         facts = if facts.is_empty() { String::new() } else { format!("What is known about the main animal's looks: {facts}\n") },
         list = set.iter().enumerate().map(|(i, f)| format!("{}. {f}", i + 1)).collect::<Vec<_>>().join("\n"),
     )
 }
 
+fn ask_read(topic: &str) -> String {
+    format!(
+        "This is one picture from a factual documentary about {topic}. A picture made by an AI often holds writing that is not real. Find every piece of writing in it: labels, cards, signs, open notebooks and books, screens. Write down letter by letter what is there, and do not correct it in your head.\n\
+        Report it when words are misspelled or are not words of any language, or when a page is filled with marks that only look like writing. Do not report real words, numbers, names of animals and places that are spelled correctly, or writing that is too far away or too blurred for any viewer to see letters in.\n\
+        Return ONLY valid JSON: {{\"read\":\"what is written, as it stands\",\"problems\":[{{\"what\":\"The card says \\\"Sarkasbosd\\\", which is not a word.\",\"fix\":\"Show the card without writing.\"}}]}}. Without mistakes, \"problems\" is []. Write \"what\" and \"fix\" in plain English, each in at most 16 words."
+    )
+}
+
+fn ask_compare(topic: &str, set: &[String]) -> String {
+    format!(
+        "These {n} numbered pictures come from one documentary, and all of them should show the same kind of animal: {topic}. The number of a picture is above its top left corner.\n\
+        Say in \"most\" how the animal looks in most of the pictures: build, head, ears, tail, and the color and length of its coat. Then list the pictures where it clearly looks like another kind of animal than in most of them, for example a long bushy tail where the others have a thin one. A viewer must be able to see it at once.\n\
+        Do not list a picture because of its light, angle, distance or weather, or because the animal is wet, young or drawn. If they all fit together, or if there is no clear majority, list none.\n\
+        The words the viewer hears with each picture:\n{list}\n\
+        Return ONLY valid JSON: {{\"most\":\"...\",\"different\":[{{\"n\":3,\"what\":\"The tail is long and bushy here, and thin in the other pictures.\",\"fix\":\"Show a thin tail.\"}}]}}. Write \"what\" and \"fix\" in plain English, each in at most 16 words.",
+        n = set.len(),
+        list = set.iter().enumerate().map(|(i, f)| format!("{}. {f}", i + 1)).collect::<Vec<_>>().join("\n"),
+    )
+}
+
 const KINDS: [&str; 6] = ["animal", "body", "place", "text", "change", "broken"];
 
-/// Checks the pictures of `v.files` that are new or changed since `v.have`. Each file sends `says`, the words it is seen with, and `at`, two moments of a clip.
+/// A mistake as the page keeps it, or None when the AI did not say what it is.
+fn mistake(kind: &str, p: &Value) -> Option<Value> {
+    let what = line(&p["what"], 160);
+    (!what.is_empty()).then(|| json!({"k": kind, "t": what, "f": line(&p["fix"], 160)}))
+}
+
+/// The words a file is seen with, as a line for the AI.
+fn heard(t: &Todo) -> String {
+    let says = line(&t.asked["says"], 400);
+    if says.is_empty() { "not in the film yet".into() } else { format!("\"{says}\"") }
+}
+
+/// Checks the pictures of `v.files` that are new or changed since `v.have`. Each file sends `says`, the words it is seen with, `at`, two moments
+/// of a clip, and `main` when an earlier check saw the main animal in it. A picture with writing is looked at a second time on its own, and the pictures
+/// of the main animal are compared with each other when one of them is new or `v.compare` is set. `odd` then holds those that do not fit with the
+/// others; it is null when nothing was compared.
 pub fn check(b: &Path, id: u64, d: &Path, v: &Value, see: See) -> Result<Value, String> {
-    let list = todo(d, v);
-    if list.is_empty() {
-        return Ok(json!({"seen": {}, "bad": [], "left": 0, "error": ""}));
+    let list = files(d, v, true);
+    if list.is_empty() && v["compare"] != true {
+        return Ok(json!({"seen": {}, "bad": [], "odd": null, "left": 0, "error": ""}));
     }
     say(id, format!("Reading {} pictures", list.len()), 3.0);
     let moments = |t: &Todo| t.asked["at"].as_array().into_iter().flatten().take(2).map(second).collect();
@@ -282,39 +323,78 @@ pub fn check(b: &Path, id: u64, d: &Path, v: &Value, see: See) -> Result<Value, 
     let sheets: Vec<_> = sets
         .iter()
         .map(|set| {
-            let text: Vec<String> = set
-                .iter()
-                .map(|&k| {
-                    let (t, says) = (good[k].0, line(&good[k].0.asked["says"], 400));
-                    format!("{} {}: {}", if t.is_clip() { "Clip" } else { "Picture" }, t.file, if says.is_empty() { "not in the film yet".into() } else { format!("\"{says}\"") })
-                })
-                .collect();
+            let text: Vec<String> = set.iter().map(|&k| format!("{} {}: {}", if good[k].0.is_clip() { "Clip" } else { "Picture" }, good[k].0.file, heard(good[k].0))).collect();
             let pics = set.iter().enumerate().flat_map(|(i, &k)| good[k].1.iter().map(move |p| (i + 1, p.clone()))).collect();
             (pics, ask_check(&topic, &facts, &text))
         })
         .collect();
-    let (answers, error) = on_sheets(b, id, &format!("The AI is checking {} pictures", good.len()), 2, &sheets, see);
-    let mut seen = Map::new();
+    let (answers, mut error) = on_sheets(b, id, &format!("The AI is checking {} pictures", good.len()), (10.0, 70.0), 2, &sheets, see);
+    let (mut seen, mut to_read) = (Map::new(), Vec::new());
     for (n, answer) in answers {
         for a in answer["pictures"].as_array().into_iter().flatten() {
             let Some(&k) = (a["n"].as_u64().unwrap_or(0) as usize).checked_sub(1).and_then(|i| sets[n].get(i)) else { continue };
             let Some(said) = a["problems"].as_array() else { continue };
             let (t, pics, (w, h)) = &good[k];
-            let mut found: Vec<Value> = said
-                .iter()
-                .map(|p| (p["kind"].as_str().filter(|k| KINDS.contains(k)).unwrap_or("broken"), line(&p["what"], 160), line(&p["fix"], 160)))
-                .filter(|p| !p.1.is_empty())
-                .take(4)
-                .map(|(k, t, f)| json!({"k": k, "t": t, "f": f}))
-                .collect();
+            let mut found: Vec<Value> = said.iter().filter_map(|p| mistake(p["kind"].as_str().filter(|k| KINDS.contains(k)).unwrap_or("broken"), p)).take(4).collect();
             if w * h < 1024 * 576 {
                 found.push(json!({"k": "small", "t": format!("Only {w} x {h} pixels, so it looks soft in the film."), "f": "Use a larger one, at least 1280 x 720."}));
             }
-            seen.insert(t.key.clone(), json!({"s": t.stamp, "l": looks(&pics[0]), "p": found}));
+            // The app draws the words of an infographic itself.
+            if a["writing"] == true && !t.key.starts_with(video::SUBS[4]) {
+                to_read.push(k);
+            }
+            seen.insert(t.key.clone(), json!({"s": t.stamp, "l": looks(&pics[0]), "p": found, "m": a["main"] == true}));
+        }
+    }
+
+    if !to_read.is_empty() {
+        let again: Vec<Todo> = files(d, v, true).into_iter().filter(|t| to_read.iter().any(|&k| good[k].0.key == t.key)).collect();
+        let first = |t: &Todo| t.asked["at"].as_array().into_iter().flatten().take(1).map(second).collect();
+        let (large, sheets): (Vec<_>, Vec<_>) = again.iter().zip(small(b, &again, READ, &first)).filter_map(|(t, (p, _))| Some((t, (vec![(1, p.into_iter().next()?)], ask_read(&topic))))).unzip();
+        let (answers, e) = if error.is_empty() { on_sheets(b, id, "The AI is reading the writing in the pictures", (70.0, 90.0), 1, &sheets, see) } else { (Vec::new(), error.clone()) };
+        error = e;
+        let mut read: Map<String, Value> = answers.into_iter().filter(|(_, a)| a["problems"].is_array()).map(|(n, a)| (large[n].key.clone(), a)).collect();
+        for t in &again {
+            // Without an answer the picture counts as not checked, so the next check does it again.
+            let Some(a) = read.remove(&t.key) else {
+                seen.remove(&t.key);
+                continue;
+            };
+            let found = seen[&t.key]["p"].as_array_mut().unwrap();
+            found.extend(a["problems"].as_array().into_iter().flatten().filter_map(|p| mistake("text", p)).take(2));
+        }
+    }
+
+    let mut odd = Value::Null;
+    if error.is_empty() && (v["compare"] == true || seen.values().any(|x| x["m"] == true)) {
+        let mut all = files(d, v, false);
+        all.retain(|t| seen.get(&t.key).map_or(t.asked["main"] == true, |x| x["m"] == true));
+        all.truncate(PER_COMPARE);
+        let middle = |t: &Todo| t.asked["at"].as_array().into_iter().flatten().take(1).map(second).collect();
+        let shown: Vec<_> = all.iter().zip(small(b, &all, SIDE, &middle)).filter_map(|(t, (p, _))| Some((t, p.into_iter().next()?))).collect();
+        let mut fits: Map<String, Value> = shown.iter().map(|x| (x.0.key.clone(), Value::Null)).collect();
+        // Two pictures have no majority.
+        if shown.len() > 2 {
+            let pics = shown.iter().enumerate().map(|(i, x)| (i + 1, x.1.clone())).collect();
+            let text: Vec<String> = shown.iter().map(|x| heard(x.0)).collect();
+            let (answers, e) = on_sheets(b, id, "The AI is comparing how the animal looks from shot to shot", (90.0, 99.0), 4, &[(pics, ask_compare(&topic, &text))], see);
+            error = e;
+            let different: Vec<&Value> = answers.iter().flat_map(|a| a.1["different"].as_array().into_iter().flatten()).collect();
+            // When it names half of them, there is no common look to fit with.
+            if different.len() * 2 < shown.len() {
+                for p in different {
+                    if let Some((t, _)) = (p["n"].as_u64().unwrap_or(0) as usize).checked_sub(1).and_then(|i| shown.get(i)) {
+                        fits.insert(t.key.clone(), mistake("look", p).unwrap_or(Value::Null));
+                    }
+                }
+            }
+        }
+        if error.is_empty() {
+            odd = Value::Object(fits);
         }
     }
     let left = good.len() - seen.len();
-    Ok(json!({"seen": seen, "bad": bad, "left": left, "error": error}))
+    Ok(json!({"seen": seen, "bad": bad, "odd": odd, "left": left, "error": error}))
 }
 
 #[cfg(test)]
@@ -335,14 +415,14 @@ mod tests {
         assert_eq!((at(1439, 1215), at(960, 3 * 304 + STRIP), at(960, 3 * 304 + STRIP - 1)), (200, 200, 24));
         assert_eq!((at(968 + 7, 3 * 304 + 7), at(968 + 2, 3 * 304 + 7), at(968 + 22, 3 * 304 + 7)), (235, 24, 235));
         let s = sheet(&[(1, plain(BIG, 90)), (1, plain(BIG, 90)), (2, plain(BIG, 90))], 2);
-        assert_eq!((s.w, s.h), (1280, 2 * (360 + STRIP)));
+        assert_eq!((s.w, s.h), (1600, 2 * (450 + STRIP)));
     }
 
     #[test]
     fn the_brightness_grid_ignores_a_darker_copy() {
         let mut a = plain(BIG, 40);
-        for y in 0..180 {
-            a.y[y * 640..y * 640 + 320].fill(200);
+        for y in 0..250 {
+            a.y[y * 800..y * 800 + 400].fill(200);
         }
         let mut dark = a.clone();
         dark.y.iter_mut().for_each(|v| *v = *v / 2 + 10);
