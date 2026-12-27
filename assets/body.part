@@ -21,7 +21,7 @@
     <div class="rail-sp"></div>
     <button type="button" class="rail-plus" id="rail-plus" aria-label="New video plan" data-tip="New video"><i aria-hidden="true">+</i><span>New video</span></button>
     <button type="button" class="skin" id="skin-tog" role="switch" aria-checked="false" aria-label="Charcoal theme" data-tip="Switch Forest / Charcoal"><u aria-hidden="true"><i class="sun"><svg viewBox="0 0 14 14"><path d="M7 1.5c2.8 1.9 4.2 4.3 4.2 6.6A4.2 4.2 0 1 1 2.8 8.1C2.8 5.8 4.2 3.4 7 1.5"/><path d="M7 5v6.5"/></svg></i><i class="moon"><svg viewBox="0 0 14 14"><path d="M12.25 8.4A5.6 5.6 0 0 1 5.6 1.75a5.6 5.6 0 1 0 6.65 6.65"/></svg></i></u><span id="skin-name">Forest</span></button>
-    <p class="ver">v7.6.1</p>
+    <p class="ver">v7.6.2</p>
   </aside>
   <aside class="side" aria-label="Calendar and schedule">
     <div class="box calw">
@@ -5329,7 +5329,7 @@ function qaHTML(P){const id=P.id,q=qaState(id,P),busy=ED.auto||ED.genShot?" disa
   return `${st}<div class="qa" id="ed-qa"><div class="vd-tbar"><p><b>${n?`${plural(n,"picture")} to look at.`:`No mistakes found${q.todo?"":` in ${plural(q.total,"picture")}`}.`}</b>${n||q.todo?"":` The AI can miss things, so watch the film once yourself.`}${fresh}</p>${canMake&&redo.length>1?`<button type="button" class="btn ghost sm" id="ed-regen-flagged"${busy}>Make ${redo.length} new pictures</button>`:""}</div>
     ${n?`<ul class="qa-list">${q.list.map(x=>{const u=x.uses[0],url=edMediaUrl(folder,x.sub,x.file),shot=u?qaShotKey(P,u):"",ig=x.sub==="05 Infographics",rep=x.p.every(p=>p.k==="repeat"),prompt=u?qaPrompt(P,x):"";
       return `<li>${isPicFile(x.file)?`<img src="${url}" alt="" loading="lazy">`:`<video src="${url}#t=0.5" muted playsinline preload="metadata"></video>`}
-        <div><p><b>${x.p.map(p=>esc(p.t)).join(" ")}</b></p><p>${x.p.map(p=>esc(p.f)).filter(Boolean).join(" ")}</p><p class="note">${u?`At ${x.uses.map(y=>edClock(y.start)).join(" and ")}`:"Not in the film yet"} · ${esc(x.file)}</p>
+        <div><p><b>${x.p.map(p=>(p.k==="look"?"Maybe: ":"")+esc(p.t)).join(" ")}</b></p><p>${x.p.map(p=>esc(p.f)).filter(Boolean).join(" ")}</p><p class="note">${u?`At ${x.uses.map(y=>edClock(y.start)).join(" and ")}`:"Not in the film yet"} · ${esc(x.file)}</p>
         <div class="chips">${!ig&&u&&canMake&&!rep?`<button type="button" class="btn sm" data-ed-regen="${esc(shot)}" data-ed-prompt="${esc(prompt)}" data-ed-file="${esc(x.file)}" data-ed-sub="${esc(x.sub)}"${busy}>Make a new one</button>`:""}${ig?"":`<button type="button" class="btn ${canMake&&u&&!rep?"ghost ":""}sm" data-ed-rm-shot="" data-ed-file="${esc(x.file)}" data-ed-sub="${esc(x.sub)}" title="Moves the file to _removed. The shot is empty until you fill it."${busy}>Take it out</button>`}<button type="button" class="btn ghost sm" data-qa-keep="${esc(x.k)}">Keep it</button>${u?`<button type="button" class="btn ghost sm" data-ed-seek="${u.start.toFixed(2)}">Preview</button>`:""}</div></div></li>`}).join("")}</ul>`:""}</div>`}
 
 function edStopPlay(){ED.playing=false;clearInterval(ED.timer);ED.timer=0;ED.lastSfxKey="";

@@ -275,6 +275,14 @@ fn ask_compare(topic: &str, set: &[String]) -> String {
     )
 }
 
+fn ask_sure(topic: &str, claim: &str) -> String {
+    format!(
+        "These pictures come from one documentary about {topic}. Somebody looked at small copies and says about picture 1: \"{claim}\" That is often wrong. Look for yourself: first say what this part of the animal is really like in picture 1, then in each of the other pictures, one by one.\n\
+        Is picture 1 really different from most of the others in this way, so that a viewer would see it at once? If the part is hidden, or you are not sure, say false.\n\
+        Return ONLY valid JSON: {{\"pictures\":[\"1: a long thin tail\",\"2: ...\"],\"true\":false,\"what\":\"the difference as you see it\",\"fix\":\"how the picture should be instead\"}}. Write \"what\" and \"fix\" in plain English, each in at most 16 words."
+    )
+}
+
 const KINDS: [&str; 6] = ["animal", "body", "place", "text", "change", "broken"];
 
 /// A mistake as the page keeps it, or None when the AI did not say what it is.
@@ -377,15 +385,29 @@ pub fn check(b: &Path, id: u64, d: &Path, v: &Value, see: See) -> Result<Value, 
         if shown.len() > 2 {
             let pics = shown.iter().enumerate().map(|(i, x)| (i + 1, x.1.clone())).collect();
             let text: Vec<String> = shown.iter().map(|x| heard(x.0)).collect();
-            let (answers, e) = on_sheets(b, id, "The AI is comparing how the animal looks from shot to shot", (90.0, 99.0), 4, &[(pics, ask_compare(&topic, &text))], see);
+            let (answers, e) = on_sheets(b, id, "The AI is comparing how the animal looks from shot to shot", (90.0, 95.0), 4, &[(pics, ask_compare(&topic, &text))], see);
             error = e;
             let different: Vec<&Value> = answers.iter().flat_map(|a| a.1["different"].as_array().into_iter().flatten()).collect();
-            // When it names half of them, there is no common look to fit with.
-            if different.len() * 2 < shown.len() {
-                for p in different {
-                    if let Some((t, _)) = (p["n"].as_u64().unwrap_or(0) as usize).checked_sub(1).and_then(|i| shown.get(i)) {
-                        fits.insert(t.key.clone(), mistake("look", p).unwrap_or(Value::Null));
-                    }
+            let named: Vec<(usize, &Value)> = different.into_iter().filter_map(|p| Some(((p["n"].as_u64()? as usize).checked_sub(1).filter(|&i| i < shown.len())?, p))).collect();
+            let rest: Vec<usize> = (0..shown.len()).filter(|i| !named.iter().any(|n| n.0 == *i)).collect();
+            // When it names half of them, there is no common look to fit with. Tails are easily misread at this size, so each claim is
+            // looked at again, larger and beside three of the others.
+            if error.is_empty() && !named.is_empty() && named.len() < rest.len() {
+                let pick: Vec<Todo> = files(d, v, false);
+                let get = |i: usize| pick.iter().find(|t| t.key == shown[i].0.key).and_then(|t| small(b, std::slice::from_ref(t), BIG, &middle).pop()?.0.into_iter().next());
+                let beside: Vec<Pic> = [0, rest.len() / 2, rest.len() - 1].iter().filter_map(|&i| get(rest[i])).collect();
+                let (who, sheets): (Vec<usize>, Vec<_>) = named
+                    .iter()
+                    .take(4)
+                    .filter_map(|(i, p)| {
+                        let pics = std::iter::once(get(*i)?).chain(beside.iter().cloned()).enumerate().map(|(n, p)| (n + 1, p)).collect();
+                        Some((*i, (pics, ask_sure(&topic, &line(&p["what"], 160)))))
+                    })
+                    .unzip();
+                let (answers, e) = on_sheets(b, id, "The AI is looking again at a picture that seems different", (95.0, 99.0), 2, &sheets, see);
+                error = e;
+                for (n, a) in answers.iter().filter(|x| x.1["true"] == true) {
+                    fits.insert(shown[who[*n]].0.key.clone(), mistake("look", a).unwrap_or(Value::Null));
                 }
             }
         }
