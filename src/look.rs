@@ -279,7 +279,7 @@ fn ask_sure(topic: &str, claim: &str) -> String {
     format!(
         "These pictures come from one documentary about {topic}. Somebody looked at small copies and says about picture 1: \"{claim}\" That is often wrong. Look for yourself: first say what this part of the animal is really like in picture 1, then in each of the other pictures, one by one.\n\
         Is picture 1 really different from most of the others in this way, so that a viewer would see it at once? If the part is hidden, or you are not sure, say false.\n\
-        Return ONLY valid JSON: {{\"pictures\":[\"1: a long thin tail\",\"2: ...\"],\"true\":false,\"what\":\"the difference as you see it\",\"fix\":\"how the picture should be instead\"}}. Write \"what\" and \"fix\" in plain English, each in at most 16 words."
+        Return ONLY valid JSON: {{\"pictures\":[\"1: a long thin tail\",\"2: ...\"],\"true\":false,\"what\":\"The coat has bold stripes, and the other pictures show a plain one.\",\"fix\":\"how the picture should be instead\"}}. Write \"what\" and \"fix\" in plain English, each in at most 16 words and without picture numbers, because the reader sees only this one picture."
     )
 }
 

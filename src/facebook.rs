@@ -9,6 +9,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 const GRAPH_BASE: &str = "https://graph.facebook.com/v22.0";
+/// The version that can mark a post as made with AI, for Reels and for posts that are already there.
+const GRAPH_AI: &str = "https://graph.facebook.com/v27.0";
 const GRAPH_VIDEO: &str = "https://graph-video.facebook.com/v22.0";
 const MIN_SCHED_SECS: i64 = 600;
 const MAX_SCHED_SECS: i64 = 29 * 86_400;
@@ -57,6 +59,8 @@ pub struct PublishReq {
     pub scheduled_unix: Option<i64>,
     pub image_bytes: Option<(Vec<u8>, String, String)>,
     pub video_path: Option<PathBuf>,
+    /// Facebook shows realistic AI pictures without its AI label to followers only.
+    pub ai_label: bool,
 }
 
 fn agent() -> ureq::Agent {
@@ -677,7 +681,7 @@ pub fn publish(page_id: &str, page_token: &str, req: &PublishReq, now_unix: i64)
                 return Err("Reel file exceeds 512 MB limit.".into());
             }
             // Phase 1: start upload session
-            let start_url = format!("{GRAPH_BASE}/{}/video_reels", url_enc(pid));
+            let start_url = format!("{}/{}/video_reels", if req.ai_label { GRAPH_AI } else { GRAPH_BASE }, url_enc(pid));
             let start = graph_post_form(&start_url, &[("upload_phase", "start"), ("access_token", tok)])?;
             let video_id = start["video_id"]
                 .as_str()
@@ -725,11 +729,22 @@ pub fn publish(page_id: &str, page_token: &str, req: &PublishReq, now_unix: i64)
             if is_sched {
                 fin.push(("scheduled_publish_time", sched_str.as_str()));
             }
+            if req.ai_label {
+                fin.push(("is_ai_generated", "true"));
+            }
             let _ = graph_post_form(&start_url, &fin)?;
             video_id
         }
         other => return Err(format!("Unsupported Facebook post type: {other}")),
     };
+
+    // Only a Reel takes the label while it is made. Other posts get it right after.
+    let mut label_error = String::new();
+    if req.ai_label && req.kind != "reel" && !post_id.is_empty() {
+        if let Err(e) = graph_post_form(&format!("{GRAPH_AI}/{}", url_enc(&post_id)), &[("is_ai_generated", "true"), ("access_token", tok)]) {
+            label_error = e;
+        }
+    }
 
     let mut comment_id = String::new();
     let mut comment_error = String::new();
@@ -749,6 +764,7 @@ pub fn publish(page_id: &str, page_token: &str, req: &PublishReq, now_unix: i64)
         "scheduled_unix": req.scheduled_unix,
         "comment_id": comment_id,
         "comment_error": comment_error,
+        "label_error": label_error,
         "pending_comment": pending_comment
     }))
 }

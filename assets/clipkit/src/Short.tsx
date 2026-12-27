@@ -8,6 +8,7 @@ export type ShortProps = {
   src: string;
   words?: Word[];
   title?: string;
+  end?: string;
   style?: "classic" | "kinetic";
   variant?: number;
 };
@@ -33,13 +34,17 @@ const SERIF = 'Georgia, "Times New Roman", serif';
 const PALETTES = ["#f3a847", "#f7d070", "#e88b5a", "#ffe4a8"];
 
 // 1080x1920: full-bleed 9:16 editorial documentary crop with subtle anti-spam variations.
-export const Short: React.FC<ShortProps> = ({ src, words = [], title, style = "kinetic", variant = 0 }) => {
+export const Short: React.FC<ShortProps> = ({ src, words = [], title: top, end, style = "kinetic", variant = 0 }) => {
   const frame = useCurrentFrame();
   const { fps, durationInFrames } = useVideoConfig();
   const now = frame / fps;
   const ps = pages(words);
   const page = ps.find((p, i) => now >= p[0].start && now < (ps[i + 1]?.[0].start ?? p[p.length - 1].end + 0.6));
   const video = staticFile(src);
+  // The last 3 seconds lead to the full video.
+  const endAt = end && durationInFrames > 12 * fps ? durationInFrames - 3 * fps : Infinity;
+  const title = frame >= endAt ? end : top;
+  const titleIn = fadeUp(frame, frame >= endAt ? endAt : 0);
 
   if (style === "classic") {
     return (
@@ -50,7 +55,7 @@ export const Short: React.FC<ShortProps> = ({ src, words = [], title, style = "k
         <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: 500, background: "linear-gradient(to bottom, rgba(0,0,0,0.72) 0%, rgba(0,0,0,0) 100%)", pointerEvents: "none" }} />
         <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 1020, background: "linear-gradient(to top, rgba(0,0,0,0.88) 0%, rgba(0,0,0,0.48) 58%, rgba(0,0,0,0) 100%)", pointerEvents: "none" }} />
         {title ? (
-          <div style={{ position: "absolute", top: 296, left: 120, width: 720, textAlign: "center", fontFamily: FONT, fontWeight: 700, fontSize: 44, lineHeight: 1.08, color: TEXT, textTransform: "uppercase", textShadow: "0 4px 18px rgba(0,0,0,.9)", ...fadeUp(frame, 0) }}>
+          <div style={{ position: "absolute", top: 296, left: 120, width: 720, textAlign: "center", fontFamily: FONT, fontWeight: 700, fontSize: 60, lineHeight: 1.08, color: TEXT, textTransform: "uppercase", textShadow: "0 4px 18px rgba(0,0,0,.9)", ...titleIn }}>
             {title}
           </div>
         ) : null}
@@ -81,7 +86,6 @@ export const Short: React.FC<ShortProps> = ({ src, words = [], title, style = "k
       : v === 3
         ? interpolate(frame, [0, durationInFrames], [16, -16], clamp)
         : 0;
-  const showTitle = Boolean(title) && v !== 2;
   const leftAlign = v === 1;
 
   return (
@@ -113,7 +117,7 @@ export const Short: React.FC<ShortProps> = ({ src, words = [], title, style = "k
         }}
       />
 
-      {showTitle ? (
+      {title ? (
         <div
           style={{
             position: "absolute",
@@ -126,12 +130,12 @@ export const Short: React.FC<ShortProps> = ({ src, words = [], title, style = "k
             fontFamily: v === 3 ? FONT : SERIF,
             fontStyle: v === 3 ? "normal" : "italic",
             fontWeight: 800,
-            fontSize: v === 3 ? 42 : 46,
+            fontSize: v === 3 ? 60 : 64,
             lineHeight: 1.08,
             letterSpacing: v === 3 ? 0.5 : 0,
             color: "#f5f0d0",
             textShadow: "0 4px 18px rgba(0,0,0,0.88)",
-            ...fadeUp(frame, 0),
+            ...titleIn,
           }}
         >
           {title}

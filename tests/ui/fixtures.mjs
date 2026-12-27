@@ -120,6 +120,10 @@ const last = {
     ...social(0, i % 3 ? "Facebook" : "TikTok", i % 2 ? "Photo Card 4:5" : "Reel 9:16", i % 2 ? "Size Scale" : "Predator vs Human"), id: `demo-log-${i}`, postId: null, date: day(-i * 2 - 1),
     impressions: 9000 + i * 700, views: 6000 + i * 500, reachNonFollower: 5000, hook3sPct: 61, watch50Pct: 38, watch100Pct: 17, avgWatchSec: 14, saves: 40, shares: 32, likes: 410, comments: 25, netFollowers: 12,
   })),
+  _cuts: { [MAIN]: { id: MAIN, folder: "demo", yt: "", file: "film.mp4", title: "Example Beast", topic: "Example Beast", at: 1, question: "It had a stronger bite than a lion, but did it hunt alone?", cards: [{ headline: "400 KILOGRAMS", fact: "The example beast weighed as much as a horse.", caption: "One leg bone gives the weight." }], parts: [
+    { s: 62.1, e: 101.4, say: "Something is breathing outside the cave. The example beast hunted at night, and people lived in its valley. How do we know? The marks are still on the bones.", top: "It hunted where people slept", name: "The beast outside the cave", cap: "The marks on the bones show who came first.", why: "A clear danger in the first line.", media: "demo/07 Upload/short-the-beast.mp4" },
+    { s: 240, e: 268, say: "Its jaw closed with more force than a lion's. A bone found by the river was bitten in two.", top: "Stronger than a lion", name: "One bite was enough", cap: "The broken bone is in a museum today.", why: "A comparison everyone understands." },
+  ] } },
   _social_fb: { pageName: "Demo Page", followersNow: 1200, followersGoal: 10000 },
 };
 for (const k of Object.keys(last)) last[k] = { at: at(-0.2), data: last[k] };

@@ -834,12 +834,12 @@ pub fn tool(app: &Path, c: &crate::Config, v: &Value) -> Result<u64, (u16, Strin
         return Err((409, "The clip maker is not set up yet. Press Get clip maker in the Infographics step first.".into()));
     }
     let kind = v["kind"].as_str().unwrap_or("").to_string();
-    if !["still", "voice", "check", "names", "short", "ytshort", "cues", "film", "look", "check-pics", "openings"].contains(&kind.as_str()) {
+    if !["still", "voice", "check", "names", "short", "ytshort", "cues", "film", "look", "check-pics", "openings", "words"].contains(&kind.as_str()) {
         return Err((400, "Unknown tool.".into()));
     }
     let folder = v["folder"].as_str().unwrap_or("");
     let has_folder = !folder.trim().is_empty();
-    let d = if kind == "openings" || (kind == "ytshort" && !has_folder) {
+    let d = if kind == "openings" || kind == "words" || (kind == "ytshort" && !has_folder) {
         let root = crate::pack::root(app);
         let _ = fs::create_dir_all(&root);
         root
@@ -872,6 +872,7 @@ pub fn tool(app: &Path, c: &crate::Config, v: &Value) -> Result<u64, (u16, Strin
                 "look" => crate::look::look(&b, id, &d, &v, &|dir, name, ask| crate::see(&c, dir, name, ask)),
                 "check-pics" => crate::look::check(&b, id, &d, &v, &|dir, name, ask| crate::see(&c, dir, name, ask)),
                 "openings" => t_openings(&b, id, &v),
+                "words" => t_words(&b, id, &v),
                 "ytshort" => t_ytshort(&b, id, &d, has_folder, &v),
                 _ => t_short(&b, id, &d, &v),
             })
@@ -1376,10 +1377,10 @@ fn t_short(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
     let ws: Vec<Value> = words.iter().map(|(t, s, e)| json!({"text": t, "start": s, "end": e})).collect();
     let out = b.join("work").join(format!("short-{id}.mp4"));
     let variant = fnv(&[title.as_bytes(), &start.to_bits().to_le_bytes()]).bytes().fold(0usize, |a, c| a.wrapping_add(c as usize)) % 4;
-    let r = remotion(b, id, "Short", &json!({"seconds": secs, "src": format!("tmp/{id}.mp4"), "words": ws, "title": title, "style": style, "variant": variant}), &out, "Drawing the Short");
+    let r = remotion(b, id, "Short", &json!({"seconds": secs, "src": format!("tmp/{id}.mp4"), "words": ws, "title": title, "end": short_end(v), "style": style, "variant": variant}), &out, "Drawing the Short");
     let _ = fs::remove_file(&seg);
     r?;
-    let f = place(&out, &d.join(video::SUBS[6]), "short.mp4")?;
+    let f = place(&out, &d.join(video::SUBS[6]), &short_name(v, "short.mp4".into()))?;
     Ok(json!({"file": f, "captions": !ws.is_empty(), "note": note}))
 }
 
@@ -1428,57 +1429,114 @@ fn caption_words(v: &Value, secs: f64) -> String {
     out.split_whitespace().filter(|w| !w.starts_with('[') && w.trim_matches('>') != "").collect::<Vec<_>>().join(" ")
 }
 
+/// Every word of a YouTube json3 caption file as [word, start, end] in seconds.
+fn caption_times(v: &Value) -> Vec<(String, f64, f64)> {
+    let mut out: Vec<(String, f64, f64)> = Vec::new();
+    for e in v["events"].as_array().into_iter().flatten() {
+        let (from, long) = (e["tStartMs"].as_f64().unwrap_or(0.0), e["dDurationMs"].as_f64().unwrap_or(0.0));
+        let segs: Vec<(&str, f64)> = e["segs"].as_array().into_iter().flatten().map(|s| (s["utf8"].as_str().unwrap_or(""), s["tOffsetMs"].as_f64().unwrap_or(0.0))).collect();
+        // Uploaded subtitles hold a whole line in one piece, so its words share the line's time.
+        let one = segs.len() == 1 && segs[0].0.split_whitespace().count() > 1;
+        for (text, at) in segs {
+            let words: Vec<&str> = text.split_whitespace().filter(|w| !w.starts_with('[') && !w.ends_with(']') && w.trim_matches('>') != "").collect();
+            let step = if one { long / words.len().max(1) as f64 } else { 0.0 };
+            for (i, w) in words.iter().enumerate() {
+                let t = (from + at + step * i as f64) / 1000.0;
+                out.push((w.to_string(), t, t + 0.7));
+            }
+        }
+    }
+    out.sort_by(|a, b| a.1.total_cmp(&b.1));
+    for i in 1..out.len() {
+        out[i - 1].2 = out[i - 1].2.min(out[i].1.max(out[i - 1].1));
+    }
+    out
+}
+
+/// The English captions of one YouTube video, when `good` accepts them.
+/// The error says whether to stop asking: yt-dlp is missing, or YouTube wants a pause.
+fn captions(dir: &Path, vid: &str, good: &dyn Fn(&Value) -> bool) -> Result<Value, (String, bool)> {
+    let mut error = String::new();
+    // YouTube's own track first: "en" can be a machine translation, which YouTube soon refuses with "Too Many Requests".
+    for langs in ["en-orig", "en,en-US,en-GB"] {
+        let mut c = ytdlp().map_err(|e| (e, true))?;
+        c.args(["--skip-download", "--no-playlist", "--write-subs", "--write-auto-subs", "--sub-langs", langs, "--sub-format", "json3", "-o"])
+            .arg(dir.join("%(id)s.%(ext)s"))
+            .arg(format!("https://www.youtube.com/watch?v={vid}"));
+        let out = c.stdin(Stdio::null()).output().map_err(|e| (format!("Could not run yt-dlp: {e}"), true))?;
+        let found = langs
+            .split(',')
+            .filter_map(|l| fs::read(dir.join(format!("{vid}.{l}.json3"))).ok())
+            .filter_map(|x| serde_json::from_slice::<Value>(&x).ok())
+            .find(|x| good(x));
+        if let Some(x) = found {
+            return Ok(x);
+        }
+        let err = String::from_utf8_lossy(&out.stderr);
+        let failed = err.lines().rev().find(|l| l.contains("ERROR"));
+        error = failed.unwrap_or("no English captions on YouTube").chars().take(200).collect();
+        if error.contains("429") {
+            return Err(("YouTube asks to wait a while before reading more captions. Try again in an hour.".into(), true));
+        }
+        if failed.is_some() {
+            break;
+        }
+    }
+    Err((error, false))
+}
+
 /// What is said in the first minute of the channel's own videos, from their English YouTube captions.
 fn t_openings(b: &Path, id: u64, v: &Value) -> Result<Value, String> {
     let vids: Vec<String> = v["videos"].as_array().into_iter().flatten().filter_map(|x| parse_yt_id(x.as_str()?)).take(12).collect();
     let dir = b.join("work").join(format!("open-{id}"));
     fs::create_dir_all(&dir).map_err(|e| video::why(&e))?;
     let (mut texts, mut error) = (serde_json::Map::new(), String::new());
-    'videos: for (n, vid) in vids.iter().enumerate() {
+    for (n, vid) in vids.iter().enumerate() {
         update(id, |j| {
             j.msg = format!("Reading the opening of video {} of {}", n + 1, vids.len());
             j.pct = 100.0 * n as f64 / vids.len() as f64;
         });
-        // YouTube's own track first: "en" can be a machine translation, which YouTube soon refuses with "Too Many Requests".
-        let mut text = None;
-        for langs in ["en-orig", "en,en-US,en-GB"] {
-            let mut c = match ytdlp() {
-                Ok(c) => c,
-                Err(e) => {
-                    error = e;
-                    break 'videos;
+        match captions(&dir, vid, &|x| caption_words(x, 60.0).split(' ').count() >= 20) {
+            Ok(x) => {
+                texts.insert(vid.clone(), json!(caption_words(&x, 60.0)));
+            }
+            Err((e, stop)) => {
+                error = e;
+                if stop {
+                    break;
                 }
-            };
-            c.args(["--skip-download", "--no-playlist", "--write-subs", "--write-auto-subs", "--sub-langs", langs, "--sub-format", "json3", "-o"])
-                .arg(dir.join("%(id)s.%(ext)s"))
-                .arg(format!("https://www.youtube.com/watch?v={vid}"));
-            let out = c.stdin(Stdio::null()).output().map_err(|e| format!("Could not run yt-dlp: {e}"))?;
-            text = langs
-                .split(',')
-                .filter_map(|l| fs::read(dir.join(format!("{vid}.{l}.json3"))).ok())
-                .filter_map(|x| serde_json::from_slice::<Value>(&x).ok())
-                .map(|x| caption_words(&x, 60.0))
-                .find(|t| t.split(' ').count() >= 20);
-            if text.is_some() {
-                break;
             }
-            let err = String::from_utf8_lossy(&out.stderr);
-            let failed = err.lines().rev().find(|l| l.contains("ERROR"));
-            error = failed.unwrap_or("no English captions on YouTube").chars().take(200).collect();
-            if error.contains("429") {
-                error = "YouTube asks to wait a while before reading more captions. Try again in an hour.".into();
-                break 'videos;
-            }
-            if failed.is_some() {
-                break;
-            }
-        }
-        if let Some(t) = text {
-            texts.insert(vid.clone(), json!(t));
         }
     }
     let _ = fs::remove_dir_all(&dir);
     Ok(json!({"texts": texts, "error": error}))
+}
+
+/// Every spoken word of one published video with its time, to choose Shorts from.
+fn t_words(b: &Path, id: u64, v: &Value) -> Result<Value, String> {
+    let vid = parse_yt_id(v["video"].as_str().unwrap_or("")).ok_or("Enter a valid YouTube video ID or URL.")?;
+    let dir = b.join("work").join(format!("words-{id}"));
+    fs::create_dir_all(&dir).map_err(|e| video::why(&e))?;
+    update(id, |j| j.msg = "Reading what is said in the video".into());
+    let r = captions(&dir, &vid, &|x| caption_times(x).len() >= 50);
+    let _ = fs::remove_dir_all(&dir);
+    match r {
+        Ok(x) => Ok(json!({"words": caption_times(&x).iter().map(|(w, s, e)| json!([w, (s * 100.0).round() / 100.0, (e * 100.0).round() / 100.0])).collect::<Vec<_>>()})),
+        Err((e, _)) => Err(format!("The words of this video could not be read. {e}")),
+    }
+}
+
+/// The file name for a finished Short: the one the page asks for, else `other`.
+fn short_name(v: &Value, other: String) -> String {
+    match v["name"].as_str().map(|n| file_slug(n, "short")) {
+        Some(n) => format!("short-{}.mp4", n.chars().take(48).collect::<String>().trim_matches('-')),
+        None => other,
+    }
+}
+
+/// The words shown in the last seconds of a Short, which lead to the full video.
+fn short_end(v: &Value) -> String {
+    v["end"].as_str().unwrap_or("").chars().take(70).collect()
 }
 
 fn find_ytdlp() -> Option<PathBuf> {
@@ -1573,12 +1631,12 @@ fn t_ytshort(b: &Path, id: u64, d: &Path, has_folder: bool, v: &Value) -> Result
     let ws: Vec<Value> = words.iter().map(|(t, s, e)| json!({"text": t, "start": s, "end": e})).collect();
     let out = work.join(format!("ytshort-{id}.mp4"));
     let variant = fnv(&[vid.as_bytes(), &start.to_bits().to_le_bytes()]).bytes().fold(0usize, |a, c| a.wrapping_add(c as usize)) % 4;
-    let r = remotion(b, id, "Short", &json!({"seconds": secs, "src": format!("tmp/{id}.mp4"), "words": ws, "title": title, "style": style, "variant": variant}), &out, "Rendering 9:16 Short");
+    let r = remotion(b, id, "Short", &json!({"seconds": secs, "src": format!("tmp/{id}.mp4"), "words": ws, "title": title, "end": short_end(v), "style": style, "variant": variant}), &out, "Rendering 9:16 Short");
     let _ = fs::remove_file(&seg);
     r?;
 
     let target_dir = if has_folder { d.join(video::SUBS[6]) } else { d.join("Shorts") };
-    let fname = place(&out, &target_dir, &format!("yt-{vid}-{}s.mp4", start.round() as u64))?;
+    let fname = place(&out, &target_dir, &short_name(v, format!("yt-{vid}-{}s.mp4", start.round() as u64)))?;
     Ok(json!({"file": fname, "dir": target_dir.display().to_string(), "captions": !ws.is_empty(), "note": note}))
 }
 
@@ -1597,6 +1655,20 @@ mod tests {
         ]});
         assert_eq!(caption_words(&v, 60.0), "Something breathes in the");
         assert_eq!(caption_words(&json!({}), 60.0), "");
+        let t = caption_times(&v);
+        assert_eq!(t.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), ["Something", "breathes", "in", "the", "dark.", "Later."]);
+        // A word ends where the next one starts, or after 0.7 seconds.
+        assert_eq!((t[0].1, t[0].2, t[1].1), (0.0, 0.4, 0.4));
+        assert!((t[1].2 - 1.1).abs() < 1e-9 && t.iter().all(|x| x.2 >= x.1));
+        let line = caption_times(&json!({"events": [{"tStartMs": 1000, "dDurationMs": 2000, "segs": [{"utf8": "The bear\nran away"}]}]}));
+        assert_eq!(line.iter().map(|x| x.1).collect::<Vec<_>>(), [1.0, 1.5, 2.0, 2.5]);
+    }
+
+    #[test]
+    fn shorts_are_named_after_their_title() {
+        assert_eq!(short_name(&json!({"name": "Why did it need 4 tusks?"}), "x.mp4".into()), "short-why-did-it-need-4-tusks.mp4");
+        assert_eq!(short_name(&json!({}), "x.mp4".into()), "x.mp4");
+        assert!(!short_name(&json!({"name": "../../a\\b"}), "x.mp4".into()).contains(['/', '\\']));
     }
 
     #[test]

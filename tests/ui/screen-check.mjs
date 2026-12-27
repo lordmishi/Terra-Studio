@@ -51,6 +51,7 @@ const VIEWS = [
   ["infographics-connect", `CFG.claude_via="";show("graphics")`, "#gr-check"],
   ["infographics-made", `CFG.claude_via="claude_cli";show("graphics");grOpen("demo")`, "#gr-chg-go"],
   ...["planner", "card", "monet"].map(k => [`social-${k}`, `show("social");setSocTab("${k}")`, `#soc-${k}`]),
+  ["social-parts", `CUT.src=${JSON.stringify(MAIN_ID)};show("social");setSocTab("planner")`, "#cut-box [data-cut-make]"],
   ...["overview", "action", "learn", "shorts", "social"].map(k => [`analytics-${k}`, `show("growth");setAnaTab("${k}")`, `#ana-${k}`]),
   ...["voice", "image", "ai", "channel"].map(k => [`settings-${k}`, `show("settings");setSettingsTab("${k}")`, `#p-settings [data-set-panel="${k}"]`]),
   ["settings-ai-pair", `Object.assign(CFG,{cli_ai:{has_claude_cli:true,has_antigravity_cli:true,claude_router:"router.example"},provider_choice:"antigravity_cli"});show("settings");setSettingsTab("ai");$("#cfg-provider").value="antigravity_cli";showProv();pairFields()`, "[data-signin=claude]"],

@@ -1762,6 +1762,7 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                 scheduled_unix,
                 image_bytes,
                 video_path,
+                ai_label: v["ai_label"] == true,
             };
             match facebook::publish(&c.fb_page_id, &c.fb_page_token, &preq, now() as i64) {
                 Ok(mut res) => {
@@ -3620,14 +3621,19 @@ fn build_documentary_shot_prompt(raw: &str, topic: &str, style: &str, bible: Opt
 }
 
 /// Read-only media preview path for the Editing Live Sequence Preview Player.
-/// Accepts `<video folder>/<03 Images|04 Video clips|05 Infographics>/<file>`.
+/// Accepts `<video folder>/<03 Images|04 Video clips|05 Infographics|07 Upload>/<file>`, and `Shorts/<file>`
+/// for a Short from a published video that has no folder.
 fn vmedia_path(downloads: &Path, rest: &str) -> Option<(PathBuf, &'static str)> {
     let parts: Vec<String> = rest.split('/').map(percent_decode).collect();
     match parts.as_slice() {
+        [folder, f] if folder == "Shorts" && video::valid_file(f) && f.to_ascii_lowercase().ends_with(".mp4") => {
+            let p = pack::root_in(downloads).join(folder).join(f);
+            p.is_file().then_some((p, "video/mp4"))
+        }
         [folder, sub, f]
             if video::valid_name(folder)
                 && video::valid_file(f)
-                && [video::SUBS[2], video::SUBS[3], video::SUBS[4]].contains(&sub.as_str()) =>
+                && [video::SUBS[2], video::SUBS[3], video::SUBS[4], video::SUBS[6]].contains(&sub.as_str()) =>
         {
             let l = f.to_ascii_lowercase();
             let ct = if let Some(img) = video::image_type(f) {
@@ -9166,6 +9172,7 @@ mod tests {
         fs::write(imgs.join("shot-1-1.png"), b"PNG").unwrap();
         assert_eq!(vmedia_path(&dl, "2026-11-20%20Smilodon/03%20Images/shot-1-1.png").map(|x| x.1), Some("image/png"));
         assert!(vmedia_path(&dl, "2026-11-20%20Smilodon/01%20Script/secret.txt").is_none());
+        assert!(vmedia_path(&dl, "Shorts/..%2Fevil.mp4").is_none());
         assert!(vmedia_path(&dl, "2026-11-20%20Smilodon/03%20Images/..%2Fevil.png").is_none());
         let _ = fs::remove_dir_all(&base);
     }
