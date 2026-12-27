@@ -248,6 +248,12 @@ fn load_config(dir: &Path) -> Config {
         .ok()
         .and_then(|v| serde_json::from_value(v).ok())
         .unwrap_or_default();
+    // KIE.ai was removed: a choice saved before that goes back to automatic, or Settings would show an empty menu.
+    for p in [&mut c.provider, &mut c.image_provider, &mut c.clip_provider] {
+        if p == "kie" {
+            p.clear();
+        }
+    }
     // A key still in plaintext comes from an older version or a failed encryption.
     let had_plain = !c.api_key.is_empty() || !c.gemini_key.is_empty() || !c.image_key.is_empty() || !c.eleven_key.is_empty()
         || !c.pexels_key.is_empty() || !c.yt_secret.is_empty() || !c.yt_refresh.is_empty()
@@ -984,6 +990,15 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
         }
         (Method::Get, "/fonts/familjen.woff2") => {
             respond(req, 200, "font/woff2", include_bytes!("../assets/familjen.woff2").to_vec())
+        }
+        (Method::Get, "/fonts/anton.woff2") => {
+            respond(req, 200, "font/woff2", include_bytes!("../assets/anton.woff2").to_vec())
+        }
+        (Method::Get, "/fonts/jost.woff2") => {
+            respond(req, 200, "font/woff2", include_bytes!("../assets/jost.woff2").to_vec())
+        }
+        (Method::Get, "/fonts/caslon.woff2") => {
+            respond(req, 200, "font/woff2", include_bytes!("../assets/caslon.woff2").to_vec())
         }
         (Method::Get, "/logo.png") => {
             respond(req, 200, "image/png", include_bytes!("../assets/logo.png").to_vec())
@@ -2397,7 +2412,9 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                 Err(e) => return respond_json(req, 400, json!({"error": e})),
             };
             let title = v["title"].as_str().unwrap_or("").trim();
-            let thumb_text = v["thumb_text"].as_str().unwrap_or("").trim();
+            // The no-text thumbnail style: having no words is the design, not something to fix.
+            let no_text = v["no_text"].as_bool() == Some(true);
+            let thumb_text = if no_text { "none, by design (do not suggest adding text)" } else { v["thumb_text"].as_str().unwrap_or("").trim() };
             let topic = v["topic"].as_str().unwrap_or("").trim();
             let img_bytes = if let Some(durl) = v["image_data_url"].as_str().filter(|s| !s.is_empty()) {
                 facebook::decode_data_url_image(durl).map(|(b, _, _)| b)
@@ -2420,7 +2437,7 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                 _ => "image/jpeg",
             };
             let mut warnings: Vec<String> = Vec::new();
-            let words = thumb_text.split_whitespace().count();
+            let words = if no_text { 0 } else { thumb_text.split_whitespace().count() };
             if w > 0 && w < 1280 {
                 warnings.push(format!("Low resolution ({w}x{h}px). Aim for 1280x720 or higher."));
             }
@@ -2485,7 +2502,7 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                 "score": base_score,
                 "readability_168px": if words <= 4 { "Pass" } else { "Borderline" },
                 "contrast": "Add a Gemini API key in Settings for full visual contrast & focal-point scoring.",
-                "curiosity_gap": if !thumb_text.is_empty() && !title.is_empty() { "Check that text complements (does not repeat) your title." } else { "Add a concise 2-4 word thumbnail hook." },
+                "curiosity_gap": if no_text { "No text by design: check that the image alone raises a question the title answers." } else if !thumb_text.is_empty() && !title.is_empty() { "Check that text complements (does not repeat) your title." } else { "Add a concise 2-4 word thumbnail hook." },
                 "fixes": warnings.clone(),
                 "warnings": warnings,
                 "ai_error": ai_error,
@@ -8948,6 +8965,34 @@ mod tests {
         let c = Config { api_key: "sk-ant-x".into(), ..Default::default() };
         save_config(&dir, &c).unwrap();
         assert_eq!(load_config(&dir).api_key, "sk-ant-x");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn retired_kie_provider_falls_back_to_a_working_choice() {
+        let dir = std::env::temp_dir().join(format!("ts-kie-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let load = |extra: &str| {
+            let old = format!(r#"{{"provider":"kie","image_provider":"kie","clip_provider":"kie","kie_key_dpapi":"abcd","kie_model":"claude-sonnet-5-5"{extra}}}"#);
+            fs::write(dir.join("config.json"), old).unwrap();
+            load_config(&dir)
+        };
+
+        // No other key: copy-paste mode, and Settings gets no value its menu lacks.
+        let c = load("");
+        assert_eq!((c.provider.as_str(), c.image_provider.as_str(), c.clip_provider.as_str()), ("", "", ""));
+        assert_eq!(active_provider(&c), "");
+        assert_eq!(flow::image_provider(&c), "gemini");
+        assert_eq!(flow::clip_provider(&c), "flow");
+
+        // Another saved key is kept and used.
+        let c = load(r#","gemini_key":"AIza-x""#);
+        assert_eq!(c.gemini_key, "AIza-x");
+        assert_eq!(active_provider(&c), "gemini");
+
+        // The next save drops every trace of KIE.ai from the file.
+        save_config(&dir, &c).unwrap();
+        assert!(!fs::read_to_string(dir.join("config.json")).unwrap().contains("kie"));
         let _ = fs::remove_dir_all(&dir);
     }
 

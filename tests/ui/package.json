@@ -1,0 +1,13 @@
+{
+  "name": "terra-studio-screen-check",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node screen-check.mjs",
+    "self-test": "node screen-check.mjs --self-test"
+  },
+  "devDependencies": {
+    "axe-core": "4.14.1",
+    "playwright": "1.63.0"
+  }
+}
