@@ -21,7 +21,7 @@
     <div class="rail-sp"></div>
     <button type="button" class="rail-plus" id="rail-plus" aria-label="New video plan" data-tip="New video"><i aria-hidden="true">+</i><span>New video</span></button>
     <button type="button" class="skin" id="skin-tog" role="switch" aria-checked="false" aria-label="Charcoal theme" data-tip="Switch Forest / Charcoal"><u aria-hidden="true"><i class="sun"><svg viewBox="0 0 14 14"><path d="M7 1.5c2.8 1.9 4.2 4.3 4.2 6.6A4.2 4.2 0 1 1 2.8 8.1C2.8 5.8 4.2 3.4 7 1.5"/><path d="M7 5v6.5"/></svg></i><i class="moon"><svg viewBox="0 0 14 14"><path d="M12.25 8.4A5.6 5.6 0 0 1 5.6 1.75a5.6 5.6 0 1 0 6.65 6.65"/></svg></i></u><span id="skin-name">Forest</span></button>
-    <p class="ver">v7.3.0</p>
+    <p class="ver">v7.3.1</p>
   </aside>
   <aside class="side" aria-label="Calendar and schedule">
     <div class="box calw">
@@ -5057,17 +5057,18 @@ Shots, with start time and length:
 ${open.map(i=>{const s=P.shots[i];return `${i+1} (${edClock(s.start)}, ${Math.round((s.end-s.start)*10)/10} s): ${s.text}`}).join("\n")}
 JSON shape: {"shots":[[1,"P3"],[2,"P3"],[5,"P1"]]}`}
 // Puts the pictures on the shots. Shots that have one already keep it, unless fresh is set.
-async function filmMatch(id,fresh,say){const w=work(id),F=w.film=w.film||{},P=edPlan(id,true),S=ED.scan[id]||{},placed=new Set(P.igs.map(g=>g.file)),pics=filmPics(id).filter(p=>!(p.kind==="infographic"&&placed.has(p.file))),keys=filmKeys(P.shots);
-  const sig=pkHash(JSON.stringify([keys,pics.map(p=>[p.k,p.secs,p.text])]));if(F.match&&F.sig===sig&&!fresh)return "";
+async function filmMatch(id,fresh,say,down){const w=work(id),F=w.film=w.film||{},P=edPlan(id,true),S=ED.scan[id]||{},placed=new Set(P.igs.map(g=>g.file)),pics=filmPics(id).filter(p=>!(p.kind==="infographic"&&placed.has(p.file))),keys=filmKeys(P.shots);
+  // Places that were only guessed from words are not kept once an AI can be asked again.
+  fresh=fresh||!!F.guess;const sig=pkHash(JSON.stringify([keys,pics.map(p=>[p.k,p.secs,p.text])]));let guess=false;if(F.match&&F.sig===sig&&!fresh)return "";
   const own=new Set(P.shots.map((s,i)=>i).filter(i=>filmOwn(S,i))),by=new Map(pics.map(p=>[p.k,p])),rows=[];
   if(!fresh)keys.forEach((k,i)=>{const m=F.match?.[k],g=F.igs?.[k],p=m&&by.get(m.sub+"/"+m.file),q=g&&by.get("05 Infographics/"+g);if(q)rows.push([i,q]);if(p)rows.push([i,p])});
   const cover=filmIgs(P),kept=new Set(rows.map(r=>r[0])),open=P.shots.map((s,i)=>i).filter(i=>!own.has(i)&&!kept.has(i)&&!filmCovered(cover,P.shots[i]));let note="";
   if(open.length&&pics.length){say("Matching the pictures to the narration… (usually 1 to 3 minutes)");
-    const via=CFG.claude_via?"claude":"",st=document.createElement("div"),d=via||CFG.provider?await ask(st,{dataset:{run:"film"}},filmPrompt(P,pics,open),null,"",false,via||undefined):null;
+    const via=CFG.claude_via?"claude":"",st=document.createElement("div"),d=!down&&(via||CFG.provider)?await ask(st,{dataset:{run:"film"}},filmPrompt(P,pics,open),null,"",false,via||undefined):null;
     const got=(Array.isArray(d?.shots)?d.shots:[]).map(r=>[(+r?.[0]||0)-1,pics[(+String(r?.[1]??"").replace(/\D/g,"")||0)-1]]).filter(([i,p])=>p&&open.includes(i)).sort((a,b)=>a[0]-b[0]);
     if(got.length)rows.push(...got);
-    else{rows.push(...filmByWords(P,pics,open));note=`The AI did not match the pictures${st.textContent&&!d?` (${st.textContent})`:""}, so they were matched by their words. Look through the preview before you use the film.`}}
-  Object.assign(F,filmPlace(P,rows,own),{sig});await flushWork();return note}
+    else{guess=true;rows.push(...filmByWords(P,pics,open));note=`${down?"They":`The AI did not match the pictures${st.textContent&&!d?` (${st.textContent})`:""}, so they`} were matched by their words. Look through the preview before you use the film.`}}
+  Object.assign(F,filmPlace(P,rows,own),{sig,guess});await flushWork();return note}
 
 /* Words on the picture, drawn here so they use the app's own fonts. */
 async function filmArt(list){const cv=document.createElement("canvas"),x=cv.getContext("2d"),big='"Anton"',small='600 40px "Familjen Grotesk"',out=[];
@@ -5121,13 +5122,15 @@ function filmDone(r,P,note){const gaps=filmGaps(P),lost=[...new Set(r.broken||[]
 async function filmGo(id,o={}){const w=work(id),key=tlKey(id,"film");if(TL.run[key]||ED.filming)return false;
   ED.filming=id;ED.gapAsk="";const say=(msg,error)=>{TL.res[key]=error?{error:msg}:{msg};edRender()};
   try{say("Reading the video folder…");const S=await edScan(id,true);if(!S||S.error){say(S?.error||"The video folder could not be read.",true);return false}
-    const F=w.film=w.film||{},files=filmPics(id).map(p=>({sub:p.sub,file:p.file,at:Math.round(p.secs*(p.kind==="infographic"?90:40))/100}));let note="";
+    const F=w.film=w.film||{},files=filmPics(id).map(p=>({sub:p.sub,file:p.file,at:Math.round(p.secs*(p.kind==="infographic"?90:40))/100}));let note="",down=false,lookErr="";
     // Files that could not be read are tried again when they changed; the job compares them itself.
     (F.bad||[]).forEach(k=>{const [sub,file]=k.split("/");if(!files.some(x=>x.sub===sub&&x.file===file))files.push({sub,file})});
     if(files.length){await tlGo(key,{_id:id,kind:"look",folder:w.folder,files,topic:scTopic(id)||edPlan(id,true).title,have:Object.fromEntries(Object.entries(F.seen||{}).map(([k,x])=>[k,x.s]))},r=>{
-        F.seen={...(F.seen||{}),...(r.seen||{})};F.bad=r.bad||[];if(r.error)note=`The AI could not look at every picture (${r.error}), so some were matched by name.`;return {msg:""}},edRender);
+        F.seen={...(F.seen||{}),...(r.seen||{})};F.bad=r.bad||[];if(r.error){lookErr=r.error;note=`The AI could not look at every picture (${r.error}), so some were matched by name.`;
+          // The same Claude would do the matching, and it can take minutes to fail again.
+          down=!!CFG.claude_via&&!Object.keys(r.seen||{}).length}return {msg:""}},edRender);
       if(TL.res[key]?.error)return false}
-    const m=await filmMatch(id,o.fresh,say);note=m||note;
+    const m=await filmMatch(id,o.fresh,say,down);note=down?`The AI could not look at the pictures (${lookErr}). ${m}`:m||note;
     if(F.bad?.length)note+=`${note?" ":""}The film maker cannot read ${F.bad.slice(0,4).map(k=>k.split("/")[1]).join(", ")}${F.bad.length>4?` and ${F.bad.length-4} more`:""}. Save ${F.bad.length===1?"it":"them"} as JPG or PNG to use ${F.bad.length===1?"it":"them"}.`;
     const P=edPlan(id),gaps=filmGaps(P);if(!P.clips.some(c=>c.found)&&!P.igs.some(g=>g.found)){say("There are no pictures to work with yet. Put them in 03 Images or 04 Video clips, or press Auto-Fill, then finish again.",true);return false}
     if(gaps.length&&!o.anyway){delete TL.res[key];ED.gapAsk=id;ED.gapNote=note;edRender();$("#ed-gaps")?.scrollIntoView({block:"nearest"});return false}
