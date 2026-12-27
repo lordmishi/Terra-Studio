@@ -1,6 +1,6 @@
 import React from "react";
 import { AbsoluteFill, OffthreadVideo, interpolate, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
-import { AMBER, FONT, TEXT, clamp, fadeUp } from "./kit";
+import { AMBER, FONT, TEXT, clamp, fadeUp, inOut } from "./kit";
 
 export type Word = { text: string; start: number; end: number };
 export type ShortProps = {
@@ -19,7 +19,7 @@ type Shot = { from: number; to: number; wide?: boolean; at: [number, number][] }
 const place = (shot: Shot | undefined, now: number) => {
   const at = shot?.at ?? [];
   if (!at.length) return "50% 50%";
-  const x = at.length < 2 ? at[0][1] : interpolate(now, at.map((a) => a[0]), at.map((a) => a[1]), clamp);
+  const x = at.length < 2 ? at[0][1] : interpolate(now, at.map((a) => a[0]), at.map((a) => a[1]), { ...clamp, easing: inOut });
   // The film is 16:9 and fills the height, so 1080 of its 3413 pixels are seen.
   const full = (1920 * 16) / 9;
   return `${Math.min(100, Math.max(0, ((x * full - 540) / (full - 1080)) * 100))}% 50%`;
@@ -190,13 +190,13 @@ export const Short: React.FC<ShortProps> = ({ src, words = [], title: top, end, 
               flexWrap: "wrap",
               justifyContent: "center",
               alignItems: "baseline",
-              gap: "8px 14px",
+              gap: "8px 24px",
               lineHeight: 1.06,
               textShadow: "0 4px 18px rgba(0,0,0,0.92), 0 8px 32px rgba(0,0,0,0.65)",
             }}
           >
             {page.map((w, i) => {
-              const active = now >= w.start && now < w.end + 0.05;
+              const active = now >= w.start && now < w.end;
               const isHero = active || w.text.replace(/[^a-zA-Z0-9]/g, "").length >= 7;
               return (
                 <span
