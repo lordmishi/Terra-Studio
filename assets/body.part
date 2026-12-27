@@ -21,7 +21,7 @@
     <div class="rail-sp"></div>
     <button type="button" class="rail-plus" id="rail-plus" aria-label="New video plan" data-tip="New video"><i aria-hidden="true">+</i><span>New video</span></button>
     <button type="button" class="skin" id="skin-tog" role="switch" aria-checked="false" aria-label="Charcoal theme" data-tip="Switch Forest / Charcoal"><u aria-hidden="true"><i class="sun"><svg viewBox="0 0 14 14"><path d="M7 1.5c2.8 1.9 4.2 4.3 4.2 6.6A4.2 4.2 0 1 1 2.8 8.1C2.8 5.8 4.2 3.4 7 1.5"/><path d="M7 5v6.5"/></svg></i><i class="moon"><svg viewBox="0 0 14 14"><path d="M12.25 8.4A5.6 5.6 0 0 1 5.6 1.75a5.6 5.6 0 1 0 6.65 6.65"/></svg></i></u><span id="skin-name">Forest</span></button>
-    <p class="ver">v7.5.0</p>
+    <p class="ver">v7.5.1</p>
   </aside>
   <aside class="side" aria-label="Calendar and schedule">
     <div class="box calw">
@@ -4330,7 +4330,7 @@ async function hcTexts(vids,say){const got=()=>LAST._openings?.data||{},need=vid
 async function hcRun(btn){const id=mkId(),w=work(id),O=hcOpen(id),st=$("#s-coach"),say=(t,e)=>{if(mkId()===id){st.className=e?"status err":"status";st.textContent=t}};
   if(HC.busy)return;if(wordsOf(O.text)<20)return say("Write an opening of at least 20 words first.",true);
   HC.busy=id;btn.disabled=true;
-  try{const S=hcSets(),W=(S.W.length?S.W:winners()).slice(0,4),R=(S.R.length?S.R:uploads().slice(-3)).filter(v=>!W.includes(v)).slice(0,3),miss=await hcTexts([...W,...R],say),T=LAST._openings?.data||{};
+  try{const S=hcSets(),W=(S.W.length?S.W:winners()).slice(0,4),R=(S.R.length?S.R:uploads().filter(v=>v.v>=50).slice(-3)).filter(v=>!W.includes(v)).slice(0,3),miss=await hcTexts([...W,...R],say),T=LAST._openings?.data||{};
     const line=v=>{const at=[15,30,60].map(s=>[s,hcAt(v,s)]).filter(x=>x[1]!=null).map(([s,p])=>`${Math.round(p)}% at ${s} s`).join(", ");return `- ${JSON.stringify((v.t||"").trim())}, ${nf(v.v)} views, ${f1(share(v))}% of the video watched${at?`; still watching: ${at}`:""}${T[v.id]?`\n  Said in the first minute (automatic captions, so names can be misspelled): ${JSON.stringify(T[v.id])}`:""}`};
     const d=await ask(st,btn,`Judge the opening of the next documentary against this channel's own videos, and write a better one if it needs it.
 Topic: ${JSON.stringify(scTopic(id))}. Title: ${JSON.stringify(w.pick||mkPlan()?.title||"")}. Thumbnail text: ${JSON.stringify(thText(w))}.

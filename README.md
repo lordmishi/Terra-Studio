@@ -4,7 +4,7 @@ A Windows desktop app (Rust) for documentary YouTube creators: topic and calenda
 
 > **Note:** Every screenshot below uses **synthetic sample data** (*Prehistory Sample Channel*). None of them contain private channel data or API keys.
 
-## Screens (v7.5.0)
+## Screens (v7.5.1)
 
 ### Latest features (v7.0 – v7.5)
 - **Opening coach (Hook step):** Compares the start of the script with the channel's most watched videos before recording: how many people still watch after 15, 30 and 60 seconds, what was said there, what is weak, and one better opening to use or leave.

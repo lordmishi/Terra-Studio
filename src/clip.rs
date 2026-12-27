@@ -1424,7 +1424,7 @@ fn caption_words(v: &Value, secs: f64) -> String {
             }
         }
     }
-    out.split_whitespace().filter(|w| !w.starts_with('[')).collect::<Vec<_>>().join(" ")
+    out.split_whitespace().filter(|w| !w.starts_with('[') && w.trim_matches('>') != "").collect::<Vec<_>>().join(" ")
 }
 
 /// What is said in the first minute of the channel's own videos, from their English YouTube captions.
@@ -1433,36 +1433,47 @@ fn t_openings(b: &Path, id: u64, v: &Value) -> Result<Value, String> {
     let dir = b.join("work").join(format!("open-{id}"));
     fs::create_dir_all(&dir).map_err(|e| video::why(&e))?;
     let (mut texts, mut error) = (serde_json::Map::new(), String::new());
-    for (n, vid) in vids.iter().enumerate() {
+    'videos: for (n, vid) in vids.iter().enumerate() {
         update(id, |j| {
             j.msg = format!("Reading the opening of video {} of {}", n + 1, vids.len());
             j.pct = 100.0 * n as f64 / vids.len() as f64;
         });
-        let mut c = match ytdlp() {
-            Ok(c) => c,
-            Err(e) => {
-                error = e;
+        // YouTube's own track first: "en" can be a machine translation, which YouTube soon refuses with "Too Many Requests".
+        let mut text = None;
+        for langs in ["en-orig", "en,en-US,en-GB"] {
+            let mut c = match ytdlp() {
+                Ok(c) => c,
+                Err(e) => {
+                    error = e;
+                    break 'videos;
+                }
+            };
+            c.args(["--skip-download", "--no-playlist", "--write-subs", "--write-auto-subs", "--sub-langs", langs, "--sub-format", "json3", "-o"])
+                .arg(dir.join("%(id)s.%(ext)s"))
+                .arg(format!("https://www.youtube.com/watch?v={vid}"));
+            let out = c.stdin(Stdio::null()).output().map_err(|e| format!("Could not run yt-dlp: {e}"))?;
+            text = langs
+                .split(',')
+                .filter_map(|l| fs::read(dir.join(format!("{vid}.{l}.json3"))).ok())
+                .filter_map(|x| serde_json::from_slice::<Value>(&x).ok())
+                .map(|x| caption_words(&x, 60.0))
+                .find(|t| t.split(' ').count() >= 20);
+            if text.is_some() {
                 break;
             }
-        };
-        c.args(["--skip-download", "--no-playlist", "--write-subs", "--write-auto-subs", "--sub-langs", "en,en-orig,en-US,en-GB", "--sub-format", "json3", "-o"])
-            .arg(dir.join("%(id)s.%(ext)s"))
-            .arg(format!("https://www.youtube.com/watch?v={vid}"));
-        let out = c.stdin(Stdio::null()).output().map_err(|e| format!("Could not run yt-dlp: {e}"))?;
-        let text = ["en-orig", "en", "en-US", "en-GB"]
-            .iter()
-            .filter_map(|l| fs::read(dir.join(format!("{vid}.{l}.json3"))).ok())
-            .filter_map(|x| serde_json::from_slice::<Value>(&x).ok())
-            .map(|x| caption_words(&x, 60.0))
-            .find(|t| t.split(' ').count() >= 20);
-        match text {
-            Some(t) => {
-                texts.insert(vid.clone(), json!(t));
+            let err = String::from_utf8_lossy(&out.stderr);
+            let failed = err.lines().rev().find(|l| l.contains("ERROR"));
+            error = failed.unwrap_or("no English captions on YouTube").chars().take(200).collect();
+            if error.contains("429") {
+                error = "YouTube asks to wait a while before reading more captions. Try again in an hour.".into();
+                break 'videos;
             }
-            None => {
-                let err = String::from_utf8_lossy(&out.stderr);
-                error = err.lines().rev().find(|l| l.contains("ERROR")).unwrap_or("no English captions on YouTube").chars().take(200).collect();
+            if failed.is_some() {
+                break;
             }
+        }
+        if let Some(t) = text {
+            texts.insert(vid.clone(), json!(t));
         }
     }
     let _ = fs::remove_dir_all(&dir);
@@ -1579,7 +1590,7 @@ mod tests {
         let v = json!({"events": [
             {"tStartMs": 0, "segs": [{"utf8": "Something"}, {"utf8": " breathes", "tOffsetMs": 400}]},
             {"tStartMs": 900, "segs": [{"utf8": "\n"}]},
-            {"tStartMs": 2000, "segs": [{"utf8": "[Music]"}]},
+            {"tStartMs": 2000, "segs": [{"utf8": "[Music]"}, {"utf8": " >> "}]},
             {"tStartMs": 59_000, "segs": [{"utf8": "in the"}, {"utf8": " dark.", "tOffsetMs": 1500}]},
             {"tStartMs": 61_000, "segs": [{"utf8": "Later."}]}
         ]});
