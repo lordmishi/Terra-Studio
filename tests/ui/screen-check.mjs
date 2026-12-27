@@ -43,6 +43,8 @@ const VIEWS = [
   ["graphics", `show("graphics")`, "#p-graphics"],
   ...["topic", "titles", "hook", "outline", "script", "check", "voice", "pack", "info", "thumb", "seo", "upload"].map(k => [`studio-${k}`, step(k), `#vd-pane [data-tool="${k}"]`]),
   ...["tl", "guide", "tools"].map((k, i) => [`studio-edit-${k}`, `ED.tab="${k}";${step("edit")};edRender()`, `#ed-t${i}`]),
+  ["infographics-connect", `CFG.claude_via="";show("graphics")`, "#gr-check"],
+  ["infographics-made", `CFG.claude_via="claude_cli";show("graphics");grOpen("demo")`, "#gr-chg-go"],
   ...["planner", "card", "monet"].map(k => [`social-${k}`, `show("social");setSocTab("${k}")`, `#soc-${k}`]),
   ...["overview", "action", "learn", "shorts", "social"].map(k => [`analytics-${k}`, `show("growth");setAnaTab("${k}")`, `#ana-${k}`]),
   ...["voice", "image", "ai", "channel"].map(k => [`settings-${k}`, `show("settings");setSettingsTab("${k}")`, `#p-settings [data-set-panel="${k}"]`]),

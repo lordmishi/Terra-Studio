@@ -477,8 +477,8 @@ D. Claude API (automatic, pay per use, separate from the subscription).
 STATUS AND CALENDAR
 Statuses: Idea, Script, Voice, Edit, Ready to upload, Published. The
 Calendar shows the next 7 days ("Month" for a whole month). Click a card
-to change its status or add a thumbnail. Make video > Upload has copy
-buttons for the title, description and tags; you upload the video
+to change its status or add a thumbnail. Make video > Upload has
+copy buttons for the title, description and tags; you upload the video
 yourself in YouTube Studio.
 
 VOICE OVER (ELEVENLABS)
