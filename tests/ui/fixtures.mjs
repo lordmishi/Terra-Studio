@@ -90,6 +90,10 @@ const last = {
   },
   shorts: { shorts: [{ title: "Its bite in 30 seconds", hook: "A bone snaps.", outline: "Show the bite, then the number.", length: "30 seconds", cta: "Watch the full video" }] },
   ai: { summary: "Threat titles do best.", findings: [{ title: "Openings", detail: "Viewers stay longer when danger comes first." }], plan: [{ title: "Upload 1", detail: "A new predator." }] },
+  graphics: [{
+    id: "demo", vid: MAIN, ask: "Compare the example beast with a person.", sec: 6, shape: "wide", photos: [], title: "Example beast and a person", code: "export const Custom = () => null;", prev: { code: "export const Custom = () => null;", title: "Example beast", facts: [], thumb: "" },
+    thumb: "/logo.png", facts: ["The person is 1.75 meters tall"], files: ["example-beast.png"],
+  }],
   _social_posts: [
     social(0, "Facebook", "Reel 9:16", "Predator vs Human", "posted"), social(1, "Facebook", "Photo Card 4:5", "Size Scale", "ready"),
     social(2, "Instagram", "Reel 9:16", "Fossil Mystery", "draft"), social(3, "TikTok", "Reel 9:16", "Extinction & Survival", "idea"),

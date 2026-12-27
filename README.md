@@ -4,14 +4,15 @@ A Windows desktop app (Rust) for documentary YouTube creators: topic and calenda
 
 > **Note:** Every screenshot below uses **synthetic sample data** (*Prehistory Sample Channel*). None of them contain private channel data or API keys.
 
-## Screens (v7.1.0)
+## Screens (v7.2.1)
 
-### Latest features (v7.0 – v7.1)
+### Latest features (v7.0 – v7.2)
 - **Fix for voice overs cut off mid-paragraph:** Joining MP3 chunks now strips ID3v2/ID3v1 headers and Xing/Info/VBRI metadata frames in every TTS engine. Gemini TTS chunks are now 900 characters, cut-off chunks are detected and retried automatically, and `silenceremove` is gentler (`-48dB` + `stop_silence=0.35s`).
 - **Pronunciation Dictionary (Settings → Voice over):** Rules (`Term = Phonetic`) are applied before text goes to ElevenLabs, Gemini TTS or VoiceStudio, without changing the script or subtitles.
 - **Audio patch per sentence or paragraph:** Re-voice one problem sentence or paragraph and splice it into the act file with FFmpeg, without redoing the whole act.
 - **ElevenLabs SFX Generator & Sound Library Preview:** Generate sound effects straight into the `Sound library` folder and play them in the Editing tab.
-- **Direct YouTube Draft Upload:** Upload a `.mp4`/`.mov` video as a *Private/Unlisted Draft* with its title, description, tags, thumbnail and `.srt` subtitles.
+- **Infographics page:** Describe the infographic you want, Claude makes it, and you save it as a picture, a video or a transparent overlay for Premiere.
+- **Manual upload:** Copy buttons for the title, description and tags in the Upload step; you upload the video yourself in YouTube Studio.
 - **Full Backup & Restore:** Export and import the profile, Studio data, calendar, AI results, pronunciation dictionary and voice preferences. API keys are never exported.
 
 ### Update of 19 December 2026 (after v7.1.0)
