@@ -13,6 +13,62 @@ Run the new installer, or extract the new zip and open TerraStudio.exe.
 If the old version is still running, the new one closes it. Your data and
 settings are kept (they live in %APPDATA%\TerraStudio).
 
+NEW SINCE 7.1.0 (19 December 2026)
+- KIE.ai has been removed. Video clips and shot animation now go through
+  the built-in Google Flow window. Thumbnails use Google Flow or Gemini.
+  If KIE.ai was your saved choice:
+  * Text AI uses your saved Claude key (paid per use) or, without one,
+    your Gemini key. With neither, the app goes to copy-paste mode.
+  * Images switch to Gemini, which needs an image key. To make them at no
+    API cost, choose Google Flow in Settings > Thumbnail images.
+  * Clips and images you already made stay in your video folders.
+- Antigravity CLI (Settings > AI connection): runs the AI buttons with
+  your Google / Antigravity login and no API key. See "WAYS TO USE AI"
+  below for the setup.
+  * Load agy models fills two menus. The Flagship model writes scripts,
+    outlines, script fixes and infographics; the Fast model does titles,
+    image prompts and social posts. Leave Fast empty to use one model.
+- Visual Bible (Make video > Edit & Timeline): keeps the animal and the
+  place looking the same in every shot.
+  * Three slots: Main Creature, Co-Subject / Scale, Habitat / Biome. Use
+    Auto-fill from Script for the description, then Generate Hero
+    Reference, Upload Ref Image, or Lock Ref on a shot you like.
+  * With two or more references locked, each shot gets a Ref menu to
+    choose which it follows (Main, Co-Subj, Main+Co, Biome).
+  * Gemini receives the reference pictures. Google Flow receives only the
+    written description, so check its results more closely.
+  * Save to Channel Bank keeps a description and picture for other
+    videos. In the next video, open Channel Creature & Biome Bank and
+    press Use in.
+- Thumbnail A/B Lab (Make video > Thumbnail):
+  * See the chosen thumbnail at phone and desktop size, in light and dark.
+  * AI CTR Critic gives a score out of 10 and a list of fixes. It needs a
+    Gemini key; without one it checks only size, shape and text length.
+    The score is advice, not a prediction of your real CTR.
+  * Save all 3 for Test & Compare puts all three in 06 Thumbnail.
+- Flow batch (Edit & Timeline > V1 Shot Coverage):
+  * Send Missing to Flow sends an image prompt for every empty shot, up
+    to 80 at a time. Downloads are saved in 03 Images.
+  * Animate Hook and Animate (Flow) send video prompts for shots that
+    have a still image. Downloads are saved in 04 Video clips. The prompt
+    is sent, not the picture, so the clip will not match it exactly.
+- Hook pacing audit: in the first 60 seconds, a shot longer than 6 seconds
+  that is still a picture or a gap is marked Slow Hook. The Slow Hook
+  filter lists them; animate them or add a cut.
+- Instagram auto-publish: when you publish a Photo Card to Facebook with
+  Publish Now, tick "Also publish Photo Card to Instagram Business".
+  * The Instagram Business account must be linked to your Facebook Page.
+    If you connected the Page before this update, press Update Facebook
+    connection once in Settings > YouTube & Channel.
+  * Photo Cards only. Scheduled posts and Reels do not go to Instagram.
+- Burn-in captions (Edit & Timeline, the Captions menu): choose captions
+  for the full video or only the first 60 seconds before you export the
+  Rough Cut MP4. Off is the default and keeps the .srt separate. Voice
+  the acts first, because the captions come from the video's .srt file.
+
+The notes below describe each version as it was released. Where they
+mention KIE.ai, that option no longer exists.
+
 NEW IN 7.1.0
 - Fixed mid-paragraph / truncated act voiceovers across ElevenLabs, Gemini
   TTS, and VoiceStudio:
@@ -385,22 +441,32 @@ GETTING STARTED
    .exe is not code-signed, not because of a virus.
 3. Open Settings to choose how to use AI.
 
-THREE WAYS TO USE AI (Settings > AI connection)
-A. Copy-paste to claude.ai (uses your subscription, no extra cost).
+WAYS TO USE AI (Settings > AI connection)
+A. Antigravity CLI (uses your Google / Antigravity login, no API cost).
+   1. In Settings press Copy Windows install command, paste it into
+      PowerShell and press Enter:
+      irm https://antigravity.google/cli/install.ps1 | iex
+   2. Run agy once in PowerShell and sign in with Google.
+   3. In Settings choose Antigravity CLI, Save, then Test connection.
+   Claude CLI (your Claude Code login) and Gemini CLI are in the same
+   menu. Google has ended personal Google logins for Gemini CLI; if it
+   refuses yours, use Antigravity CLI or a Gemini API key.
+B. Copy-paste to claude.ai (uses your subscription, no extra cost).
    Each AI button prepares a prompt. Copy it, paste it into a new chat at
    claude.ai, copy Claude's whole answer back into the app.
-B. Gemini (free, results appear in the app). Create an API key at
+C. Gemini API (free, results appear in the app). Create an API key at
    https://aistudio.google.com/apikey, paste it in Settings, Save, then
    Test connection. The free tier has per-minute and per-day limits, and
    Google may use the requests to improve its models.
-C. Claude API (automatic, pay per use, separate from the subscription).
+D. Claude API (automatic, pay per use, separate from the subscription).
    Create a key at https://platform.claude.com and paste it in Settings.
 
 STATUS AND CALENDAR
 Statuses: Idea, Script, Voice, Edit, Ready to upload, Published. The
 Calendar shows the next 7 days ("Month" for a whole month). Click a card
-to change its status or add a thumbnail. The app does not upload videos;
-uploading stays in YouTube Studio.
+to change its status or add a thumbnail. Make video > Upload can send a
+finished video to YouTube as a Private or Unlisted draft; you publish it
+in YouTube Studio.
 
 VOICE OVER (ELEVENLABS)
 Uses the character quota of your ElevenLabs subscription.
@@ -432,13 +498,17 @@ WHERE DATA IS STORED
   data.json    = imported Studio data
   last.json    = last AI results, calendar plans and cost notes
   thumbs\      = plan thumbnail images
+  bible_library\ = Visual Bible channel bank (pictures and descriptions)
   webview\     = app window data (safe to delete if the display breaks)
 
 BACKUP
 Settings > Backup saves a .json file to Downloads (profile, Studio data,
-calendar, AI results; API keys and thumbnail images are not included).
+calendar, AI results; API keys, thumbnail images and the Visual Bible
+channel bank are not included). To keep the bank, copy the bible_library
+folder yourself.
 Data is only sent to the services you use: Anthropic or Google when you
-generate, ElevenLabs for voice over, Google when pulling YouTube data.
+generate, ElevenLabs for voice over, Google when pulling YouTube data or
+uploading a draft, Meta when you publish to Facebook or Instagram.
 
 COMMON PROBLEMS
 - "Could not reach api.anthropic.com" or a certificate error: an
