@@ -1427,20 +1427,21 @@ fn t_names(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
 }
 
 /// Draws the part in `seg` as an upright video with captions. Gives back the file, whether it has captions, and what went wrong on the way.
-/// `known` are the words of the part with their times, when they need no listening.
+/// `known` are the words of the part with their times, and `say` is what is said in it, spelled right.
 fn upright(b: &Path, id: u64, seg: &Path, secs: f64, v: &Value, variant: usize, known: Vec<(String, f64, f64)>, see: crate::look::See) -> Result<(PathBuf, bool, String), String> {
     let mut notes = Vec::new();
+    let say = v["say"].as_str().unwrap_or("");
     let words = if known.is_empty() {
         // Captions are a bonus: without Whisper the Short is still made, just without them.
         match listen(b, id, seg, "the part for captions") {
-            Ok(w) => on_time(v["say"].as_str().unwrap_or(""), &w).unwrap_or_else(|| snap_words_to_script(w, v["script"].as_str().unwrap_or(""), v["vocab"].as_str().unwrap_or(""))),
+            Ok(w) => on_time(say, &w).unwrap_or_else(|| snap_words_to_script(w, v["script"].as_str().unwrap_or(""), v["vocab"].as_str().unwrap_or(""))),
             Err(e) => {
                 notes.push(format!("It has no captions: {e}"));
                 Vec::new()
             }
         }
     } else {
-        known
+        on_time(say, &known).unwrap_or(known)
     };
     let (shots, missed) = crate::look::aim(b, id, seg, secs, v["topic"].as_str().unwrap_or(""), see);
     if !missed.is_empty() {
@@ -1467,7 +1468,7 @@ fn t_short(b: &Path, id: u64, d: &Path, v: &Value, see: crate::look::See) -> Res
     let seg = tmp.join(format!("{id}.mp4"));
     update(id, |j| j.msg = "Cutting the part from your video".into());
     let mut c = ff(b, "ffmpeg");
-    c.arg("-y").args(["-ss", &format!("{start:.3}")]).arg("-i").arg(&src).args(["-t", &format!("{secs:.3}"), "-vf", "scale=1920:-2", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "aac", "-b:a", "192k"]).arg(&seg);
+    c.arg("-y").args(["-ss", &format!("{start:.3}")]).arg("-i").arg(&src).args(["-t", &format!("{secs:.3}"), "-vf", "scale=1920:-2", "-r", &crate::look::SHORT_FPS.to_string(), "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "aac", "-b:a", "192k"]).arg(&seg);
     let cut = ff_run(c).map_err(|e| format!("That part of the video could not be cut. {e}"));
     if let Err(e) = cut {
         let _ = fs::remove_file(&seg);
@@ -1528,6 +1529,13 @@ fn caption_words(v: &Value, secs: f64) -> String {
         }
     }
     out.split_whitespace().filter(|w| !w.starts_with('[') && w.trim_matches('>') != "").collect::<Vec<_>>().join(" ")
+}
+
+/// Uploaded subtitles hold a whole line in one piece; YouTube's own captions have a time for every word.
+fn by_line(v: &Value) -> bool {
+    let long = |e: &Value| e["segs"].as_array().is_some_and(|s| s.len() == 1 && s[0]["utf8"].as_str().unwrap_or("").split_whitespace().count() > 1);
+    let all = v["events"].as_array().map_or(&[][..], |a| a);
+    all.iter().filter(|e| long(e)).count() * 2 > all.len()
 }
 
 /// Every word of a YouTube json3 caption file as [word, start, end] in seconds.
@@ -1635,13 +1643,14 @@ fn short_name(v: &Value, other: String) -> String {
     }
 }
 
-/// The words of a part of a published video, timed from the start of the part. Empty when its captions can't be read.
+/// The words of a part of a published video, timed from the start of the part. Empty when its captions can't be read,
+/// or when they are uploaded subtitles, which only have a time for each line: listening is more exact then.
 fn part_words(b: &Path, id: u64, vid: &str, start: f64, secs: f64) -> Vec<(String, f64, f64)> {
     let dir = b.join("work").join(format!("words-{id}"));
     if fs::create_dir_all(&dir).is_err() {
         return Vec::new();
     }
-    let r = captions(&dir, vid, &|x| caption_times(x).len() >= 50);
+    let r = captions(&dir, vid, &|x| caption_times(x).len() >= 50 && !by_line(x));
     let _ = fs::remove_dir_all(&dir);
     let all = r.map(|x| caption_times(&x)).unwrap_or_default();
     all.into_iter().filter(|w| w.1 >= start - 0.05 && w.1 < start + secs - 0.1).map(|(w, s, e)| (w, (s - start).max(0.0), e - start)).collect()
@@ -1719,7 +1728,7 @@ fn t_ytshort(b: &Path, id: u64, d: &Path, has_folder: bool, v: &Value, see: crat
         .args(["-ss", &format!("{start:.3}")])
         .arg("-i")
         .arg(&cached)
-        .args(["-t", &format!("{secs:.3}"), "-vf", "scale=1920:-2", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "aac", "-b:a", "192k"])
+        .args(["-t", &format!("{secs:.3}"), "-vf", "scale=1920:-2", "-r", &crate::look::SHORT_FPS.to_string(), "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "aac", "-b:a", "192k"])
         .arg(&seg);
     if let Err(e) = ff_run(c) {
         let _ = fs::remove_file(&seg);
@@ -1730,8 +1739,7 @@ fn t_ytshort(b: &Path, id: u64, d: &Path, has_folder: bool, v: &Value, see: crat
         return Err("Start time is past the end of the YouTube video.".into());
     }
 
-    // The page sends what is said in the part. Without it, YouTube's own captions know the words and their times.
-    let known = if v["say"].as_str().unwrap_or("").is_empty() { part_words(b, id, &vid, start, secs) } else { Vec::new() };
+    let known = part_words(b, id, &vid, start, secs);
     let variant = fnv(&[vid.as_bytes(), &start.to_bits().to_le_bytes()]).bytes().fold(0usize, |a, c| a.wrapping_add(c as usize)) % 4;
     let r = upright(b, id, &seg, secs, v, variant, known, see);
     let _ = fs::remove_file(&seg);
@@ -1759,6 +1767,7 @@ mod tests {
         assert_eq!(caption_words(&json!({}), 60.0), "");
         let t = caption_times(&v);
         assert_eq!(t.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), ["Something", "breathes", "in", "the", "dark.", "Later."]);
+        assert!(!by_line(&v) && by_line(&json!({"events": [{"segs": [{"utf8": "The bear ran away"}]}, {"segs": [{"utf8": "and hid."}]}]})));
         // A word ends where the next one starts, or after 0.7 seconds.
         assert_eq!((t[0].1, t[0].2, t[1].1), (0.0, 0.4, 0.4));
         assert!((t[1].2 - 1.1).abs() < 1e-9 && t.iter().all(|x| x.2 >= x.1));

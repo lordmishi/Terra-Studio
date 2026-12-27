@@ -58,7 +58,7 @@ const SERIF = 'Georgia, "Times New Roman", serif';
 const PALETTES = ["#f3a847", "#f7d070", "#e88b5a", "#ffe4a8"];
 
 // 1080x1920: full-bleed 9:16 editorial documentary crop with subtle anti-spam variations.
-export const Short: React.FC<ShortProps> = ({ src, words = [], title: top, end, style = "kinetic", variant = 0, shots = [] }) => {
+export const Short: React.FC<ShortProps> = ({ src, words = [], title: top, end, style = "kinetic", variant = 0, shots = [] as Shot[] }) => {
   const frame = useCurrentFrame();
   const { fps, durationInFrames } = useVideoConfig();
   const now = frame / fps;

@@ -34,14 +34,13 @@ const DIGITS: [[u8; 5]; 10] = [
     [7, 4, 7, 1, 7], [7, 4, 7, 5, 7], [7, 1, 1, 1, 1], [7, 5, 7, 5, 7], [7, 5, 7, 1, 7],
 ];
 
-fn number(sheet: &mut Pic, n: usize, x: usize, y: usize) {
-    const DOT: usize = 5;
+fn number(sheet: &mut Pic, n: usize, x: usize, y: usize, dot: usize) {
     for (i, c) in n.to_string().bytes().enumerate() {
         for (row, bits) in DIGITS[(c - b'0') as usize].iter().enumerate() {
             for col in (0..3).filter(|col| bits & (4 >> col) != 0) {
-                for py in 0..DOT {
-                    let at = (y + row * DOT + py) * sheet.w + x + (i * 4 + col) * DOT;
-                    sheet.y[at..at + DOT].fill(235);
+                for py in 0..dot {
+                    let at = (y + row * dot + py) * sheet.w + x + (i * 4 + col) * dot;
+                    sheet.y[at..at + dot].fill(235);
                 }
             }
         }
@@ -54,7 +53,7 @@ fn sheet(pics: &[(usize, Pic)], cols: usize) -> Pic {
     let mut s = Pic::dark(w * cols, (h + STRIP) * pics.len().div_ceil(cols));
     for (i, (n, p)) in pics.iter().enumerate() {
         let (x, y) = (i % cols * w, i / cols * (h + STRIP));
-        number(&mut s, *n, x + 8, y + 5);
+        number(&mut s, *n, x + 8, y + 5, 5);
         lay(&mut s, p, x, y + STRIP, 256);
     }
     s
@@ -186,60 +185,99 @@ fn line(v: &Value, max: usize) -> String {
     v.as_str().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ").chars().take(max).collect()
 }
 
-/// The size at which shots are told apart, and how many pictures of a Short the AI looks at.
+/// The size at which shots are told apart, and the pictures a second for it, which is also the speed of a Short.
 const TINY: (usize, usize) = (64, 36);
-const AIMS: usize = 36;
+pub const SHORT_FPS: usize = 30;
 
-/// The shots of a video as [start, end], found where the picture changes a lot within 0.4 seconds. That covers cuts and dissolves.
+/// The shots of a video as [start, end]. A hard cut is one picture that differs far more from the one before than its neighbours do,
+/// so a running animal or a moving camera is none. In a dissolve the pictures in between are a mix of the pictures around them.
 fn shots(pics: &[Vec<u8>], fps: f64) -> Vec<(f64, f64)> {
-    let gap = (fps * 0.4).round() as usize;
-    let far = |i: usize| pics[i].iter().zip(&pics[i - gap]).map(|(&a, &b)| a.abs_diff(b) as u64).sum::<u64>() as f64 / pics[i].len() as f64 > 16.0;
-    let (mut cuts, mut i) = (vec![0.0], gap);
-    while i < pics.len() {
-        if !far(i) {
-            i += 1;
-            continue;
-        }
-        let from = i;
-        while i < pics.len() && far(i) {
-            i += 1;
-        }
-        let at = ((from + i - 1) as f64 / 2.0 - gap as f64 / 2.0 + 0.5).round() / fps;
-        if at - cuts.last().unwrap() >= 0.5 {
-            cuts.push(at);
+    let n = pics.len();
+    // How far a picture is from a mix of two others, as the average over its dots.
+    let off = |i: usize, a: usize, b: usize, part: f64| {
+        pics[i].iter().zip(pics[a].iter().zip(&pics[b])).map(|(&x, (&a, &b))| (x as f64 - a as f64 * (1.0 - part) - b as f64 * part).abs()).sum::<f64>() / pics[i].len() as f64
+    };
+    let step: Vec<f64> = (0..n).map(|i| if i == 0 { 0.0 } else { off(i, i - 1, i - 1, 0.0) }).collect();
+    let mut cuts: Vec<usize> = Vec::new();
+    for i in 1..n {
+        let mut near: Vec<f64> = (i.saturating_sub(8).max(1)..(i + 9).min(n)).filter(|&k| k != i).map(|k| step[k]).collect();
+        near.sort_by(f64::total_cmp);
+        let usual = near.get(near.len() * 3 / 4).copied().unwrap_or(0.0);
+        if step[i] >= 8.0 && step[i] >= 2.2 * usual && near.last().is_none_or(|&m| step[i] > m) {
+            cuts.push(i);
         }
     }
-    let end = pics.len() as f64 / fps;
-    cuts.iter().enumerate().map(|(k, &a)| (a, cuts.get(k + 1).copied().unwrap_or(end))).collect()
+    // Dissolves of about half a second to a bit over a second; the strongest picture of each group is its middle.
+    let hard = cuts.clone();
+    let mut last: Option<(usize, usize, f64)> = None;
+    for i in 0..n {
+        for half in [6, 12, 18] {
+            if i < half || i + half >= n || hard.iter().any(|&h| h + half > i && h <= i + half) {
+                continue;
+            }
+            let (a, z) = (i - half, i + half);
+            let far = off(z, a, a, 0.0);
+            if far < 12.0 || off(i, a, z, 0.5) > 0.12 * far || off(i - half / 2, a, z, 0.25) + off(i + half / 2, a, z, 0.75) > 0.4 * far {
+                continue;
+            }
+            match &mut last {
+                Some((at, seen, best)) if i - *seen <= 6 => {
+                    *seen = i;
+                    if far > *best {
+                        (*at, *best) = (i, far);
+                    }
+                }
+                _ => {
+                    cuts.extend(last.map(|x| x.0));
+                    last = Some((i, i, far));
+                }
+            }
+        }
+    }
+    cuts.extend(last.map(|x| x.0));
+    cuts.sort();
+    let mut from = vec![0];
+    for c in cuts {
+        if c - from.last().unwrap() >= 6 {
+            from.push(c);
+        }
+    }
+    from.iter().enumerate().map(|(k, &a)| (a as f64 / fps, from.get(k + 1).copied().unwrap_or(n) as f64 / fps)).collect()
 }
 
-/// Ten columns, so the AI can say where something is.
-fn columns(p: &mut Pic) {
+/// Lines with the numbers 1 to 9 at the top, so the AI can say where something is.
+fn ruler(p: &mut Pic) {
     for k in 1..10 {
         let x = p.w * k / 10;
         for row in p.y.chunks_mut(p.w) {
             row[x] = if row[x] > 120 { 20 } else { 230 };
         }
+        for y in 2..23 {
+            p.y[y * p.w + x - 7..y * p.w + x + 8].fill(16);
+        }
+        number(p, k, x - 4, 5, 3);
     }
 }
 
 fn ask_aim(topic: &str, n: usize) -> String {
     let topic = if topic.is_empty() { "prehistoric animals" } else { topic };
     format!(
-        "This sheet holds {n} numbered pictures from a documentary about {topic}. The number of a picture is above its top left corner. They are read from left to right, top to bottom. Thin lines split every picture into ten equal columns, at 10, 20, 30 and so on up to 90 percent of its width.\n\
-        The film becomes an upright video that shows only a strip of each picture, about three columns wide. Say where the strip has to be, so that the viewer sees what the picture is about. For each picture give:\n\
-        - what: its main subject in a few words. That is the animal it is about, or without an animal the person or thing.\n\
-        - head: the left and right edge of the subject's head in percent of the picture's width, or null when there is no head.\n\
-        - body: the left and right edge of the whole subject, or null when the picture is only a landscape.\n\
-        - wide: true only for a map, chart, table, size comparison or large text that makes no sense when its sides are cut off.\n\
-        Return ONLY valid JSON: {{\"pictures\":[{{\"n\":1,\"what\":\"a bear walking to the left\",\"head\":[22,34],\"body\":[22,71],\"wide\":false}}]}} with all {n} pictures."
+        "This sheet holds {n} numbered pictures from a documentary about {topic}. The large number of a picture is above its top left corner. They are read from left to right, top to bottom.\n\
+        Every picture has a ruler: thin upright lines with the small numbers 1 to 9 at their top. The left edge of the picture is 0 and its right edge is 10, so 3.5 is halfway between the lines 3 and 4. Each picture has its own ruler.\n\
+        The film becomes an upright video that shows only a strip of each picture, about 3 wide on the ruler. The head of the animal must be in that strip, because viewers look at the face. For each picture give:\n\
+        - what: its main subject and what its head does, in a few words. That is the animal the picture is about, or without an animal the person or thing.\n\
+        - head: where the subject's head begins and ends on the ruler, from the snout to behind the ears. Look for the eyes, ears, mouth and horns, not for the largest part of the body. A head that is bent down to eat, turned away, dark or partly hidden still counts. null only when there is no animal or person, or when the head is really outside the picture.\n\
+        - body: where the whole subject begins and ends on the ruler, with its head, or null when the picture is only a landscape.\n\
+        - wide: true only for a map, chart, table, size comparison, whole skeleton or large text that makes no sense when its sides are cut off.\n\
+        Check each head once more against the numbers at the top of that picture before you answer.\n\
+        Return ONLY valid JSON: {{\"pictures\":[{{\"n\":1,\"what\":\"a bear walking to the left, its head low\",\"head\":[2.2,3.4],\"body\":[2.2,7.1],\"wide\":false}}]}} with all {n} pictures."
     )
 }
 
 /// The middle of the strip as a part of the width: the whole subject when it fits, else its head with as much of the body as there is room for.
 fn strip(p: &Value) -> Option<f64> {
-    let span = |v: &Value| Some((v[0].as_f64()?, v[1].as_f64()?)).filter(|(a, b)| a < b && *a >= 0.0 && *b <= 100.0);
-    const HALF: f64 = 14.5;
+    let span = |v: &Value| Some((v[0].as_f64()?, v[1].as_f64()?)).filter(|(a, b)| a < b && *a >= 0.0 && *b <= 10.0);
+    const HALF: f64 = 1.45;
     let mid = |(a, b): (f64, f64)| (a + b) / 2.0;
     let x = match (span(&p["head"]), span(&p["body"])) {
         (Some(h), Some(b)) if h.1 - h.0 < 2.0 * HALF => mid(b).clamp(h.1 - HALF, h.0 + HALF),
@@ -247,7 +285,7 @@ fn strip(p: &Value) -> Option<f64> {
         (None, Some(b)) => mid(b),
         _ => return None,
     };
-    Some((x / 100.0).clamp(0.0, 1.0))
+    Some((x / 10.0).clamp(0.0, 1.0))
 }
 
 /// Finds what an upright video has to show of each shot in a wide one. Gives back the shots as {from, to, wide, at: [[second, middle], …]},
@@ -256,26 +294,25 @@ pub fn aim(b: &Path, id: u64, clip: &Path, secs: f64, topic: &str, see: See) -> 
     let Some(i) = info(b, clip) else { return (Vec::new(), String::new()) };
     say(id, "Finding the shots".into(), 2.0);
     let mut pics = Vec::new();
-    if let Some(mut f) = Frames::open(b, clip, 0.0, &fill(TINY.0, TINY.1, i.matrix), TINY, false, false) {
+    if let Some(mut f) = Frames::at_speed(b, clip, &fill(TINY.0, TINY.1, i.matrix), TINY, SHORT_FPS) {
         while let Some(p) = f.next() {
             pics.push(p.y);
         }
     }
-    let list = shots(&pics, crate::film::FPS as f64);
+    let list = shots(&pics, SHORT_FPS as f64);
     if pics.is_empty() {
         return (Vec::new(), String::new());
     }
-    // One look for a short shot, and one for every 3 seconds of a longer one, because the animal walks.
+    // One look for a short shot, and one for every 1.5 seconds of a longer one, because the animal walks and turns its head.
     let mut looks: Vec<(usize, f64)> = Vec::new();
     for (k, &(a, z)) in list.iter().enumerate() {
-        let n = ((z - a) / 3.0).ceil().max(1.0);
+        let n = ((z - a) / (secs / 30.0).max(1.5)).round().max(1.0);
         looks.extend((0..n as usize).map(|q| (k, a + (z - a) * (q as f64 + 0.5) / n)));
     }
-    looks.truncate(AIMS);
     let mut good = Vec::new();
     for &(k, t) in &looks {
         if let Some(mut p) = Frames::open(b, clip, t.min(secs - 0.1).max(0.0), &fill(CELL.0, CELL.1, i.matrix), CELL, false, true).and_then(|mut f| f.next()) {
-            columns(&mut p);
+            ruler(&mut p);
             good.push((k, t, p));
         }
     }
@@ -283,9 +320,11 @@ pub fn aim(b: &Path, id: u64, clip: &Path, secs: f64, topic: &str, see: See) -> 
     let sheets: Vec<_> = sets.iter().map(|set| (set.iter().enumerate().map(|(i, x)| (i + 1, x.2.clone())).collect(), ask_aim(&line(&json!(topic), 120), set.len()))).collect();
     let (answers, error) = on_sheets(b, id, "The AI is looking where the animal is", (3.0, 10.0), COLS, &sheets, see);
     let mut found: Vec<(Vec<(f64, f64)>, usize)> = vec![(Vec::new(), 0); list.len()];
+    let mut said = Vec::new();
     for (n, answer) in answers {
         for p in answer["pictures"].as_array().into_iter().flatten() {
             let Some((k, t, _)) = (p["n"].as_u64().unwrap_or(0) as usize).checked_sub(1).and_then(|i| sets[n].get(i)) else { continue };
+            said.push(json!({"at": t, "strip": strip(p), "answer": p}));
             found[*k].1 += usize::from(p["wide"] == true);
             if let Some(x) = strip(p) {
                 found[*k].0.push((*t, x));
@@ -297,9 +336,17 @@ pub fn aim(b: &Path, id: u64, clip: &Path, secs: f64, topic: &str, see: See) -> 
         .zip(found)
         .map(|(&(from, to), (mut at, wide))| {
             at.sort_by(|a, b| a.0.total_cmp(&b.0));
+            // A small difference is no reason to move the picture.
+            for q in 1..at.len() {
+                if (at[q].1 - at[q - 1].1).abs() < 0.04 {
+                    at[q].1 = at[q - 1].1;
+                }
+            }
             json!({"from": from, "to": to, "wide": wide > 0 && wide * 2 >= looks.iter().filter(|l| list[l.0] == (from, to)).count(), "at": at.iter().map(|x| json!([x.0, x.1])).collect::<Vec<_>>()})
         })
         .collect();
+    // Kept until the next Short, to find out why a picture shows the wrong part.
+    let _ = fs::write(b.join("work").join("aim.json"), json!({"shots": out, "said": said}).to_string());
     (out, error)
 }
 
@@ -543,23 +590,23 @@ mod tests {
 
     #[test]
     fn an_upright_video_follows_the_animal() {
-        // Two plain shots with a hard cut after 2 seconds, then a dissolve of 12 frames around second 4.
-        let pic = |y: u8| vec![y; 64 * 36];
-        let mut pics = vec![pic(40); 60];
-        pics.extend(vec![pic(120); 54]);
-        pics.extend((0..12).map(|i| pic(120 + i * 8)));
-        pics.extend(vec![pic(216); 60]);
+        // A striped picture that slides fast, a hard cut after 2 seconds, then a dissolve of 14 pictures around second 4.
+        let pic = |shift: usize, y: usize| (0..64 * 36).map(|i| (y + if (i % 64 + shift) / 8 % 2 == 0 { 60 } else { 0 }) as u8).collect::<Vec<u8>>();
+        let mut pics: Vec<_> = (0..60).map(|i| pic(i * 2, 20)).collect();
+        pics.extend(vec![pic(0, 100); 53]);
+        pics.extend((0..14).map(|i| pic(0, 100 + (i + 1) * 5)));
+        pics.extend(vec![pic(0, 175); 60]);
         let s = shots(&pics, 30.0);
         assert_eq!(s.len(), 3, "{s:?}");
-        assert!((s[1].0 - 2.0).abs() < 0.05 && (s[2].0 - 4.0).abs() < 0.15 && s[0].0 == 0.0 && (s[2].1 - 6.2).abs() < 0.01, "{s:?}");
+        assert!(s[0] == (0.0, 2.0) && (s[2].0 - 4.0).abs() < 0.15 && (s[2].1 - 187.0 / 30.0).abs() < 0.01, "{s:?}");
         let at = |v: Value| strip(&v).map(|x| (x * 1000.0).round());
         // It fits: the middle of the body. It does not: the head stays in, towards the body.
-        assert_eq!(at(json!({"head": [40, 48], "body": [40, 64]})), Some(520.0));
-        assert_eq!(at(json!({"head": [10, 20], "body": [10, 90]})), Some(245.0));
-        assert_eq!(at(json!({"head": [80, 92], "body": [30, 92]})), Some(775.0));
-        assert_eq!(at(json!({"head": null, "body": [60, 80]})), Some(700.0));
+        assert_eq!(at(json!({"head": [4, 4.8], "body": [4, 6.4]})), Some(520.0));
+        assert_eq!(at(json!({"head": [1, 2], "body": [1, 9]})), Some(245.0));
+        assert_eq!(at(json!({"head": [8, 9.2], "body": [3, 9.2]})), Some(775.0));
+        assert_eq!(at(json!({"head": null, "body": [6, 8]})), Some(700.0));
         assert_eq!(at(json!({"head": null, "body": null})), None);
-        assert_eq!(at(json!({"head": [50, 20], "body": "left"})), None);
+        assert_eq!(at(json!({"head": [5, 2], "body": "left"})), None);
     }
 
     fn plain(size: (usize, usize), y: u8) -> Pic {

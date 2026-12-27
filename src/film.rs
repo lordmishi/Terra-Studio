@@ -220,16 +220,25 @@ pub(crate) struct Frames {
 
 impl Frames {
     pub fn open(b: &Path, f: &Path, from: f64, vf: &str, size: (usize, usize), alpha: bool, still: bool) -> Option<Frames> {
+        Frames::run(b, f, from, vf, size, alpha, if still { None } else { Some(FPS as usize) })
+    }
+
+    /// All pictures of a video at another speed than the film's.
+    pub fn at_speed(b: &Path, f: &Path, vf: &str, size: (usize, usize), fps: usize) -> Option<Frames> {
+        Frames::run(b, f, 0.0, vf, size, false, Some(fps))
+    }
+
+    /// Without `fps` it hands over one picture.
+    fn run(b: &Path, f: &Path, from: f64, vf: &str, size: (usize, usize), alpha: bool, fps: Option<usize>) -> Option<Frames> {
         let mut cmd = ff(b, "ffmpeg");
         if from > 0.0 {
             cmd.args(["-ss", &format!("{from:.4}")]);
         }
         cmd.args(["-threads", "2", "-i"]).arg(f).args(["-an", "-sn", "-map", "0:v:0", "-vf", vf]);
-        if still {
-            cmd.args(["-frames:v", "1"]);
-        } else {
-            cmd.args(["-r", &FPS.to_string()]);
-        }
+        match fps {
+            Some(n) => cmd.args(["-r", &n.to_string()]),
+            None => cmd.args(["-frames:v", "1"]),
+        };
         cmd.args(["-pix_fmt", if alpha { "yuva420p" } else { "yuv420p" }, "-c:v", "rawvideo", "-f", "image2pipe", "-"]);
         let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
         let out = child.stdout.take()?;
