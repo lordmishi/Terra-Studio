@@ -21,7 +21,7 @@
     <div class="rail-sp"></div>
     <button type="button" class="rail-plus" id="rail-plus" aria-label="New video plan" data-tip="New video"><i aria-hidden="true">+</i><span>New video</span></button>
     <button type="button" class="skin" id="skin-tog" role="switch" aria-checked="false" aria-label="Charcoal theme" data-tip="Switch Forest / Charcoal"><u aria-hidden="true"><i class="sun"><svg viewBox="0 0 14 14"><path d="M7 1.5c2.8 1.9 4.2 4.3 4.2 6.6A4.2 4.2 0 1 1 2.8 8.1C2.8 5.8 4.2 3.4 7 1.5"/><path d="M7 5v6.5"/></svg></i><i class="moon"><svg viewBox="0 0 14 14"><path d="M12.25 8.4A5.6 5.6 0 0 1 5.6 1.75a5.6 5.6 0 1 0 6.65 6.65"/></svg></i></u><span id="skin-name">Forest</span></button>
-    <p class="ver">v7.3.1</p>
+    <p class="ver">v7.4.0</p>
   </aside>
   <aside class="side" aria-label="Calendar and schedule">
     <div class="box calw">
@@ -924,6 +924,11 @@
           </select>
         </label>
         <p class="hint" id="prov-hint"></p>
+        <div id="grp-pair" class="grp" hidden>
+          <div class="pair" id="pair-rows"></div>
+          <label class="cbx"><input type="checkbox" id="cfg-standin"><span>When Claude or Antigravity can't answer, let the other one do it</span></label>
+          <label class="cbx" id="cfg-router-w" hidden><input type="checkbox" id="cfg-router"><span id="cfg-router-t"></span></label>
+        </div>
         <div id="grp-agy-cli" class="grp" hidden>
           <p class="note" id="cfg-acli-st">Checking Antigravity CLI…</p>
           <div class="row2">
@@ -1443,6 +1448,7 @@ if(!["voice","image","ai","channel"].includes(setTab))setTab="voice";
 function setSettingsTab(k){if(!["voice","image","ai","channel"].includes(k))k="voice";setTab=k;store.set("settab",k);
   $("#set-tabs")?.querySelectorAll("button").forEach(b=>b.setAttribute("aria-selected",b.dataset.setTab===k));
   document.querySelectorAll("#p-settings [data-set-panel]").forEach(el=>el.hidden=el.dataset.setPanel!==k);
+  if(k==="ai"&&CFG.cli_ai)pairCheck();
   $("#set-grid")?.classList.toggle("set-single",k==="voice")}
 $("#ana-tabs")?.addEventListener("click",e=>{const b=e.target.closest("[data-ana-tab]");if(b)setAnaTab(b.dataset.anaTab)});
 $("#studio-tabs")?.addEventListener("click",e=>{const b=e.target.closest("[data-studio-tab]");if(b)setStudioTab(b.dataset.studioTab)});
@@ -1577,7 +1583,7 @@ async function ask(statusEl,btn,prompt,key,label,copy,via){
     if(j.error)throw j;
     const data=parseJSON(j.text);
     if(!data)throw{error:"AI answer could not be read as valid JSON. Press the button once more."};
-    if(mine())statusEl.textContent="Done, "+new Date().toLocaleTimeString("en-US",{hour:"2-digit",minute:"2-digit"})+(j.provider==="antigravity_cli"?", via Antigravity CLI":j.provider==="claude_cli"?", via Claude CLI":j.provider==="gemini_cli"?", via Gemini CLI":j.provider==="gemini"?", via Gemini":rp?`, cost about Rp${nf(Math.max(1,Math.round(rp)))}`:"")+", result saved";
+    if(mine())statusEl.textContent="Done, "+new Date().toLocaleTimeString("en-US",{hour:"2-digit",minute:"2-digit"})+(j.provider==="antigravity_cli"?", via Antigravity CLI":j.provider==="claude_cli"?", via Claude CLI":j.provider==="gemini_cli"?", via Gemini CLI":j.provider==="gemini"?", via Gemini":rp?`, cost about Rp${nf(Math.max(1,Math.round(rp)))}`:"")+", result saved"+(j.instead?". "+(statusEl.instead=`${j.provider==="claude_cli"?"Antigravity":"Claude"} could not do it: ${j.instead}`):"");
     if(key)remember(key,data).catch(()=>{});
     return data;
   }catch(e){if(mine()){statusEl.className="status err";statusEl.textContent=e.error||("Failed: "+(e.message||"try again."))}return null}
@@ -2887,8 +2893,9 @@ async function loadConfig(){CFG=await api("/api/config");if(CFG.error){CFG={prof
   if($("#cfg-ccli-model"))$("#cfg-ccli-model").value=CFG.claude_cli_model||"";
   if($("#cfg-gcli-model"))$("#cfg-gcli-model").value=CFG.gemini_cli_model||"";
   const cli=CFG.cli_ai||{};
-  if($("#cfg-acli-st"))$("#cfg-acli-st").textContent=cli.has_antigravity_cli?`Detected Antigravity CLI: ${cli.antigravity_cli_path}`:`Antigravity CLI (agy) not found on this PC yet. Click "Copy Windows install command", run it in PowerShell, then run 'agy' once to sign in.`;
-  if($("#cfg-ccli-st"))$("#cfg-ccli-st").textContent=cli.has_claude_cli?`Detected Claude CLI: ${cli.claude_cli_path}`:"Claude CLI not found on this PC (install @anthropic-ai/claude-code and run 'claude auth login').";
+  if($("#cfg-acli-st"))$("#cfg-acli-st").textContent=cli.has_antigravity_cli?`Detected Antigravity CLI: ${cli.antigravity_cli_path}`:`Antigravity CLI (agy) not found on this PC yet. Click "Copy Windows install command", run it in PowerShell, open this page again, then press Sign in above.`;
+  if($("#cfg-ccli-st"))$("#cfg-ccli-st").textContent=cli.has_claude_cli?`Detected Claude CLI: ${cli.claude_cli_path}`:"Claude CLI not found on this PC. The Infographics page shows how to install it.";
+  pairFields();
   if($("#cfg-gcli-st"))$("#cfg-gcli-st").textContent=cli.has_gemini_cli?`Detected Gemini CLI: ${cli.gemini_cli_path}`:"Gemini CLI not found on this PC (install @google/gemini-cli and run 'gemini' to sign in).";
   mcpRefresh();voiceFields();imgFields();stockFields();ytFields();fbFields();runPaint();if(lastNarr&&$("#o-scriptfull"))renderScriptFull(lastNarr);
   const p=CFG.profile||{};PROFILE_FIELDS.forEach(([k,id])=>{if(p[k]!=null)$(id).value=p[k]});
@@ -2901,6 +2908,27 @@ const PROV_HINT={antigravity_cli:"Runs straight inside the app using local Antig
 function showProv(){const v=$("#cfg-provider").value;$("#prov-hint").textContent=PROV_HINT[v]||"";$("#grp-agy-cli").hidden=v!=="antigravity_cli";$("#grp-claude-cli").hidden=v!=="claude_cli";$("#grp-gemini-cli").hidden=v!=="gemini_cli";$("#grp-gemini").hidden=v!=="gemini";$("#grp-claude").hidden=v!=="claude"}
 $("#cfg-provider").addEventListener("change",showProv);
 $("#cfg-acli-copy")?.addEventListener("click",async e=>{const b=e.currentTarget,cmd="irm https://antigravity.google/cli/install.ps1 | iex";try{await navigator.clipboard.writeText(cmd);b.textContent="Copied install command"}catch{const st=$("#s-key");st.className="status";st.textContent=cmd;b.textContent="See command below"}setTimeout(()=>{b.textContent="Copy Windows install command"},1800)});
+/* Claude and Antigravity side by side: who is signed in, and a button that opens the sign-in window. */
+const PAIR={claude:{name:"Claude",has:"has_claude_cli",on:null,at:0},antigravity:{name:"Antigravity",has:"has_antigravity_cli",on:null,at:0}};
+const pairLogin=(who)=>api("/api/cli-signed",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({who})});
+function pairDraw(){const box=$("#pair-rows");if(!box)return;const routed=CFG.claude_router&&CFG.cli_ai?.claude_router;
+  setH(box,Object.entries(PAIR).map(([k,p])=>{const has=!!CFG.cli_ai?.[p.has],via=k==="claude"&&routed;
+    const t=!has?"Not installed":via?`Goes through ${routed}`:p.wait?"Sign in in the window that opened…":p.on===null?"Checking…":p.on?"Signed in":"Not signed in";
+    return `<div class="pair-r"><b>${p.name}</b><span class="cov-tag ${p.on&&!via?"ok":"gap"}" role="status">${esc(t)}</span>${has&&!via&&p.on===false?`<button type="button" class="btn ghost sm" data-signin="${k}"${p.wait?" disabled":""}>Sign in<span class="sr"> to ${p.name}</span></button>`:""}</div>`}).join(""))}
+function pairFields(){const cli=CFG.cli_ai||{};$("#grp-pair").hidden=!cli.has_claude_cli&&!cli.has_antigravity_cli;$("#cfg-standin").checked=CFG.stand_in!==false;
+  $("#cfg-router-w").hidden=!cli.claude_router;$("#cfg-router").checked=!!CFG.claude_router;$("#cfg-router-t").textContent=`Send Claude through ${cli.claude_router||"the address"} from your Windows settings instead of your own Claude login`;
+  pairDraw();if(!$("#p-settings").hidden&&setTab==="ai")pairCheck()}
+async function pairCheck(){await Promise.all(Object.entries(PAIR).map(async([k,p])=>{if(!CFG.cli_ai?.[p.has]||p.busy||p.wait||(p.on&&Date.now()-p.at<6e5))return;
+  p.busy=true;const j=await pairLogin(k).catch(()=>null);p.busy=false;p.at=Date.now();p.on=!!j?.signed_in;pairDraw()}))}
+async function pairSign(k){const p=PAIR[k],st=$("#s-key");p.wait=true;pairDraw();
+  const j=await api("/api/cli-login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({who:k})});
+  if(j.error){p.wait=false;pairDraw();st.className="status err";st.textContent=j.error;return}
+  st.className="status";st.textContent=k==="claude"?"A window opened, and your browser asks for your Claude account. Come back here when it says you are signed in.":"A window opened. Sign in with Google there, then close that window.";
+  for(let i=0;i<50&&!p.on;i++){await new Promise(r=>setTimeout(r,k==="claude"?3000:6000));p.on=!!(await pairLogin(k).catch(()=>null))?.signed_in}
+  p.wait=false;p.at=Date.now();pairDraw();st.textContent=p.on?`${p.name} is signed in.`:`${p.name} is still not signed in. Press Sign in to try again.`;if(!p.on)st.className="status err"}
+$("#pair-rows").addEventListener("click",e=>{const b=e.target.closest("[data-signin]");if(b)pairSign(b.dataset.signin)});
+$("#cfg-standin").addEventListener("change",e=>saveConfig({stand_in:e.target.checked},$("#s-key")));
+$("#cfg-router").addEventListener("change",e=>saveConfig({claude_router:e.target.checked},$("#s-key")));
 function fillAgyModels(list){
   const rows=Array.isArray(list)?list.filter(m=>m&&m.id):[];
   const fill=(selId,defLabel,saved)=>{
@@ -5066,7 +5094,7 @@ async function filmMatch(id,fresh,say,down){const w=work(id),F=w.film=w.film||{}
   if(open.length&&pics.length){say("Matching the pictures to the narration… (usually 1 to 3 minutes)");
     const via=CFG.claude_via?"claude":"",st=document.createElement("div"),d=!down&&(via||CFG.provider)?await ask(st,{dataset:{run:"film"}},filmPrompt(P,pics,open),null,"",false,via||undefined):null;
     const got=(Array.isArray(d?.shots)?d.shots:[]).map(r=>[(+r?.[0]||0)-1,pics[(+String(r?.[1]??"").replace(/\D/g,"")||0)-1]]).filter(([i,p])=>p&&open.includes(i)).sort((a,b)=>a[0]-b[0]);
-    if(got.length)rows.push(...got);
+    if(got.length){rows.push(...got);if(st.instead)note=`${st.instead.startsWith("Claude")?"Antigravity":"Claude"} matched the pictures. ${st.instead}`}
     else{guess=true;rows.push(...filmByWords(P,pics,open));note=`${down?"They":`The AI did not match the pictures${st.textContent&&!d?` (${st.textContent})`:""}, so they`} were matched by their words. Look through the preview before you use the film.`}}
   Object.assign(F,filmPlace(P,rows,own),{sig,guess});await flushWork();return note}
 

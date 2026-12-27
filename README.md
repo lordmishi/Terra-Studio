@@ -4,7 +4,7 @@ A Windows desktop app (Rust) for documentary YouTube creators: topic and calenda
 
 > **Note:** Every screenshot below uses **synthetic sample data** (*Prehistory Sample Channel*). None of them contain private channel data or API keys.
 
-## Screens (v7.3.1)
+## Screens (v7.4.0)
 
 ### Latest features (v7.0 – v7.3)
 - **Finish film (Edit & Timeline):** One button turns the voice over and your pictures into the finished 1080p video. The AI looks at every picture, clip and infographic and puts each one on the sentence it fits. This PC then draws the camera moves, dissolves, names and titles, mixes music, ambience and effects under the voice at -14 LUFS, and saves captions, chapters and stock credits beside the film. Moments without a fitting picture are listed first, so nothing is dark by surprise.
@@ -12,6 +12,7 @@ A Windows desktop app (Rust) for documentary YouTube creators: topic and calenda
 - **Pronunciation Dictionary (Settings → Voice over):** Rules (`Term = Phonetic`) are applied before text goes to ElevenLabs, Gemini TTS or VoiceStudio, without changing the script or subtitles.
 - **Audio patch per sentence or paragraph:** Re-voice one problem sentence or paragraph and splice it into the act file with FFmpeg, without redoing the whole act.
 - **ElevenLabs SFX Generator & Sound Library Preview:** Generate sound effects straight into the `Sound library` folder and play them in the Editing tab.
+- **Claude and Antigravity together:** Sign in to both with a button in Settings → AI connection. When one can't answer, the other does the work and the app says so. It never switches to a paid API by itself.
 - **Infographics page:** Describe the infographic you want, Claude makes it, and you save it as a picture, a video or a transparent overlay for Premiere.
 - **Manual upload:** Copy buttons for the title, description and tags in the Upload step; you upload the video yourself in YouTube Studio.
 - **Full Backup & Restore:** Export and import the profile, Studio data, calendar, AI results, pronunciation dictionary and voice preferences. API keys are never exported.

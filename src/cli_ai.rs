@@ -14,6 +14,33 @@ use std::os::windows::process::CommandExt;
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+#[cfg(windows)]
+const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+
+/// Whether a setting in Windows sends Claude somewhere else than to the user's own login: a router's address, key or model.
+fn reroutes(name: &str) -> bool {
+    let n = name.to_ascii_uppercase();
+    n.starts_with("ANTHROPIC_") || n.starts_with("CLAUDE_CODE_USE_")
+}
+
+/// Leaves such settings out for one program. The settings themselves stay for the other programs that want them.
+fn own_login(cmd: &mut Command) {
+    for (k, _) in std::env::vars_os().filter(|(k, _)| k.to_str().is_some_and(reroutes)) {
+        cmd.env_remove(k);
+    }
+}
+
+/// Where the Windows settings send Claude, in words that can be shown: a server's name, never a key.
+pub fn router_host() -> String {
+    let url = std::env::var("ANTHROPIC_BASE_URL").unwrap_or_default();
+    let host = url.trim().split("://").last().unwrap_or("").split(['/', '?', '#']).next().unwrap_or("");
+    let host = host.rsplit('@').next().unwrap_or("");
+    if !host.is_empty() && !host.eq_ignore_ascii_case("api.anthropic.com") {
+        return host.chars().take(80).collect();
+    }
+    let key = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"].iter().any(|k| std::env::var_os(k).is_some_and(|v| !v.is_empty()));
+    if key { "an API key".into() } else { String::new() }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GeminiRunner {
@@ -176,6 +203,7 @@ pub fn status() -> Value {
         "claude_cli_path": claude.map(|p| p.display().to_string()).unwrap_or_default(),
         "has_gemini_cli": gemini.is_some(),
         "gemini_cli_path": gemini.map(|g| g.display_path()).unwrap_or_default(),
+        "claude_router": router_host(),
     })
 }
 
@@ -317,7 +345,7 @@ pub fn friendly_cli_error(provider: &str, raw_out: &str, raw_err: &str, status_c
             || lower.contains("unauthorized")
             || lower.contains("credentials")
         {
-            return "Antigravity CLI is installed, but not signed in yet. Open Terminal, run 'agy' once to sign in with Google, then click Test connection again.".into();
+            return "Antigravity is not signed in yet. Press Sign in next to Antigravity in Settings, AI connection.".into();
         }
     } else if provider == "gemini_cli" {
         if lower.contains("ineligibletiererror") || lower.contains("no longer supported for gemini code assist") {
@@ -327,7 +355,10 @@ pub fn friendly_cli_error(provider: &str, raw_out: &str, raw_err: &str, status_c
             return "Gemini CLI is installed, but not signed in yet. Open Terminal, run 'gemini' once to sign in with your Google account, then click Test connection again.".into();
         }
     } else if provider == "claude_cli" {
-        if lower.contains("failed to authenticate") || lower.contains("not logged in") || lower.contains("403") {
+        if ["not logged in", "login expired", "reached its time limit", "please run /login"].iter().any(|w| lower.contains(w)) {
+            return "Claude is not signed in yet. Press Sign in next to Claude in Settings, AI connection.".into();
+        }
+        if lower.contains("failed to authenticate") || lower.contains("403") {
             let detail = combined.lines().find(|l| !l.trim().is_empty()).unwrap_or("Authentication / model permission error.").trim();
             return format!(
                 "Claude CLI returned an auth/model error: {detail}. Run 'claude auth login' in Terminal, or leave the Claude CLI model field blank to use your default model."
@@ -366,6 +397,7 @@ fn run_piped(
     label: &str,
     provider_id: &str,
     extra_env: &[(&str, &str)],
+    router: bool,
 ) -> Result<String, (u16, String)> {
     let mut cmd = Command::new(exe);
     cmd.args(pre_args)
@@ -376,6 +408,9 @@ fn run_piped(
         .stderr(Stdio::piped());
     for (k, v) in extra_env {
         cmd.env(k, v);
+    }
+    if provider_id == "claude_cli" && !router {
+        own_login(&mut cmd);
     }
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
@@ -419,17 +454,9 @@ fn run_piped(
                 if start.elapsed() >= deadline {
                     let _ = child.kill();
                     let _ = child.wait();
-                    if provider_id == "claude_cli" {
-                        if let Some(base) = std::env::var("ANTHROPIC_BASE_URL")
-                            .ok()
-                            .map(|s| s.trim().to_string())
-                            .filter(|s| !s.is_empty())
-                        {
-                            break Err((
-                                504,
-                                format!("Claude CLI timed out after {timeout_secs}s (ANTHROPIC_BASE_URL={base} is set in your Windows environment and may be retrying a 503/unavailable default model; try setting Model override e.g. 'sonnet', or remove ANTHROPIC_BASE_URL to use your own Claude login)."),
-                            ));
-                        }
+                    let host = router_host();
+                    if router && !host.is_empty() {
+                        break Err((504, format!("{label} timed out after {timeout_secs}s. It goes through {host}; switch that off in Settings, AI connection, to use your own Claude login.")));
                     }
                     break Err((504, format!("{label} timed out after {timeout_secs}s.")));
                 }
@@ -578,6 +605,7 @@ pub fn generate_antigravity(model_override: &str, prompt: &str, test: bool) -> (
         "Antigravity CLI",
         "antigravity_cli",
         &[("AGY_CLI_NONINTERACTIVE_HEADLESS", "true")],
+        false,
     ) {
         Ok(raw_ndjson) => match parse_antigravity_stream(&raw_ndjson) {
             Ok(text) => {
@@ -592,16 +620,50 @@ pub fn generate_antigravity(model_override: &str, prompt: &str, test: bool) -> (
 
 /// Asks Claude about a picture in `dir`. Files in the folder it runs in are the only ones it may read without asking,
 /// and here there is nobody to ask.
-pub fn look_claude(model: &str, dir: &Path, prompt: &str) -> Result<String, String> {
+pub fn look_claude(model: &str, dir: &Path, prompt: &str, router: bool) -> Result<String, String> {
     let exe = find_claude_cli().ok_or("Claude CLI was not found on this PC.")?;
     let mut args = claude_args(model, false);
     if let Some(i) = args.iter().position(|a| a == "--tools") {
         args[i + 1] = "Read".into();
     }
-    run_piped(&exe, dir, &[], &args, prompt, 300, "Claude CLI", "claude_cli", &[]).map_err(|e| e.1)
+    run_piped(&exe, dir, &[], &args, prompt, 300, "Claude CLI", "claude_cli", &[], router).map_err(|e| e.1)
 }
 
-pub fn generate_claude(model_override: &str, prompt: &str, test: bool) -> (u16, Value) {
+/// The same with Antigravity, which opens the picture with its own file viewer.
+pub fn look_antigravity(model: &str, dir: &Path, prompt: &str) -> Result<String, String> {
+    let exe = find_antigravity_cli().ok_or("Antigravity CLI was not found on this PC.")?;
+    let say = format!("{}\n", json!({"event": "user", "message": {"content": prompt}}));
+    let raw = run_piped(&exe, dir, &[], &antigravity_args(model, false), &say, 300, "Antigravity CLI", "antigravity_cli", &[("AGY_CLI_NONINTERACTIVE_HEADLESS", "true")], false).map_err(|e| e.1)?;
+    parse_antigravity_stream(&raw).map_err(|e| friendly_cli_error("antigravity_cli", "", &e, Some(1)))
+}
+
+/// Opens a window in which the user signs in once. The program keeps the login; this app never sees it.
+pub fn sign_in(claude: bool) -> Result<(), String> {
+    let (exe, name) = if claude { (find_claude_cli(), "Claude Code") } else { (find_antigravity_cli(), "Antigravity CLI") };
+    let mut cmd = Command::new(exe.ok_or_else(|| format!("{name} is not installed on this PC yet."))?);
+    if claude {
+        cmd.args(["auth", "login"]);
+        own_login(&mut cmd);
+    }
+    cmd.current_dir(std::env::temp_dir());
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NEW_CONSOLE);
+    let mut child = cmd.spawn().map_err(|e| format!("Could not start {name}: {e}"))?;
+    thread::spawn(move || child.wait());
+    Ok(())
+}
+
+/// Whether Claude Code has a login of its own, whatever the Windows settings say.
+pub fn claude_signed_in() -> bool {
+    let Some(exe) = find_claude_cli() else { return false };
+    let args = ["auth", "status", "--json"].map(String::from);
+    run_piped(&exe, &std::env::temp_dir(), &[], &args, "", 20, "Claude CLI", "claude_cli", &[], false)
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .is_some_and(|v| v["loggedIn"] == true)
+}
+
+pub fn generate_claude(model_override: &str, prompt: &str, test: bool, router: bool) -> (u16, Value) {
     if prompt.trim().is_empty() {
         return (400, json!({"error": "The request is empty."}));
     }
@@ -611,7 +673,7 @@ pub fn generate_claude(model_override: &str, prompt: &str, test: bool) -> (u16, 
     let args = claude_args(model_override, test);
     // Writing an infographic can take several minutes.
     let timeout = if test { 90 } else { 600 };
-    match run_piped(&exe, &std::env::temp_dir(), &[], &args, prompt, timeout, "Claude CLI", "claude_cli", &[]) {
+    match run_piped(&exe, &std::env::temp_dir(), &[], &args, prompt, timeout, "Claude CLI", "claude_cli", &[], router) {
         Ok(text) => {
             let m = if model_override.trim().is_empty() { "Claude CLI (default)" } else { model_override.trim() };
             (200, json!({"text": text, "model": m, "provider": "claude_cli", "usage": {}}))
@@ -632,9 +694,9 @@ pub fn generate_gemini(model_override: &str, prompt: &str, test: bool) -> (u16, 
     let res = match &runner {
         GeminiRunner::NodeScript { node, script } => {
             let s = script.to_string_lossy().into_owned();
-            run_piped(node, &std::env::temp_dir(), &[s.as_str()], &args, prompt, timeout, "Gemini CLI", "gemini_cli", &[])
+            run_piped(node, &std::env::temp_dir(), &[s.as_str()], &args, prompt, timeout, "Gemini CLI", "gemini_cli", &[], false)
         }
-        GeminiRunner::Command(cmd) => run_piped(cmd, &std::env::temp_dir(), &[], &args, prompt, timeout, "Gemini CLI", "gemini_cli", &[]),
+        GeminiRunner::Command(cmd) => run_piped(cmd, &std::env::temp_dir(), &[], &args, prompt, timeout, "Gemini CLI", "gemini_cli", &[], false),
     };
     match res {
         Ok(text) => {
@@ -713,7 +775,7 @@ mod tests {
     #[test]
     fn friendly_cli_error_guides_antigravity_and_gemini_ineligible_tier() {
         let agy = friendly_cli_error("antigravity_cli", "", "Error: unauthenticated, please sign in", Some(1));
-        assert!(agy.contains("run 'agy' once"));
+        assert!(agy.contains("Sign in next to Antigravity"));
 
         let gem_old = friendly_cli_error("gemini_cli", "", "Error authenticating: IneligibleTierError: This client is no longer supported for Gemini Code Assist", Some(1));
         assert!(gem_old.contains("Antigravity CLI (agy)"));
@@ -727,6 +789,19 @@ mod tests {
         let cl = friendly_cli_error("claude_cli", "Failed to authenticate. API Error: 403 model blocked", "", Some(1));
         assert!(cl.contains("claude auth login"));
         assert!(cl.contains("model field blank"));
+        let out = friendly_cli_error("claude_cli", "Not logged in · Please run /login", "", Some(1));
+        assert!(out.contains("Sign in next to Claude"));
+    }
+
+    #[test]
+    fn only_settings_that_send_claude_elsewhere_are_left_out() {
+        for n in ["ANTHROPIC_BASE_URL", "anthropic_api_key", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_MODEL", "CLAUDE_CODE_USE_BEDROCK"] {
+            assert!(reroutes(n), "{n}");
+        }
+        // Git's place, another login folder and a login token are the user's own and Claude Code needs them.
+        for n in ["PATH", "CLAUDE_CODE_GIT_BASH_PATH", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "GEMINI_API_KEY"] {
+            assert!(!reroutes(n), "{n}");
+        }
     }
 
     #[test]

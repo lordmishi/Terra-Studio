@@ -71,6 +71,10 @@ struct Config {
     antigravity_cli_fast_model: String,
     #[serde(default)]
     claude_cli_model: String,
+    /// Claude Code follows the ANTHROPIC_ settings in Windows, such as a router's address, instead of the user's own login.
+    claude_router: bool,
+    /// Claude and Antigravity do not take over from each other.
+    no_stand_in: bool,
     #[serde(default)]
     gemini_cli_model: String,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -159,6 +163,8 @@ impl Default for Config {
             antigravity_cli_model: String::new(),
             antigravity_cli_fast_model: String::new(),
             claude_cli_model: String::new(),
+            claude_router: false,
+            no_stand_in: false,
             gemini_cli_model: String::new(),
             gemini_key: String::new(),
             gemini_key_dpapi: String::new(),
@@ -1031,6 +1037,8 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                     "antigravity_cli_model": c.antigravity_cli_model,
                     "antigravity_cli_fast_model": c.antigravity_cli_fast_model,
                     "claude_cli_model": c.claude_cli_model,
+                    "claude_router": c.claude_router,
+                    "stand_in": !c.no_stand_in,
                     "gemini_cli_model": c.gemini_cli_model,
                     "cli_ai": cli_ai::status(),
                     "has_eleven": !c.eleven_key.is_empty(),
@@ -1182,6 +1190,13 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
             if let Some(m) = v["claude_cli_model"].as_str().map(str::trim).filter(|m| safe_cli_model(m)) {
                 c.claude_cli_model = m.to_string();
             }
+            if let Some(on) = v["claude_router"].as_bool() {
+                c.claude_router = on;
+            }
+            if let Some(on) = v["stand_in"].as_bool() {
+                c.no_stand_in = !on;
+            }
+            REST.lock().unwrap().clear();
             if let Some(m) = v["gemini_cli_model"].as_str().map(str::trim).filter(|m| safe_cli_model(m)) {
                 c.gemini_cli_model = m.to_string();
             }
@@ -1228,6 +1243,28 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
             }
             let (code, out) = generate(&c, v["prompt"].as_str().unwrap_or(""), v["test"].as_bool().unwrap_or(false), tier);
             respond_json(req, code, out)
+        }
+        (Method::Post, "/api/cli-login") => {
+            let v = match read_json(&mut req, 1024) {
+                Ok(v) => v,
+                Err(e) => return respond_json(req, 400, json!({"error": e})),
+            };
+            match cli_ai::sign_in(v["who"] != "antigravity") {
+                Ok(()) => respond_json(req, 200, json!({"ok": true})),
+                Err(e) => respond_json(req, 409, json!({"error": e})),
+            }
+        }
+        (Method::Post, "/api/cli-signed") => {
+            let v = match read_json(&mut req, 1024) {
+                Ok(v) => v,
+                Err(e) => return respond_json(req, 400, json!({"error": e})),
+            };
+            let p = if v["who"] == "antigravity" { "antigravity_cli" } else { "claude_cli" };
+            let on = if p == "claude_cli" { cli_ai::claude_signed_in() } else { cli_ai::list_antigravity_models().is_ok() };
+            if on {
+                REST.lock().unwrap().retain(|r| r.0 != p);
+            }
+            respond_json(req, 200, json!({"signed_in": on}))
         }
         (Method::Post, "/api/antigravity-models") => {
             match cli_ai::list_antigravity_models() {
@@ -4330,9 +4367,19 @@ fn claude_via(c: &Config) -> &'static str {
 
 /// Asks the AI about one JPEG picture and reads its JSON answer. `dir` holds only that picture, as `name`.
 fn see(c: &Config, dir: &Path, name: &str, prompt: &str) -> Result<Value, String> {
+    let first = match claude_via(c) {
+        "" if cli_ai::find_antigravity_cli().is_some() => "antigravity_cli",
+        "" if !c.gemini_key.is_empty() => "gemini",
+        p => p,
+    };
+    in_turn(first, stand_in(c, first), |p| see_with(c, p, dir, name, prompt)).map(|x| x.0)
+}
+
+fn see_with(c: &Config, provider: &str, dir: &Path, name: &str, prompt: &str) -> Result<Value, String> {
     let bytes = || fs::read(dir.join(name)).map_err(|e| e.to_string());
-    let text = match claude_via(c) {
-        "claude_cli" => cli_ai::look_claude(&c.claude_cli_model, dir, &format!("Read the picture {name} in the current folder with the Read tool, then answer this.\n\n{prompt}"))?,
+    let text = match provider {
+        "claude_cli" => cli_ai::look_claude(&c.claude_cli_model, dir, &format!("Read the picture {name} in the current folder with the Read tool, then answer this.\n\n{prompt}"), c.claude_router)?,
+        "antigravity_cli" => cli_ai::look_antigravity(&c.antigravity_cli_model, dir, &format!("Open the picture {} with your file viewing tool and look at it, then answer this. Do not run commands and do not create files.\n\n{prompt}", dir.join(name).display()))?,
         "claude" => {
             let model = if MODELS.contains(&c.model.as_str()) { c.model.as_str() } else { MODELS[1] };
             let body = json!({"model": model, "max_tokens": 16_000, "output_config": {"effort": "low"}, "messages": [{"role": "user", "content": [
@@ -4340,8 +4387,8 @@ fn see(c: &Config, dir: &Path, name: &str, prompt: &str) -> Result<Value, String
             let v = call_claude(&c.api_key, &body, false).map_err(|(code, e)| claude_error(code, &e))?;
             v["content"].as_array().into_iter().flatten().filter_map(|b| b["text"].as_str()).collect()
         }
-        _ if !c.gemini_key.is_empty() => return gemini::vision_json(&c.gemini_key, &gemini::vision_model(&c.gemini_key, &c.gemini_model)?, &bytes()?, "image/jpeg", prompt, 0.2),
-        _ => return Err("No AI that can look at pictures is connected. Connect Claude or Gemini in Settings.".into()),
+        "gemini" => return gemini::vision_json(&c.gemini_key, &gemini::vision_model(&c.gemini_key, &c.gemini_model)?, &bytes()?, "image/jpeg", prompt, 0.2),
+        _ => return Err("No AI that can look at pictures is connected. Connect Claude, Antigravity or Gemini in Settings.".into()),
     };
     let json = text.find('{').zip(text.rfind('}')).filter(|(a, b)| a < b).and_then(|(a, b)| serde_json::from_str(&text[a..=b]).ok());
     json.ok_or_else(|| "The AI's answer about the pictures could not be read.".into())
@@ -4363,18 +4410,84 @@ fn active_provider(c: &Config) -> &'static str {
     }
 }
 
+/// Claude and Antigravity both run through a login on this PC and cost nothing extra, so one can take over from the other.
+/// Nothing else takes over: that could cost money, or send work to a service the user did not choose for it.
+fn stand_in(c: &Config, first: &str) -> Option<&'static str> {
+    match first {
+        _ if c.no_stand_in => None,
+        "claude_cli" => cli_ai::find_antigravity_cli().map(|_| "antigravity_cli"),
+        "antigravity_cli" => cli_ai::find_claude_cli().map(|_| "claude_cli"),
+        _ => None,
+    }
+}
+
+/// AIs that just failed, when, and why. With a stand-in at hand they are left alone for a while, so that one that takes
+/// minutes to fail does not hold up every button.
+static REST: Mutex<Vec<(&'static str, std::time::Instant, String)>> = Mutex::new(Vec::new());
+const REST_FOR: Duration = Duration::from_secs(10 * 60);
+
+/// Runs `go` with the first AI and, when that fails, with the second. Also gives why the first did not do it, if so.
+fn in_turn<T>(first: &'static str, second: Option<&'static str>, go: impl Fn(&str) -> Result<T, String>) -> Result<(T, String), String> {
+    let Some(second) = second else { return go(first).map(|t| (t, String::new())) };
+    let name = |p: &str| if p == "claude_cli" { "Claude" } else { "Antigravity" };
+    let try_one = |p: &'static str| {
+        let r = go(p);
+        let mut rest = REST.lock().unwrap();
+        rest.retain(|x| x.0 != p);
+        if let Err(e) = &r {
+            rest.push((p, std::time::Instant::now(), e.clone()));
+        }
+        r
+    };
+    let resting = REST.lock().unwrap().iter().find(|x| x.0 == first && x.1.elapsed() < REST_FOR).map(|x| x.2.clone());
+    let skipped = resting.is_some();
+    let why = match resting {
+        Some(why) => why,
+        None => match try_one(first) {
+            Ok(t) => return Ok((t, String::new())),
+            Err(e) => e,
+        },
+    };
+    try_one(second).map(|t| (t, why.clone())).or_else(|e| {
+        // Skipped only because it failed a while ago: now it is the last chance.
+        let why = if skipped { match try_one(first) { Ok(t) => return Ok((t, String::new())), Err(e) => e } } else { why };
+        Err(format!("{}: {why} {}: {e}", name(first), name(second)))
+    })
+}
+
 /// Room for one answer, thinking included. Only what is used is billed.
 const MAX_ANSWER_TOKENS: u32 = 32_000;
 /// Half an answer is never valid JSON, so say what happened instead of handing it over.
 const CUT_OFF: &str = "The answer was too long and was cut off before the end, so nothing was changed. Try again, ask for a shorter result, or lower Thinking depth in Settings.";
 
 fn generate(c: &Config, prompt: &str, test: bool, tier: &str) -> (u16, Value) {
-    match active_provider(c) {
+    let first = active_provider(c);
+    // A connection test is about the one that is tested.
+    let Some(second) = stand_in(c, first).filter(|_| !test && !prompt.trim().is_empty()) else {
+        return generate_with(c, first, prompt, test, tier);
+    };
+    let one = |p: &str| match generate_with(c, p, prompt, test, tier) {
+        (200, v) => Ok(v),
+        (_, v) => Err(v["error"].as_str().unwrap_or("No answer.").to_string()),
+    };
+    match in_turn(first, Some(second), one) {
+        Ok((mut v, why)) => {
+            if !why.is_empty() {
+                v["instead"] = json!(why);
+            }
+            (200, v)
+        }
+        Err(e) => (502, json!({"error": e})),
+    }
+}
+
+fn generate_with(c: &Config, provider: &str, prompt: &str, test: bool, tier: &str) -> (u16, Value) {
+    match provider {
         "antigravity_cli" => {
             let m = cli_ai::pick_antigravity_model(&c.antigravity_cli_model, &c.antigravity_cli_fast_model, tier, test);
             return cli_ai::generate_antigravity(m, prompt, test);
         }
-        "claude_cli" => return cli_ai::generate_claude(&c.claude_cli_model, prompt, test),
+        "claude_cli" => return cli_ai::generate_claude(&c.claude_cli_model, prompt, test, c.claude_router),
         "gemini_cli" => return cli_ai::generate_gemini(&c.gemini_cli_model, prompt, test),
         "gemini" => return gemini::generate(c, prompt, test),
         _ => {}
@@ -8719,6 +8832,52 @@ fn parse_csv(text: &str, data: &mut Value) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A browser keeps its connections open, so a request that waits for one of them to close waits for minutes.
+    #[test]
+    fn connections_that_open_together_are_all_answered() {
+        use std::io::Write;
+        for _ in 0..20 {
+            let server = Arc::new(Server::http("127.0.0.1:0").unwrap());
+            let at = server.server_addr().to_ip().unwrap();
+            let s = server.clone();
+            std::thread::spawn(move || s.incoming_requests().for_each(|r| { let _ = r.respond(Response::from_string("ok")); }));
+            let mut open: Vec<_> = (0..10).map(|_| std::net::TcpStream::connect(at).unwrap()).collect();
+            for c in &mut open {
+                c.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                c.write_all(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+            }
+            for c in &mut open {
+                assert!(c.read(&mut [0; 64]).expect("a request was left waiting") > 0);
+            }
+            drop(open);
+            server.unblock();
+        }
+    }
+
+    #[test]
+    fn the_second_ai_takes_over_and_the_first_is_left_alone_for_a_while() {
+        use std::cell::RefCell;
+        let calls = RefCell::new(Vec::new());
+        let run = |up: &'static [&'static str]| {
+            calls.borrow_mut().clear();
+            in_turn("test_a", Some("test_b"), |p| {
+                calls.borrow_mut().push(p.to_string());
+                if up.contains(&p) { Ok(p.to_string()) } else { Err(format!("{p} is down.")) }
+            })
+        };
+        assert_eq!(run(&["test_a", "test_b"]).unwrap(), ("test_a".into(), String::new()));
+        assert_eq!(run(&["test_b"]).unwrap(), ("test_b".into(), "test_a is down.".into()));
+        assert_eq!(*calls.borrow(), ["test_a", "test_b"]);
+        // It failed just now, so it is not asked again, unless it is the last chance.
+        assert_eq!(run(&["test_a", "test_b"]).unwrap().0, "test_b");
+        assert_eq!(*calls.borrow(), ["test_b"]);
+        assert_eq!(run(&["test_a"]).unwrap(), ("test_a".into(), String::new()));
+        assert_eq!(*calls.borrow(), ["test_b", "test_a"]);
+        let e = run(&[]).unwrap_err();
+        assert!(e.contains("test_a is down.") && e.contains("test_b is down."), "{e}");
+        assert_eq!(in_turn("test_a", None, |p| Err::<(), _>(p.to_string())).unwrap_err(), "test_a");
+    }
 
     #[test]
     fn claude_config_keeps_other_servers() {
