@@ -343,7 +343,8 @@ pub fn check(b: &Path, id: u64, d: &Path, v: &Value, see: See) -> Result<Value, 
             let Some(&k) = (a["n"].as_u64().unwrap_or(0) as usize).checked_sub(1).and_then(|i| sets[n].get(i)) else { continue };
             let Some(said) = a["problems"].as_array() else { continue };
             let (t, pics, (w, h)) = &good[k];
-            let mut found: Vec<Value> = said.iter().filter_map(|p| mistake(p["kind"].as_str().filter(|k| KINDS.contains(k)).unwrap_or("broken"), p)).take(4).collect();
+            // Stills with names like shot-1-1 and shot-1-2 are sometimes taken for one clip.
+            let mut found: Vec<Value> = said.iter().filter(|p| p["kind"] != "change" || pics.len() > 1).filter_map(|p| mistake(p["kind"].as_str().filter(|k| KINDS.contains(k)).unwrap_or("broken"), p)).take(4).collect();
             if w * h < 1024 * 576 {
                 found.push(json!({"k": "small", "t": format!("Only {w} x {h} pixels, so it looks soft in the film."), "f": "Use a larger one, at least 1280 x 720."}));
             }
