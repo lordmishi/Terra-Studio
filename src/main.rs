@@ -1860,7 +1860,8 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
         }
         (Method::Post, "/api/fb/sync") => {
             let c = cfg.lock().unwrap().clone();
-            match facebook::sync_insights(&c.fb_page_id, &c.fb_page_token) {
+            let ahead = read_json(&mut req, 1024).ok().and_then(|v| v["ahead"].as_i64()).unwrap_or(0).clamp(-1440, 1440);
+            match facebook::sync_insights(&c.fb_page_id, &c.fb_page_token, ahead) {
                 Ok(res) => {
                     let mut c = cfg.lock().unwrap();
                     if let Some(name) = res["page_name"].as_str().filter(|s| !s.is_empty()) {
@@ -5530,8 +5531,8 @@ mod eleven {
         }
         #[test]
         fn file_names_are_safe() {
-            let n = file_name("Megistotherium: the Butcher / ../x");
-            assert!(n.starts_with("megistotherium-the-butcher-x-") && n.ends_with(".mp3"));
+            let n = file_name("Andrewsarchus: the Butcher / ../x");
+            assert!(n.starts_with("andrewsarchus-the-butcher-x-") && n.ends_with(".mp3"));
         }
         #[test]
         fn mp3_info_measures_vbr_frames_and_strips_id3v1() {
@@ -9090,12 +9091,12 @@ mod tests {
         assert_eq!(normalize_bible_slot("unknown"), "primary");
         let b = json!({
             "slots": {
-                "primary": {"species": "Enhydriodon", "appearance": "200kg otter", "lighting": "dawn mist"},
+                "primary": {"species": "Smilodon", "appearance": "280kg cat", "lighting": "dawn mist"},
                 "secondary": {"species": "Early hominin", "appearance": "upright hominid", "lighting": "dawn mist"}
             }
         });
         let combined = build_ref_bible_for_shot(&b, "both");
-        assert!(combined["species"].as_str().unwrap_or("").contains("Enhydriodon"));
+        assert!(combined["species"].as_str().unwrap_or("").contains("Smilodon"));
         assert!(combined["species"].as_str().unwrap_or("").contains("Early hominin"));
         assert!(combined["appearance"].as_str().unwrap_or("").contains("Co-subject"));
     }
@@ -9385,7 +9386,13 @@ mod youtube {
         total
     }
 
-    const YTA: &str = "https://youtubeanalytics.googleapis.com/v2/reports?ids=channel%3D%3DMINE&currency=IDR";
+    const YTA: &str = "https://youtubeanalytics.googleapis.com/v2/reports?ids=channel%3D%3DMINE";
+
+    /// The currency for revenue: the one in the channel profile, else that of the data so far, else US dollars.
+    fn currency(profile: &Value, data: &Value) -> String {
+        let code = |v: &Value| v.as_str().filter(|x| x.len() == 3 && x.chars().all(|c| c.is_ascii_uppercase())).map(String::from);
+        code(&profile["currency"]).or_else(|| code(&data["currency"])).unwrap_or_else(|| "USD".into())
+    }
 
     /// Runs a report with revenue; if the channel or token has no revenue access, runs it again without.
     fn report(token: &str, q: &str, with_rev: &str, without_rev: &str) -> Result<(Value, bool), String> {
@@ -9548,7 +9555,8 @@ mod youtube {
         let channel = ch["snippet"]["title"].as_str().unwrap_or("").to_string();
         let start = ch["snippet"]["publishedAt"].as_str().and_then(|s| s.get(..10)).unwrap_or("2015-01-01").to_string();
         let end = ymd((now() / 86_400) as i64 - 1);
-        let range = format!("startDate={start}&endDate={end}");
+        let money = currency(&c.profile, &load_data(dir));
+        let range = format!("startDate={start}&endDate={end}&currency={money}");
 
         let (daily_rep, daily_has_rev) = report(
             &token,
@@ -9703,7 +9711,7 @@ mod youtube {
         data["daily_full"] = json!(daily_full);
         data["videos"] = json!(videos);
         data["totals"] = totals;
-        data["currency"] = json!("IDR");
+        data["currency"] = json!(money);
         data["range"] = json!(format!("{start} to {end}"));
         data["imported_at"] = json!(now() * 1000);
         data["source"] = json!("youtube-api");
@@ -9781,6 +9789,14 @@ mod youtube {
     #[cfg(test)]
     mod tests {
         use super::*;
+        #[test]
+        fn revenue_is_in_the_users_currency() {
+            assert_eq!(currency(&json!({}), &Value::Null), "USD");
+            assert_eq!(currency(&json!({"currency": ""}), &json!({"currency": "IDR"})), "IDR");
+            assert_eq!(currency(&json!({"currency": "EUR"}), &json!({"currency": "IDR"})), "EUR");
+            assert_eq!(currency(&json!({"currency": "EUR&ids=x"}), &json!({})), "USD");
+        }
+
         #[test]
         fn retention_covers_the_newest_and_the_best_videos() {
             let now = 100 * 86_400;

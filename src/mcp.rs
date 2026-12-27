@@ -928,7 +928,7 @@ mod tests {
 
         // An id that matches nothing is refused, and never lands on another video.
         assert_eq!(calendar(&dir)["calendar"][0]["video_id"], "v1");
-        for wrong in ["Sarkastodon", "v9"] {
+        for wrong in ["Arctodus", "v9"] {
             assert!(video_project(&dir, &json!({"video_id": wrong}))["error"].is_string());
             assert!(save_package_inbox(&dir, &json!({"video_id": wrong, "topic": "X"}))["error"].is_string());
             assert!(save_outline_inbox(&dir, &json!({"video_id": wrong, "acts": [{"name": "Act 1", "words": 1, "beats": ["b"]}]}))["error"].is_string());
@@ -956,7 +956,7 @@ mod tests {
         assert_eq!((still["still"].clone(), still["props"]["seconds"].clone(), still["shape"].clone()), (json!(true), json!(20), json!("wide")));
         assert!(clip_body(&dir, &json!({"code": " "}), "").is_err());
         assert!(clip_body(&dir, &json!({"code": "x", "shape": "round"}), "").is_err());
-        assert_eq!(file_slug("  Enhydriodon: 200 kg / 440 lb! "), "enhydriodon-200-kg-440-lb");
+        assert_eq!(file_slug("  Smilodon: 280 kg / 620 lb! "), "smilodon-280-kg-620-lb");
         assert_eq!(file_slug("巨獣"), "infographic");
         assert_eq!([base64(b"Man"), base64(b"Ma"), base64(b"M"), base64(b"")], ["TWFu", "TWE=", "TQ==", ""]);
         let _ = fs::remove_dir_all(&dir);

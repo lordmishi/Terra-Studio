@@ -4,7 +4,7 @@ A Windows desktop app (Rust) for documentary YouTube creators: topic and calenda
 
 > **Note:** Every screenshot below uses **synthetic sample data** (*Prehistory Sample Channel*). None of them contain private channel data or API keys.
 
-## Screens (v7.7.3)
+## Screens (v7.7.4)
 
 ### Latest features (v7.0 – v7.7)
 - **Shorts and posts from one film (Social → Growth Planner):** AI reads everything that is said in a finished film or a published YouTube video and picks up to 5 parts that work on their own. The app cuts them on whole sentences, 18 to 58 seconds. The AI looks where the animal is in every shot, so it stays in the upright picture. Each Short ends with a line that leads to the full film, and is added to the planner for YouTube Shorts and for Facebook, with its file, caption and first comment. Photo card facts and a question come from the same reading. This replaces the 7-day pack and the promo pack, which used fixed texts.

@@ -21,7 +21,7 @@
     <div class="rail-sp"></div>
     <button type="button" class="rail-plus" id="rail-plus" aria-label="New video plan" data-tip="New video"><i aria-hidden="true">+</i><span>New video</span></button>
     <button type="button" class="skin" id="skin-tog" role="switch" aria-checked="false" aria-label="Charcoal theme" data-tip="Switch Forest / Charcoal"><u aria-hidden="true"><i class="sun"><svg viewBox="0 0 14 14"><path d="M7 1.5c2.8 1.9 4.2 4.3 4.2 6.6A4.2 4.2 0 1 1 2.8 8.1C2.8 5.8 4.2 3.4 7 1.5"/><path d="M7 5v6.5"/></svg></i><i class="moon"><svg viewBox="0 0 14 14"><path d="M12.25 8.4A5.6 5.6 0 0 1 5.6 1.75a5.6 5.6 0 1 0 6.65 6.65"/></svg></i></u><span id="skin-name">Forest</span></button>
-    <p class="ver">v7.7.3</p>
+    <p class="ver">v7.7.4</p>
   </aside>
   <aside class="side" aria-label="Calendar and schedule">
     <div class="box calw">
@@ -450,7 +450,7 @@
     <div class="gr-grid">
       <form class="card gr-form" id="f-gr">
         <h3>Make an infographic</h3>
-        <label for="gr-ask">What should it show?<textarea id="gr-ask" rows="5" maxlength="3000" placeholder="Example: Compare the shoulder height of Megistotherium, a polar bear and a person. Megistotherium is the one that stands out."></textarea></label>
+        <label for="gr-ask">What should it show?<textarea id="gr-ask" rows="5" maxlength="3000" placeholder="Example: Compare the shoulder height of Andrewsarchus, a polar bear and a person. Andrewsarchus is the one that stands out."></textarea></label>
         <div class="gr-f"><span id="gr-shape-l">Shape</span><span class="runseg" role="radiogroup" aria-labelledby="gr-shape-l"><label><input type="radio" name="gr-shape" value="wide" checked>YouTube 16:9</label><label><input type="radio" name="gr-shape" value="tall">Short 9:16</label><label><input type="radio" name="gr-shape" value="post">Post 4:5</label><label><input type="radio" name="gr-shape" value="square">Square</label></span></div>
         <div class="row2">
           <label for="gr-vid">For which video<select id="gr-vid"></select></label>
@@ -595,7 +595,7 @@
         <div class="soc-hero-top">
           <div>
             <span class="layer">Facebook Page Monetization Tracker</span>
-            <h2 id="sm-title">Terra Time Capsules</h2>
+            <h2 id="sm-title">Your Page</h2>
             <p class="sub">Facebook pays through Content Monetization, and it is by invitation. It names no follower number, so the targets below are your own.</p>
           </div>
           <div class="chips" style="align-items:center">
@@ -605,7 +605,7 @@
         </div>
         <div class="status" id="s-sm-fb" role="status" aria-live="polite"></div>
         <div class="soc-monet-form">
-          <label for="sm-name">Page name<input id="sm-name" placeholder="Terra Time Capsules"></label>
+          <label for="sm-name">Page name<input id="sm-name" placeholder="Your channel name"></label>
           <label for="sm-fnow">Current followers<input id="sm-fnow" type="number" min="0" step="1"></label>
           <label for="sm-fgoal">Follower target<input id="sm-fgoal" type="number" min="100" step="100"></label>
           <label for="sm-rgoal">30-day reach target<input id="sm-rgoal" type="number" min="1000" step="1000"></label>
@@ -689,11 +689,11 @@
           <h3>Ad revenue simulator</h3>
           <div class="row2" style="margin:10px 0">
             <label for="g-views">Views / month<input id="g-views" type="number" min="0" step="1000" value="10000"></label>
-            <label for="g-rpm"><span>RPM (<span class="cur">Rp</span> per 1,000 views)</span><input id="g-rpm" type="number" min="0" step="100" value="0"></label>
+            <label for="g-rpm"><span>RPM (<span class="cur">USD</span> per 1,000 views)</span><input id="g-rpm" type="number" min="0" step="100" value="0"></label>
           </div>
           <div class="row2">
             <label for="g-members">Active members<input id="g-members" type="number" min="0" value="0"></label>
-            <label for="g-mprice"><span>Member price (<span class="cur">Rp</span>)</span><input id="g-mprice" type="number" min="0" step="100" value="0"></label>
+            <label for="g-mprice"><span>Member price (<span class="cur">USD</span>)</span><input id="g-mprice" type="number" min="0" step="100" value="0"></label>
           </div>
           <div id="g-income" style="margin-top:12px"></div>
           <div class="chips" style="margin-top:10px" id="g-presets"></div>
@@ -841,7 +841,7 @@
             <div class="soc-card-hd">
               <div>
                 <h2>Multi-Metric Performance Trend</h2>
-                <p class="sub" id="sa-trend-sub">Views and Engagement Rate % across logged posts (WIB)</p>
+                <p class="sub" id="sa-trend-sub">Views and Engagement Rate % across logged posts</p>
               </div>
               <div class="soc-legend" aria-hidden="true">
                 <span><i class="soc-dot views"></i>Views</span>
@@ -892,10 +892,10 @@
           <div class="box" id="sa-heat-card">
             <div class="soc-card-hd">
               <div>
-                <h2>Best Time to Post (WIB)</h2>
-                <p class="sub" id="sa-heat-sub">US Prime-Time equivalents in Jakarta time</p>
+                <h2>Best Time to Post</h2>
+                <p class="sub" id="sa-heat-sub">When it is prime time in the US, in the time of this PC</p>
               </div>
-              <span class="pill" id="sa-heat-peak">Peak WIB</span>
+              <span class="pill" id="sa-heat-peak">Peak</span>
             </div>
             <div id="sa-heat" class="soc-heat"></div>
           </div>
@@ -1170,7 +1170,7 @@
         </details>
         <details class="fold" style="margin-top:10px"><summary>Pronunciation dictionary (prehistoric names &amp; scientific terms)</summary>
           <p class="note">One rule per line: <code>Term = Phonetic spelling</code>. Applied automatically before sending text to ElevenLabs, Gemini TTS, or VoiceStudio without changing your script or subtitles.</p>
-          <textarea id="cfg-pron" aria-label="Pronunciation dictionary" rows="4" placeholder="Pachycrocuta = Packy-kro-kyoo-tah&#10;Enhydriodon = En-high-dry-oh-don&#10;Zhoukoudian = Joe-koh-dyen"></textarea>
+          <textarea id="cfg-pron" aria-label="Pronunciation dictionary" rows="4" placeholder="Pachycrocuta = Packy-kro-kyoo-tah&#10;Andrewsarchus = An-drew-sar-kus&#10;Zhoukoudian = Joe-koh-dyen"></textarea>
         </details>
         <div class="chips"><button class="btn" type="submit">Save</button></div>
         <p class="note" id="cfg-adir"></p>
@@ -1189,7 +1189,10 @@
         <label for="pf-audience">Audience<textarea id="pf-audience" placeholder="e.g. adults interested in natural history and paleontology"></textarea></label>
         <label for="pf-wins">What has worked<textarea id="pf-wins" placeholder="Best-performing video titles and their pattern. Filled in from Studio data when left empty."></textarea></label>
         <label for="pf-money">Membership, merch, sponsor<textarea id="pf-money" placeholder="e.g. channel memberships, merch store, sponsors"></textarea></label>
-        <label for="pf-style">Narration style<input id="pf-style" placeholder="e.g. cinematic, calm, authoritative"></label>
+        <div class="row2">
+          <label for="pf-style">Narration style<input id="pf-style" placeholder="e.g. cinematic, calm, authoritative"></label>
+          <label for="pf-cur">Currency for revenue<select id="pf-cur"><option value="">As in the last YouTube data, else USD</option><option>USD</option><option>EUR</option><option>GBP</option><option>AUD</option><option>CAD</option><option>INR</option><option>IDR</option><option>JPY</option><option>BRL</option><option>MXN</option><option>PHP</option><option>MYR</option><option>SGD</option><option>NZD</option><option>ZAR</option><option>PLN</option><option>SEK</option><option>CHF</option></select></label>
+        </div>
         <div class="chips"><button class="btn" type="submit">Save profile</button><button class="btn ghost" type="button" id="pf-export">Copy profile (JSON)</button><button class="btn ghost" type="button" id="pf-import">Paste profile (JSON)</button></div>
         <textarea id="pf-json" hidden aria-label="Profile as JSON"></textarea>
         <div class="status" id="s-profile" role="status"></div>
@@ -1213,7 +1216,7 @@
   <dialog id="soc-post-dlg" aria-labelledby="soc-post-dlg-title">
     <form method="dialog" id="soc-post-form" class="tool soc-dlg-form">
       <h2 id="soc-post-dlg-title">Social Post Plan</h2>
-      <label for="sp-title">Post title / internal label<input id="sp-title" required maxlength="140" placeholder="e.g. Enhydriodon 440 lb Otter Hook Reel"></label>
+      <label for="sp-title">Post title / internal label<input id="sp-title" required maxlength="140" placeholder="e.g. Smilodon bite force hook Reel"></label>
       <div class="row2">
         <label for="sp-platform">Platform
           <select id="sp-platform">
@@ -1252,21 +1255,21 @@
       </div>
       <div class="row2">
         <label for="sp-date">Scheduled date<input id="sp-date" type="date" required></label>
-        <label for="sp-time">Time (WIB / US EST)
+        <label for="sp-time">Time (this PC / New York)
           <select id="sp-time">
-            <option value="19:00">19:00 WIB (07:00 EST · US Morning)</option>
-            <option value="21:00">21:00 WIB (09:00 EST · US Peak)</option>
-            <option value="23:00">23:00 WIB (11:00 EST · US Midday)</option>
-            <option value="07:00">07:00 WIB (19:00 EST · US Evening)</option>
-            <option value="10:00">10:00 WIB (22:00 EST · US Night)</option>
-            <option value="15:00">15:00 WIB (03:00 EST · Global/APAC)</option>
+            <option value="19:00">19:00</option>
+            <option value="21:00">21:00</option>
+            <option value="23:00">23:00</option>
+            <option value="07:00">07:00</option>
+            <option value="10:00">10:00</option>
+            <option value="15:00">15:00</option>
           </select>
         </label>
       </div>
       <label for="sp-video">Linked YouTube episode<select id="sp-video"></select></label>
       <label for="sp-hook">3-second opening hook<input id="sp-hook" maxlength="200" placeholder="What happens in the first 3 seconds"></label>
       <label for="sp-caption">Post caption<textarea id="sp-caption" rows="3" placeholder="Short, clear English caption without link spam"></textarea></label>
-      <label for="sp-comment">First comment (YouTube link or question)<input id="sp-comment" maxlength="260" placeholder="Full 15-min documentary on YouTube: Terra Time Capsules"></label>
+      <label for="sp-comment">First comment (YouTube link or question)<input id="sp-comment" maxlength="260" placeholder="Full 15-min documentary on YouTube: your channel"></label>
       <div class="confirm">
         <button type="submit" class="btn" id="sp-save">Save post</button>
         <button type="button" class="btn ghost" id="sp-cancel">Cancel</button>
@@ -1278,7 +1281,7 @@
     <form method="dialog" id="soc-log-form" class="tool soc-dlg-form">
       <h2 id="soc-log-dlg-title">Log Social Post Metrics</h2>
       <p class="sub">Record stats manually from Meta Business Suite or Instagram Insights.</p>
-      <label for="sl-title">Post title<input id="sl-title" required maxlength="140" placeholder="e.g. Enhydriodon vs Crocodile 45s Reel"></label>
+      <label for="sl-title">Post title<input id="sl-title" required maxlength="140" placeholder="e.g. Smilodon and its prey, 45s Reel"></label>
       <div class="row2">
         <label for="sl-platform">Platform
           <select id="sl-platform">
@@ -1310,14 +1313,14 @@
         <label for="sl-date">Publish date<input id="sl-date" type="date" required></label>
       </div>
       <div class="row2">
-        <label for="sl-time">Publish hour (WIB)
+        <label for="sl-time">Publish hour
           <select id="sl-time">
-            <option value="19:00">19:00 WIB</option>
-            <option value="21:00">21:00 WIB</option>
-            <option value="23:00">23:00 WIB</option>
-            <option value="07:00">07:00 WIB</option>
-            <option value="10:00">10:00 WIB</option>
-            <option value="15:00">15:00 WIB</option>
+            <option value="19:00">19:00</option>
+            <option value="21:00">21:00</option>
+            <option value="23:00">23:00</option>
+            <option value="07:00">07:00</option>
+            <option value="10:00">10:00</option>
+            <option value="15:00">15:00</option>
           </select>
         </label>
         <label for="sl-views">Total views<input id="sl-views" type="number" min="0" value="0" required></label>
@@ -1378,8 +1381,8 @@
         </label>
       </div>
       <div id="fp-sched-row" class="row2">
-        <label for="fp-date">Schedule date (WIB)<input id="fp-date" type="date"></label>
-        <label for="fp-time">Schedule hour (WIB / US EST)
+        <label for="fp-date">Schedule date<input id="fp-date" type="date"></label>
+        <label for="fp-time">Schedule hour (time of this PC)
           <input id="fp-time" type="time" value="21:00">
         </label>
       </div>
@@ -1523,8 +1526,9 @@ function channelContext(){
 function autoWins(){if(!YT||!YT.videos)return "";const top=longForm().sort((a,b)=>b.v-a.v).slice(0,6);if(!top.length)return "";return "Top videos by views: "+top.map(v=>`"${v.t}" (${v.v} views, CTR ${v.ctr}%)`).join("; ")+"."}
 
 /* Claude via the local app */
-/* rough cost: USD per million tokens (input, output), shown in rupiah at a fixed rate */
+/* rough cost: USD per million tokens (input, output). It is counted in rupiah at a fixed rate, and shown in dollars unless the channel uses rupiah. */
 const PRICE={"claude-opus-5-6":[4,20],"claude-sonnet-5-6":[2,10],"claude-haiku-5-5":[0.1,0.5]},KURS=16500;
+const aiCost=(rp,step=1)=>cur()==="IDR"?"Rp"+nf(Math.max(step,Math.round(rp/step)*step)):"$"+Math.max(.01,rp/KURS).toFixed(2);
 function costRp(model,u,provider){if(provider==="gemini")return 0;const k=Object.keys(PRICE).find(m=>(model||"").startsWith(m));if(!u)return 0;const [i,o]=k?PRICE[k]:[5,25];return (u.input_tokens*i+u.output_tokens*o)/1e6*KURS}
 let LAST={},LOADED=false,LOADERR="";
 /* Saves and reloads take turns, so a reload never lands in the middle of a save. A key stays in UNSAVED until the
@@ -1540,11 +1544,11 @@ async function saveKey(key){if(!UNSAVED.has(key))return{ok:true};
   const value=LAST[key],body=JSON.stringify({key,value}),j=LOADED?await api("/api/last",{method:"POST",headers:{"Content-Type":"application/json"},body}):{error:LOADERR};
   if(!j?.error){if(LAST[key]===value)UNSAVED.delete(key);if(key==="work")BASEW=JSON.parse(body).value.data||{};if(key==="plans")BASEP=new Set((JSON.parse(body).value.data||[]).map(p=>p.id))}
   const bn=$("#banner-save");if(j?.error){$("#banner-save-t").textContent=`Your latest work could not be saved (${j.error}). It is kept only until the app is closed, so keep the app open and try the step again.`;bn.hidden=false;bn.dataset.key=key}else if(bn&&bn.dataset.key===key)bn.hidden=true;return j}
-function spentText(){const s=LAST._spent?.data;const m=new Date().toISOString().slice(0,7);return s&&s.month===m?`Estimated AI cost this month: Rp${nf(Math.round(s.rp))} of ${s.n} runs.`:"No AI cost this month yet."}
+function spentText(){const s=LAST._spent?.data;const m=new Date().toISOString().slice(0,7);return s&&s.month===m?`Estimated AI cost this month: ${aiCost(s.rp)} of ${s.n} runs.`:"No AI cost this month yet."}
 async function addSpent(rp){const m=new Date().toISOString().slice(0,7);let s=LAST._spent?.data;if(!s||s.month!==m)s={month:m,rp:0,n:0};s.rp+=rp;s.n+=1;await remember("_spent",s);const el=$("#cfg-spent");if(el)el.textContent=spentText()}
 // One label for every button that calls the text AI.
 function costTag(u,k){if(runCopy(k))return "";if(CFG.provider==="antigravity_cli")return " (Antigravity CLI)";if(CFG.provider==="claude_cli")return " (Claude CLI)";if(CFG.provider==="gemini_cli")return " (Gemini CLI)";if(CFG.provider==="gemini")return " (free with Gemini)";
-  return ` (about Rp${nf(Math.max(1,Math.round(costRp(CFG.model,u,CFG.provider)/10)*10))})`}
+  return ` (about ${aiCost(costRp(CFG.model,u,CFG.provider),10)})`}
 /* Run with: each AI button runs with the AI set in Settings, or by copy and paste with claude.ai.
    The last choice is kept per button; the default is Settings. */
 const RUN_EST={thumbtx:[1800,400],upcheck:[13000,900],post:[1200,300],pics:[2500,1500],ideas:[2600,2000],auto:[9000,6000],titles:[1400,300],hook:[1800,700],coach:[9000,900],script:[8000,5200],full:[7000,4200],check:[1500,200],ig:[4500,1400],gen:[1500,900],thumb:[1300,900],seo:[2000,1700],shorts:[1500,1100],ai:[5000,1800],film:[45000,12000],cuts:[6500,1700]};
@@ -1599,7 +1603,7 @@ async function ask(statusEl,btn,prompt,key,label,copy,via){
     if(j.error)throw j;
     const data=parseJSON(j.text);
     if(!data)throw{error:"AI answer could not be read as valid JSON. Press the button once more."};
-    if(mine())statusEl.textContent="Done, "+new Date().toLocaleTimeString("en-US",{hour:"2-digit",minute:"2-digit"})+(j.provider==="antigravity_cli"?", via Antigravity CLI":j.provider==="claude_cli"?", via Claude CLI":j.provider==="gemini_cli"?", via Gemini CLI":j.provider==="gemini"?", via Gemini":rp?`, cost about Rp${nf(Math.max(1,Math.round(rp)))}`:"")+", result saved"+(j.instead?". "+(statusEl.instead=`${j.provider==="claude_cli"?"Antigravity":"Claude"} could not do it: ${j.instead}`):"");
+    if(mine())statusEl.textContent="Done, "+new Date().toLocaleTimeString("en-US",{hour:"2-digit",minute:"2-digit"})+(j.provider==="antigravity_cli"?", via Antigravity CLI":j.provider==="claude_cli"?", via Claude CLI":j.provider==="gemini_cli"?", via Gemini CLI":j.provider==="gemini"?", via Gemini":rp?`, cost about ${aiCost(rp)}`:"")+", result saved"+(j.instead?". "+(statusEl.instead=`${j.provider==="claude_cli"?"Antigravity":"Claude"} could not do it: ${j.instead}`):"");
     if(key)remember(key,data).catch(()=>{});
     return data;
   }catch(e){if(mine()){statusEl.className="status err";statusEl.textContent=e.error||("Failed: "+(e.message||"try again."))}return null}
@@ -2699,7 +2703,7 @@ JSON shape: {"shorts":[{"title":"","hook":"","outline":"","length":"","cta":""}]
 /* Data and growth */
 const nf=n=>Math.round(n||0).toLocaleString("en-US");
 const f1=n=>(n||0).toLocaleString("en-US",{maximumFractionDigits:1});
-const cur=()=>(YT&&YT.currency)||"IDR";
+const cur=()=>(YT&&YT.currency)||CFG.profile?.currency||"USD";
 const moneyShort=n=>cur()==="IDR"&&Math.abs(n)>=1e6?"Rp"+(n/1e6).toLocaleString("en-US",{maximumFractionDigits:1})+"M":money(n);
 const money=n=>{const c=cur();return c==="IDR"?"Rp"+nf(n):c==="USD"?"$"+nf(n):nf(n)+" "+c};
 const longForm=()=>(YT&&YT.videos||[]).filter(v=>v.dur>=120);
@@ -2887,7 +2891,7 @@ $("#file-import").addEventListener("change",async e=>{const files=[...e.target.f
   st.textContent=msgs.length?"Imported: "+msgs.join(", ")+".":"No table was recognised in that file. Make sure the file comes from Studio's advanced mode export.";await loadData()});
 
 /* settings */
-const PROFILE_FIELDS=[["name","#pf-name"],["lang","#pf-lang"],["length","#pf-length"],["niche","#pf-niche"],["audience","#pf-audience"],["wins","#pf-wins"],["money","#pf-money"],["style","#pf-style"]];
+const PROFILE_FIELDS=[["name","#pf-name"],["lang","#pf-lang"],["length","#pf-length"],["niche","#pf-niche"],["audience","#pf-audience"],["wins","#pf-wins"],["money","#pf-money"],["style","#pf-style"],["currency","#pf-cur"]];
 async function loadConfig(){CFG=await api("/api/config");if(CFG.error){CFG={profile:{}};runPaint();return}
   $("#cfg-model").value=CFG.model||"claude-sonnet-5-6";$("#cfg-effort").value=CFG.effort||"medium";
   $("#cfg-key-hint").textContent=CFG.has_key?"Saved: key ending in "+CFG.key_hint+". Leave the field empty to keep using this key.":"No Claude key saved yet.";
@@ -3209,7 +3213,7 @@ async function syncFacebookInsights(stEl,btn){
   if(!CFG.fb_connected){if(stEl){stEl.className="status err";stEl.textContent="Connect Facebook Page in Settings -> Channel first."}return false}
   if(btn)btn.disabled=true;
   if(stEl){stEl.className="status";stEl.textContent="Syncing Facebook Page & Post Insights from Meta…"}
-  const j=await api("/api/fb/sync",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+  const j=await api("/api/fb/sync",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ahead:hereMin()})});
   if(btn)btn.disabled=false;
   if(j.error){if(stEl){stEl.className="status err";stEl.textContent=j.error}return false}
   const incoming=Array.isArray(j.logs)?j.logs:[];
@@ -3529,12 +3533,18 @@ const weekKey=()=>{const d=new Date();d.setDate(d.getDate()-((d.getDay()+6)%7));
    A rule only shows when the data behind it is in; ticks and their baseline numbers live in LAST.week. */
 const TR={browse:/browse features|fitur jelajah/i,sugg:/suggested videos|video (yang )?disarankan/i,shorts:/shorts feed|feed shorts/i,end:/end screens?|layar akhir/i};
 function trShare(re){const t=YT?.traffic||[],tot=t.reduce((s,r)=>s+(+r.views||0),0),r=t.find(x=>re.test(x.name||""));return tot&&r?r.views/tot*100:null}
-// Evening (19:00) in each country, written in WIB. Countries not listed get no publish time rule.
-const TZ_WIB=[[/united states|amerika serikat|^us$/i,"the US","US","07:00"],[/canada|kanada/i,"Canada","Canada","07:00"],[/united kingdom|inggris|britania/i,"the UK","UK","02:00"],
-  [/australia/i,"Australia","Australia","15:00"],[/india/i,"India","India","20:30"],[/germany|jerman/i,"Germany","Germany","01:00"],[/indonesia/i,"Indonesia","Indonesia","19:00"]];
+// Minutes that a time zone is ahead of UTC today, and a clock time from minutes after midnight.
+const zoneMin=z=>{const d=new Date(),p=Object.fromEntries(new Intl.DateTimeFormat("en-US",{timeZone:z,hourCycle:"h23",year:"numeric",month:"numeric",day:"numeric",hour:"numeric",minute:"numeric"}).formatToParts(d).map(x=>[x.type,+x.value]));
+  return Date.UTC(p.year,p.month-1,p.day,p.hour,p.minute)/6e4-Math.floor(d/6e4)};
+const hereMin=()=>-new Date().getTimezoneOffset(),clockOf=m=>{m=((Math.round(m)%1440)+1440)%1440;return `${String(Math.floor(m/60)).padStart(2,"0")}:${String(m%60).padStart(2,"0")}`};
+// When it is evening (19:00) there, in the time of this PC.
+const eveningThere=z=>clockOf(19*60-zoneMin(z)+hereMin());
+// Countries not listed get no publish time rule.
+const EVENING=[[/united states|amerika serikat|^us$/i,"the US","US","America/New_York"],[/canada|kanada/i,"Canada","Canada","America/Toronto"],[/united kingdom|inggris|britania/i,"the UK","UK","Europe/London"],
+  [/australia/i,"Australia","Australia","Australia/Sydney"],[/india/i,"India","India","Asia/Kolkata"],[/germany|jerman/i,"Germany","Germany","Europe/Berlin"],[/indonesia/i,"Indonesia","Indonesia","Asia/Jakarta"]];
 function topCountry(){const g=YT?.geo||[],tv=g.reduce((s,r)=>s+(+r.views||0),0),tr=g.reduce((s,r)=>s+(+r.rev||0),0);if(!tv)return null;
-  const by=tr>0?"rev":"views",c=[...g].sort((a,b)=>(+b[by]||0)-(+a[by]||0))[0],z=TZ_WIB.find(x=>x[0].test(c.name||""));if(!z)return null;
-  return {name:z[1],tag:z[2],wib:z[3],views:c.views/tv*100,rev:tr>0?(+c.rev||0)/tr*100:null,by}}
+  const by=tr>0?"rev":"views",c=[...g].sort((a,b)=>(+b[by]||0)-(+a[by]||0))[0],z=EVENING.find(x=>x[0].test(c.name||""));if(!z)return null;
+  return {name:z[1],tag:z[2],at:eveningThere(z[3]),views:c.views/tv*100,rev:tr>0?(+c.rev||0)/tr*100:null,by}}
 const BIGW=/giant|biggest|largest|huge|colossal|massive|titan|mega|heaviest|monster/i,gwPat=v=>THREAT.test(v.t||"")||BIGW.test(v.t||"");
 const gwCost=k=>runCopy(k)?"free":runCost(k);
 const pc=x=>Math.round(x)+"%";
@@ -3559,7 +3569,7 @@ function growRules(n){const {W,R}=n,lf=longForm(),end=dataEnd(),out=[],add=(k,g,
   if(sg!=null&&sg<15&&best)add("end",.5*(15-sg)/15,{t:"End screen: point every video to your best one",why:`Only ${pc(sg)} of views come from suggested videos. An end screen to "${best.t}" keeps people on your channel.`,
     ev:[EV(`suggested ${pc(sg)} of views`,"bad"),es!=null&&EV(`end screens ${f1(es)}% of views`)],act:"How",ghost:1,cost:"5 min · free",best});
   const tc=topCountry(),ts=tc&&(tc.by==="rev"?tc.rev:tc.views);
-  if(tc&&ts>=25)add("time",.4*ts/100,{t:`Publish at ${tc.wib} WIB`,why:`That is evening in ${tc.name}, where ${ts>=50?"most":"a big part"} of your ${tc.by==="rev"?"money":"views"} comes from.`,
+  if(tc&&ts>=25)add("time",.4*ts/100,{t:`Publish at ${tc.at}, the time of this PC`,why:`That is evening in ${tc.name}, where ${ts>=50?"most":"a big part"} of your ${tc.by==="rev"?"money":"views"} comes from.`,
     ev:[EV(`${tc.tag} ${pc(tc.views)} of views`),tc.rev!=null&&EV(`${pc(tc.rev)} of revenue`,tc.rev>=50?"good":"")],cost:"free"});
   const today=isoDay(new Date()),nx=plans().filter(p=>p.type==="video"&&p.status!=="tayang"&&p.date>=today&&daysBetween(today,p.date)<=14)[0];
   if(nx)add("post",.08,{t:"One Community post on upload day",why:"A poll reaches people who already subscribed. Small effect, but almost no work: the app writes it.",
@@ -4372,7 +4382,7 @@ document.addEventListener("click",async e=>{const b=e.target.closest("[data-old]
   else if(k==="ok")w.swap.ok=pkHash(`${w.hook}|${n.title||""}`);
   saveWork();renderDetail()});
 function renderPub(){const w=mkW(),us=usShare(),best=winners()[0],done=w.pub||{};
-  const items=[["t60","Title chosen, under 60 characters",w.pick?`"${w.pick}"`:"Pick a title in the Title & thumbnail text step"],["thumb","Thumbnail done, text of at most 4 words, readable at phone size",""],["tc","Test & Compare: 2 or 3 thumbnails tested in YouTube Studio",""],["desc","Description with chapters, keyword in the first sentence","Copy it from the SEO step"],["end","End screen points to your best video",best?`"${best.t}"`:""],["pin","Pinned comment with a question",""],["time",us?"Scheduled for 07:00 WIB, evening in America":"The publish time is set in YouTube Studio",us?`US viewers: ${us.views}% views`:""],["comm","Community post on publish day",""]];
+  const items=[["t60","Title chosen, under 60 characters",w.pick?`"${w.pick}"`:"Pick a title in the Title & thumbnail text step"],["thumb","Thumbnail done, text of at most 4 words, readable at phone size",""],["tc","Test & Compare: 2 or 3 thumbnails tested in YouTube Studio",""],["desc","Description with chapters, keyword in the first sentence","Copy it from the SEO step"],["end","End screen points to your best video",best?`"${best.t}"`:""],["pin","Pinned comment with a question",""],["time",us?`Scheduled for ${eveningThere("America/New_York")}, evening in America`:"The publish time is set in YouTube Studio",us?`US viewers: ${us.views}% views`:""],["comm","Community post on publish day",""]];
   $("#mk-pub").innerHTML=items.map(([k,t,s])=>`<li><input type="checkbox" id="pub-${k}" data-pub="${k}" ${done[k]?"checked":""}><label for="pub-${k}">${esc(t)}${s?`<small>${esc(s)}</small>`:""}</label></li>`).join("");
   $("#mk-pub").onchange=e=>{const c=e.target.closest("[data-pub]");if(!c)return;w.pub={...(w.pub||{}),[c.dataset.pub]:c.checked};if(PUB_KEYS.every(k=>w.pub[k]))stamp(w,"upload");saveWork()}}
 $("#mk-done").addEventListener("click",async()=>{const p=mkPlan();if(!p)return;await savePlans(plans().map(x=>x.id===p.id?{...x,status:"tayang"}:x));$("#s-done").className="status";$("#s-done").textContent="Marked as published. Its report card appears in Analytics & Learn after the next data pull."});
@@ -5232,7 +5242,7 @@ async function filmPayload(id,P){const r3=x=>Math.round(x*1000)/1000,igs=filmIgs
   return {_id:id,kind:"film",folder:work(id).folder,seconds:r3(total),acts:P.A.map(a=>({file:a.file,start:r3(a.start)})),shots,
     overlays:igs.map(g=>({sub:"05 Infographics",file:g.file,start:r3(g.start),end:r3(g.end)})),labels:(await filmArt(list)).map(l=>({...l,start:r3(l.start),end:r3(l.end)})),beds,
     texts:{captions:caps.map((c,i)=>`${i+1}\n${srtT(c.start)} --> ${srtT(c.end)}\n${c.text}`).join("\n\n")+"\n",chapters:P.A.map(a=>`${edChap(a.start)} ${filmActName(a)}`).join("\n")+"\n"}}}
-const filmCost=()=>CFG.claude_via==="claude"?`Claude API, about Rp${nf(Math.round(costRp(CFG.model,{input_tokens:RUN_EST.film[0],output_tokens:RUN_EST.film[1]},"claude")/100)*100)} when there are new pictures.`:"";
+const filmCost=()=>CFG.claude_via==="claude"?`Claude API, about ${aiCost(costRp(CFG.model,{input_tokens:RUN_EST.film[0],output_tokens:RUN_EST.film[1]},"claude"),100)} when there are new pictures.`:"";
 const filmTimes=gaps=>gaps.slice(0,12).map(g=>`${edClock(g.start)}–${edClock(g.end)}`).join(", ")+(gaps.length>12?` and ${gaps.length-12} more`:"");
 /* Says plainly what is missing, so it is not first noticed on YouTube. */
 function filmDone(r,P,note){const gaps=filmGaps(P),lost=[...new Set(r.broken||[])],mute=[...new Set(r.silent||[])];
@@ -5845,7 +5855,7 @@ Rules for the file:
 - Use a figure only when it honestly fits the animal. Otherwise draw the animal with your own SVG path, or use a different layout.
 ${change?`\nThe user has seen the version below and asks for this change: """${change}"""\nKeep everything else as it is.\n`:""}${fix?`\nThe version below failed to render. Fix it.\nError: ${fix.error}\n`:""}${old?`Version to change:\n${old}\n`:""}
 JSON shape: {"title":"3 to 6 words","code":"the whole .tsx file","facts":["..."]}`}
-const grCost=()=>CFG.claude_via==="claude"?`Claude API, about Rp${nf(Math.round(costRp(CFG.model,{input_tokens:5000,output_tokens:9000},"claude")/100)*100)} each time`:"uses your Claude plan, no extra cost";
+const grCost=()=>CFG.claude_via==="claude"?`Claude API, about ${aiCost(costRp(CFG.model,{input_tokens:5000,output_tokens:9000},"claude"),100)} each time`:"uses your Claude plan, no extra cost";
 function grConn(){const box=$("#gr-conn"),need=[];if(!box)return;
   if(CFG.claude_via==="")need.push(`<section class="card gr-conn" aria-labelledby="gr-c-h"><h3 id="gr-c-h">Connect Claude once</h3><p class="sub">Terra Studio then runs Claude by itself with your Claude plan (Pro, Max or Team).</p>
     <ol><li>Open <b>PowerShell</b> from the Start menu, paste the install command and press Enter.</li><li>Close that window and open a new PowerShell. Type <code>claude</code>, press Enter, and sign in with your Claude account.</li><li>Come back here and press Check connection.</li></ol>
@@ -6004,15 +6014,10 @@ const SOC_PLATFORMS=["Facebook","TikTok","Instagram","YT Shorts"];
 const SOC_FORMATS=["Reel 9:16","Photo Card 4:5","Native 3-5m","Poll / Text","Short 9:16"];
 const SOC_PILLARS=["Size Scale","Predator vs Human","Fossil Mystery","Extinction & Survival"];
 const SOC_STATUS=["idea","draft","ready","posted"];
-const SOC_SLOTS=[
-  {wib:"07:00",est:"19:00 EST"},
-  {wib:"10:00",est:"22:00 EST"},
-  {wib:"15:00",est:"03:00 EST"},
-  {wib:"19:00",est:"07:00 EST"},
-  {wib:"21:00",est:"09:00 EST"},
-  {wib:"23:00",est:"11:00 EST"}
-];
-const SOC_EST_OF=Object.fromEntries(SOC_SLOTS.map(s=>[s.wib,s.est]));
+// The hours to post at, in the time of this PC, and what time that is in New York. Posts keep theirs as `timeWib`, a name from older versions.
+const SOC_SLOTS=["07:00","10:00","15:00","19:00","21:00","23:00"].map(t=>({t,ny:clockOf(parseInt(t,10)*60-hereMin()+zoneMin("America/New_York"))}));
+const SOC_NY=Object.fromEntries(SOC_SLOTS.map(s=>[s.t,s.ny]));
+for(const o of document.querySelectorAll("#sp-time option"))o.textContent=`${o.value} (${SOC_NY[o.value]} New York)`;
 const SOC_MONET_CHECKS=[
   ["interest","Interest form sent: Facebook app on your phone, Professional Dashboard, Monetization, Content Monetization"],
   ["payout","Payout account set up in the same place"],
@@ -6020,7 +6025,7 @@ const SOC_MONET_CHECKS=[
   ["originality","Only your own films, nothing reposted from other Pages"],
   ["label","AI label on every realistic AI picture and video"]
 ];
-const socBrand=()=>CFG.profile?.name||"Terra Time Capsules";
+const socBrand=()=>CFG.profile?.name||"Your channel";
 const socPosts=()=>Array.isArray(LAST._social_posts?.data)?LAST._social_posts.data:[];
 const socLogs=()=>Array.isArray(LAST._social_logs?.data)?LAST._social_logs.data:[];
 const socFb=()=>{const d=LAST._social_fb?.data||{};return{
@@ -6038,7 +6043,7 @@ const socUid=p=>`${p}_${Date.now().toString(36)}_${Math.random().toString(36).sl
 const compactNum=n=>{const v=+n||0;return Math.abs(v)>=1e6?(v/1e6).toFixed(2).replace(/\.00$/,"")+"M":Math.abs(v)>=1e3?(v/1e3).toFixed(1).replace(/\.0$/,"")+"K":nf(v)};
 const signedFol=n=>{const v=Math.round(+n||0);return `${v>=0?"+":""}${nf(v)}`};
 const postPlural=n=>`${n} post${n===1?"":"s"}`;
-const socSlotLabel=t=>`${t||"19:00"} WIB${SOC_EST_OF[t]?` (${SOC_EST_OF[t]})`:""}`;
+const socSlotLabel=t=>`${t||"19:00"}${SOC_NY[t]?` (${SOC_NY[t]} New York)`:""}`;
 const inferPillar=title=>{
   const s=String(title||"").toLowerCase();
   if(/\b(human|ancestor|hominin|hunt|ate|kill|bite|attack|versus|vs)\b/.test(s))return "Predator vs Human";
@@ -6711,7 +6716,7 @@ function openSocLogDialog(post=null,existingLog=null){
   $("#sl-format").value=SOC_FORMATS.includes(src.format)?src.format:"Reel 9:16";
   $("#sl-pillar").value=SOC_PILLARS.includes(src.pillar)?src.pillar:"Size Scale";
   $("#sl-date").value=src.date||isoDay(new Date());
-  $("#sl-time").value=SOC_SLOTS.some(s=>s.wib===src.timeWib)?src.timeWib:"19:00";
+  $("#sl-time").value=SOC_SLOTS.some(s=>s.t===src.timeWib)?src.timeWib:"19:00";
   $("#sl-views").value=existingLog?(existingLog.views??0):(post?"":"0");
   $("#sl-imp").value=existingLog&&existingLog.impressions!=null?existingLog.impressions:"";
   $("#sl-nonf").value=existingLog&&existingLog.reachNonFollower!=null?existingLog.reachNonFollower:"";
@@ -6845,7 +6850,7 @@ function parseCsvSec(raw){
 function normCsvDate(raw,explicitTime){
   const s=String(raw||"").trim();
   if(!s)return null;
-  let date=null,timeWib=SOC_SLOTS.some(x=>x.wib===explicitTime)?explicitTime:"19:00";
+  let date=null,timeWib=SOC_SLOTS.some(x=>x.t===explicitTime)?explicitTime:"19:00";
   const iso=s.match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
   if(iso){
     const y=+iso[1],m=+iso[2],d=+iso[3];
@@ -6875,8 +6880,8 @@ function normCsvDate(raw,explicitTime){
       const ap=(tm[3]||"").toLowerCase();
       if(ap==="pm"&&h<12)h+=12;
       if(ap==="am"&&h===12)h=0;
-      const best=SOC_SLOTS.reduce((a,b)=>Math.abs(parseInt(b.wib,10)-h)<Math.abs(parseInt(a.wib,10)-h)?b:a);
-      timeWib=best.wib;
+      const best=SOC_SLOTS.reduce((a,b)=>Math.abs(parseInt(b.t,10)-h)<Math.abs(parseInt(a.t,10)-h)?b:a);
+      timeWib=best.t;
     }
   }
   return {date,timeWib};
@@ -6900,7 +6905,7 @@ function parseSocialCsv(text){
   const cTitle=findCol(hdr,["title","video title","post message","post title"]);
   const cDesc=findCol(hdr,["description","caption","message"]);
   const cTime=findCol(hdr,["publish time","post time","date","created time","created"]);
-  const cTimeWib=findCol(hdr,["time wib","publish hour"]);
+  const cTimeWib=findCol(hdr,["time wib","post time","publish hour"]);
   const cPlat=findCol(hdr,["platform","network"]);
   const cType=findCol(hdr,["post type","format","media type"]);
   const cLink=findCol(hdr,["permalink","url","link","account","page name"]);
@@ -7008,7 +7013,7 @@ $("#sa-csv-in")?.addEventListener("change",async e=>{
 $("#sa-export-btn")?.addEventListener("click",()=>{
   const logs=socLogs(),st=$("#s-sa-import");
   if(!logs.length){if(st){st.className="status err";st.textContent="Nothing to export yet."}return}
-  const hdr=["Date","Time WIB","Platform","Format","Pillar","Title","Impressions","Views","Non-Follower Reach","3s Hook %","50% Watch %","100% Full Watch %","Avg Watch s","Saves","Shares","Likes","Comments","Net Followers"];
+  const hdr=["Date","Post time","Platform","Format","Pillar","Title","Impressions","Views","Non-Follower Reach","3s Hook %","50% Watch %","100% Full Watch %","Avg Watch s","Saves","Shares","Likes","Comments","Net Followers"];
   const q=v=>`"${String(v??"").replace(/"/g,'""')}"`;
   const csv=[hdr.map(q).join(","),...logs.map(l=>[l.date,l.timeWib,l.platform,l.format,l.pillar,l.title,l.impressions,l.views,l.reachNonFollower??"",l.hook3sPct??"",l.watch50Pct??"",l.watch100Pct??"",l.avgWatchSec??"",l.saves,l.shares,l.likes,l.comments,l.netFollowers].map(q).join(","))].join("\n");
   const blob=new Blob([csv],{type:"text/csv;charset=utf-8"});
@@ -7230,7 +7235,7 @@ function renderSocialAnalytics(){
       <div class="soc-mix-lgd">${segs.map(([lbl,val,col])=>`<div><i style="background:${col}"></i><span>${lbl}</span><b>${compactNum(val)} (${eng?Math.round(val/eng*100):0}%)</b></div>`).join("")}</div>
     </div>`;
 
-  // 3. Best Time to Post Heatmap (Mon-Sun x 6 WIB slots)
+  // 3. Best Time to Post Heatmap (Mon-Sun x 6 hours)
   const days=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
   const realMode=rows.length>=5;
   const grid=new Map();
@@ -7244,24 +7249,24 @@ function renderSocialAnalytics(){
       grid.set(k,(grid.get(k)||0)+score);
     }
   }else{
-    [["19:00",3,2],["19:00",4,3],["19:00",5,3],["21:00",3,4],["21:00",4,4],["21:00",5,4],["07:00",4,2],["07:00",5,3],["07:00",6,3]].forEach(([t,di,lvl])=>grid.set(`${t}|${di}`,lvl));
+    for(const x of SOC_SLOTS){const h=parseInt(x.ny,10),l=h>=8&&h<=11?4:h>=6&&h<=12||h>=17&&h<=21?3:0;if(l)[3,4,5].forEach(d=>grid.set(`${x.t}|${d}`,l))}
   }
   const vals=[...grid.values()],maxG=Math.max(1,...vals);
-  let bestSlot="21:00 WIB (Thu-Sat)",bestV=-1;
+  let bestSlot="",bestV=-1;
   if(realMode){
     for(const [k,v] of grid.entries()){
-      if(v>bestV){bestV=v;const [t,di]=k.split("|");if(days[+di])bestSlot=`${days[+di]} ${t} WIB`}
+      if(v>bestV){bestV=v;const [t,di]=k.split("|");if(days[+di])bestSlot=`${days[+di]} ${t}`}
     }
-  }
-  $("#sa-heat-sub").textContent=realMode?"Engagement & follower density across logged posts":"US Prime-Time Guide (WIB) - log 5+ posts to switch to live data";
-  $("#sa-heat-peak").textContent=`Peak: ${bestSlot}`;
-  let hm=`<div class="soc-hm-hdr"><span>WIB</span>${days.map(d=>`<span>${d}</span>`).join("")}</div>`;
+  }else for(const [k,v] of grid.entries())if(v>bestV){bestV=v;bestSlot=`${k.split("|")[0]} (Thu-Sat)`}
+  $("#sa-heat-sub").textContent=realMode?"Engagement & follower density across logged posts":"US prime time, in the time of this PC. Log 5 or more posts to see your own.";
+  $("#sa-heat-peak").textContent=bestSlot?`Peak: ${bestSlot}`:"Peak";
+  let hm=`<div class="soc-hm-hdr"><span>Hour</span>${days.map(d=>`<span>${d}</span>`).join("")}</div>`;
   for(const slot of SOC_SLOTS){
-    hm+=`<div class="soc-hm-row"><span title="${esc(slot.est)}">${esc(slot.wib)}</span>`;
+    hm+=`<div class="soc-hm-row"><span title="${esc(slot.ny)} New York">${esc(slot.t)}</span>`;
     for(let di=0;di<7;di++){
-      const raw=grid.get(`${slot.wib}|${di}`)||0;
+      const raw=grid.get(`${slot.t}|${di}`)||0;
       const lvl=realMode?(raw<=0?0:Math.min(4,Math.ceil(raw/maxG*4))):raw;
-      const lbl=`${days[di]} ${slot.wib} WIB (${slot.est}): intensity ${lvl} of 4`;
+      const lbl=`${days[di]} ${slot.t} (${slot.ny} New York): intensity ${lvl} of 4`;
       hm+=`<i class="lv${lvl}" role="img" aria-label="${esc(lbl)}" title="${esc(lbl)}"></i>`;
     }
     hm+=`</div>`;
@@ -7435,7 +7440,7 @@ $("#fb-pub-form")?.addEventListener("submit",async e=>{
     if(scheduled_unix<nowUnix+600||scheduled_unix>nowUnix+29*86400){
       st.className="status err";st.textContent="Schedule time must be between 10 minutes and 29 days in the future.";return;
     }
-    schedLabel=`${dt} ${tm} WIB`;
+    schedLabel=`${dt} ${tm}`;
   }
   const media_rel=kind==="photo"?($("#fp-img-sel")?.value||""):($("#fp-vid-sel")?.value||"");
   const image_data_url=kind==="photo"&&!media_rel?fpCanvasDataUrl:"";

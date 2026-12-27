@@ -541,12 +541,12 @@ mod tests {
 
         let parsed = cues_from_transcription(&json!({
             "segments": [
-                {"start": 0.1, "end": 2.4, "text": " Sarkastodon stalked the forest. "},
+                {"start": 0.1, "end": 2.4, "text": " Arctodus stalked the forest. "},
                 {"start": 2.5, "end": 5.0, "text": "It weighed over a thousand pounds."}
             ]
         }));
         assert_eq!(parsed.len(), 2);
-        assert_eq!(parsed[0].text, "Sarkastodon stalked the forest.");
+        assert_eq!(parsed[0].text, "Arctodus stalked the forest.");
     }
 
     #[test]

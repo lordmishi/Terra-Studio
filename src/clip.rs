@@ -1778,11 +1778,11 @@ mod tests {
     #[test]
     fn captions_have_whole_words_on_time() {
         let w = |t: &str, s: f64| (t.to_string(), s, s + 0.2);
-        let heard = whole_words([w(" The", 0.0), w(" Mag", 0.2), w("ist", 0.4), w("ether", 0.6), w("ium", 0.8), w(".", 1.0), w(" Ethereum", 1.4), w(" possessed", 1.8), w(" carn", 2.2), w("ials", 2.4)].into_iter());
-        assert_eq!(heard.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), ["The", "Magistetherium.", "Ethereum", "possessed", "carnials"]);
+        let heard = whole_words([w(" The", 0.0), w(" And", 0.2), w("rew", 0.4), w("sark", 0.6), w("us", 0.8), w(".", 1.0), w(" Sarkus", 1.4), w(" had", 1.8), w(" carn", 2.2), w("ials", 2.4)].into_iter());
+        assert_eq!(heard.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), ["The", "Andrewsarkus.", "Sarkus", "had", "carnials"]);
         assert!((heard[1].1, heard[1].2) == (0.2, 1.2));
-        let got = on_time("The Megistotherium. Megistotherium possessed huge carnassials", &heard).unwrap();
-        assert_eq!(got.iter().map(|x| x.0.as_str()).collect::<Vec<_>>().join(" "), "The Megistotherium. Megistotherium possessed huge carnassials");
+        let got = on_time("The Andrewsarchus. Andrewsarchus had huge carnassials", &heard).unwrap();
+        assert_eq!(got.iter().map(|x| x.0.as_str()).collect::<Vec<_>>().join(" "), "The Andrewsarchus. Andrewsarchus had huge carnassials");
         assert_eq!((got[2].1, got[3].1, got[5].1), (1.4, 1.8, 2.2));
         assert!(got.windows(2).all(|p| p[0].1 <= p[1].1), "{got:?}");
         assert!(on_time("Something else entirely was said here", &heard).is_none());
@@ -1816,7 +1816,7 @@ mod tests {
     fn infographics_go_to_the_video_or_the_shared_folder() {
         let app = Path::new("app");
         assert!(home(app, "").unwrap().ends_with("Terra Studio/Infographics"));
-        assert!(home(app, "2026-12-30 Bear Dog").unwrap().ends_with("2026-12-30 Bear Dog/05 Infographics"));
+        assert!(home(app, "2026-12-30 Cave Lion").unwrap().ends_with("2026-12-30 Cave Lion/05 Infographics"));
         assert!(home(app, "../x").is_err());
         assert_eq!((shape("tall"), shape("post"), shape("anything")), ((1080, 1920), (1080, 1350), (1920, 1080)));
     }

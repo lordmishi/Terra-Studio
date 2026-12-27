@@ -2448,7 +2448,7 @@ dependencies = [
 
 [[package]]
 name = "terra-studio"
-version = "7.7.3"
+version = "7.7.4"
 dependencies = [
  "csv",
  "embed-resource",

@@ -22,7 +22,7 @@ const days = Array.from({ length: 200 }, (_, i) => [day(i - 201), 700 + ((i * 13
 const data = {
   videos, daily: days, daily_full: days.map(([d, v]) => [d, v, v * 0.07, 3, v * 18]),
   totals: { views: 285000, hours: 18400, subs: 2310, revenue: 5400000, imp: 4300000, ctr: 5.2 },
-  currency: "IDR", range: `${days[0][0]} sampai ${days.at(-1)[0]}`, imported_at: at(-1), source: "youtube-api",
+  currency: "USD", range: `${days[0][0]} to ${days.at(-1)[0]}`, imported_at: at(-1), source: "youtube-api",
   geo: [{ name: "United States", views: 120000, hours: 8000, rev: 3400000, imp: 0, ctr: null }, { name: "Indonesia", views: 30000, hours: 1500, rev: 200000, imp: 0, ctr: null }],
   traffic: [{ name: "Browse features", views: 160000, hours: 9000, rev: 0, imp: 2e6, ctr: 5.4 }, { name: "Suggested videos", views: 80000, hours: 5000, rev: 0, imp: 1e6, ctr: 4.2 }],
   sources: {
