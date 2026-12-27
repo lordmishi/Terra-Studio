@@ -221,6 +221,12 @@ fn load_config(dir: &Path) -> Config {
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default();
+    // KIE.ai was removed: a choice saved before that goes back to automatic, or Settings would show an empty menu.
+    for p in [&mut c.provider, &mut c.image_provider, &mut c.clip_provider] {
+        if p == "kie" {
+            p.clear();
+        }
+    }
     // A key still in plaintext comes from an older version or a failed encryption.
     let had_plain = !c.api_key.is_empty() || !c.gemini_key.is_empty() || !c.image_key.is_empty() || !c.eleven_key.is_empty()
         || !c.pexels_key.is_empty() || !c.yt_secret.is_empty() || !c.yt_refresh.is_empty()
@@ -8589,6 +8595,34 @@ mod tests {
         let c = Config { api_key: "sk-ant-x".into(), ..Default::default() };
         save_config(&dir, &c).unwrap();
         assert_eq!(load_config(&dir).api_key, "sk-ant-x");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn retired_kie_provider_falls_back_to_a_working_choice() {
+        let dir = std::env::temp_dir().join(format!("ts-kie-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let load = |extra: &str| {
+            let old = format!(r#"{{"provider":"kie","image_provider":"kie","clip_provider":"kie","kie_key_dpapi":"abcd","kie_model":"claude-sonnet-5-5"{extra}}}"#);
+            fs::write(dir.join("config.json"), old).unwrap();
+            load_config(&dir)
+        };
+
+        // No other key: copy-paste mode, and Settings gets no value its menu lacks.
+        let c = load("");
+        assert_eq!((c.provider.as_str(), c.image_provider.as_str(), c.clip_provider.as_str()), ("", "", ""));
+        assert_eq!(active_provider(&c), "");
+        assert_eq!(flow::image_provider(&c), "gemini");
+        assert_eq!(flow::clip_provider(&c), "flow");
+
+        // Another saved key is kept and used.
+        let c = load(r#","gemini_key":"AIza-x""#);
+        assert_eq!(c.gemini_key, "AIza-x");
+        assert_eq!(active_provider(&c), "gemini");
+
+        // The next save drops every trace of KIE.ai from the file.
+        save_config(&dir, &c).unwrap();
+        assert!(!fs::read_to_string(dir.join("config.json")).unwrap().contains("kie"));
         let _ = fs::remove_dir_all(&dir);
     }
 
