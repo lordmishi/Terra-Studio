@@ -185,8 +185,8 @@ fn dim(p: &mut Pic, k: u32) {
 // Reading sources
 
 pub(crate) struct Info {
-    w: usize,
-    h: usize,
+    pub w: usize,
+    pub h: usize,
     /// What FFmpeg must be told about the colours, for files that do not say it themselves.
     pub matrix: &'static str,
     alpha: bool,

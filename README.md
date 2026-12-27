@@ -4,7 +4,7 @@ A Windows desktop app (Rust) for documentary YouTube creators: topic and calenda
 
 > **Note:** Every screenshot below uses **synthetic sample data** (*Prehistory Sample Channel*). None of them contain private channel data or API keys.
 
-## Screens (v7.5.1)
+## Screens (v7.6.0)
 
 ### Latest features (v7.0 – v7.5)
 - **Opening coach (Hook step):** Compares the start of the script with the channel's most watched videos before recording: how many people still watch after 15, 30 and 60 seconds, what was said there, what is weak, and one better opening to use or leave.
@@ -13,6 +13,7 @@ A Windows desktop app (Rust) for documentary YouTube creators: topic and calenda
 - **Pronunciation Dictionary (Settings → Voice over):** Rules (`Term = Phonetic`) are applied before text goes to ElevenLabs, Gemini TTS or VoiceStudio, without changing the script or subtitles.
 - **Audio patch per sentence or paragraph:** Re-voice one problem sentence or paragraph and splice it into the act file with FFmpeg, without redoing the whole act.
 - **ElevenLabs SFX Generator & Sound Library Preview:** Generate sound effects straight into the `Sound library` folder and play them in the Editing tab.
+- **Picture check:** Before Finish film, Claude or Antigravity looks at every picture and clip for wrong animals, broken bodies and misspelled text, and the app finds repeats. You make a new one, take it out or keep it.
 - **Claude and Antigravity together:** Sign in to both with a button in Settings → AI connection. When one can't answer, the other does the work and the app says so. It never switches to a paid API by itself.
 - **Infographics page:** Describe the infographic you want, Claude makes it, and you save it as a picture, a video or a transparent overlay for Premiere.
 - **Manual upload:** Copy buttons for the title, description and tags in the Upload step; you upload the video yourself in YouTube Studio.

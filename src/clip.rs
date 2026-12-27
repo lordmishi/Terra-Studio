@@ -834,7 +834,7 @@ pub fn tool(app: &Path, c: &crate::Config, v: &Value) -> Result<u64, (u16, Strin
         return Err((409, "The clip maker is not set up yet. Press Get clip maker in the Infographics step first.".into()));
     }
     let kind = v["kind"].as_str().unwrap_or("").to_string();
-    if !["still", "voice", "check", "names", "short", "ytshort", "cues", "film", "look", "openings"].contains(&kind.as_str()) {
+    if !["still", "voice", "check", "names", "short", "ytshort", "cues", "film", "look", "check-pics", "openings"].contains(&kind.as_str()) {
         return Err((400, "Unknown tool.".into()));
     }
     let folder = v["folder"].as_str().unwrap_or("");
@@ -870,6 +870,7 @@ pub fn tool(app: &Path, c: &crate::Config, v: &Value) -> Result<u64, (u16, Strin
                 "cues" => t_cues(&b, id, &d, &v),
                 "film" => crate::film::make(&b, id, &d, &v),
                 "look" => crate::look::look(&b, id, &d, &v, &|dir, name, ask| crate::see(&c, dir, name, ask)),
+                "check-pics" => crate::look::check(&b, id, &d, &v, &|dir, name, ask| crate::see(&c, dir, name, ask)),
                 "openings" => t_openings(&b, id, &v),
                 "ytshort" => t_ytshort(&b, id, &d, has_folder, &v),
                 _ => t_short(&b, id, &d, &v),

@@ -21,7 +21,7 @@
     <div class="rail-sp"></div>
     <button type="button" class="rail-plus" id="rail-plus" aria-label="New video plan" data-tip="New video"><i aria-hidden="true">+</i><span>New video</span></button>
     <button type="button" class="skin" id="skin-tog" role="switch" aria-checked="false" aria-label="Charcoal theme" data-tip="Switch Forest / Charcoal"><u aria-hidden="true"><i class="sun"><svg viewBox="0 0 14 14"><path d="M7 1.5c2.8 1.9 4.2 4.3 4.2 6.6A4.2 4.2 0 1 1 2.8 8.1C2.8 5.8 4.2 3.4 7 1.5"/><path d="M7 5v6.5"/></svg></i><i class="moon"><svg viewBox="0 0 14 14"><path d="M12.25 8.4A5.6 5.6 0 0 1 5.6 1.75a5.6 5.6 0 1 0 6.65 6.65"/></svg></i></u><span id="skin-name">Forest</span></button>
-    <p class="ver">v7.5.1</p>
+    <p class="ver">v7.6.0</p>
   </aside>
   <aside class="side" aria-label="Calendar and schedule">
     <div class="box calw">
@@ -4821,7 +4821,7 @@ function edVisualBibleHTML(id,P,S){
 function edPreFlightHTML(id,P,S){
   const placed=new Map();P.clips.forEach(c=>{const idx=P.shots.findIndex(s=>c.t>=s.start-0.1&&c.t<s.end);if(idx>=0)placed.set(idx,c)});
   const cov=P.shots.filter((_,i)=>placed.get(i)?.found).length,tot=P.shots.length;
-  const auditMap=(ED.audit&&ED.audit[id])||{},flagged=Object.values(auditMap).filter(x=>x&&!x.ok).length;
+  const qa=qaState(id,P),flagged=qa.list.length;
   const sndMatch=P.sfx.concat(P.amb,P.music).filter(x=>x.lib).length;
   const vbLocks=["primary","secondary","environment"].filter(k=>!!edSlotInfo(S,k).file).length;
   const slowHookCount=P.shots.filter((s,i)=>{const c=placed.get(i),ok=!!c?.found,isImg=ok&&/\.(jpe?g|png|webp)$/i.test(c.file);return s.start<60&&(s.end-s.start)>6.0&&(!ok||isImg)}).length;
@@ -4831,7 +4831,7 @@ function edPreFlightHTML(id,P,S){
       <span class="note" style="font-weight:700">Pre-flight:</span>
       <span class="cov-tag ${cov===tot?"ok":cov>0?"":"gap"}">V1 Shots ${cov}/${tot}</span>
       <span class="cov-tag ${slowHookCount?"gap":"ok"}">${slowHookCount?`Hook Pacing: ${slowHookCount} >6s`:"Hook Pacing OK"}</span>
-      <span class="cov-tag ${flagged?"gap":"ok"}">${flagged?`QA ${flagged} Flagged`:Object.keys(auditMap).length?"QA Clean":"QA Not Run"}</span>
+      <span class="cov-tag ${flagged?"gap":qa.ran&&!qa.todo?"ok":""}">${flagged?`Pictures: ${flagged} to look at`:!qa.ran?"Pictures not checked":qa.todo?`Pictures: ${qa.todo} not checked`:"Pictures checked"}</span>
       <span class="cov-tag ${sndMatch?"ok":"gap"}">Audio ${sndMatch} Matched</span>
       <span class="cov-tag ${vbLocks?"ok":""}">Visual Bible ${vbLocks}/3</span>
     </div>
@@ -4841,24 +4841,22 @@ function edPreFlightHTML(id,P,S){
       <option value="hook"${subsMode==="hook"?" selected":""}>Burn First 60s Hook Captions</option>
     </select>
   </div>`}
-function edCoverageHTML(P){const placed=new Map(),folder=work(P.id).folder||"",auditMap=(ED.audit&&ED.audit[P.id])||{},S=ED.scan[P.id]||{};
+function edCoverageHTML(P){const placed=new Map(),folder=work(P.id).folder||"",S=ED.scan[P.id]||{},qaKey=tlKey(P.id,"qa"),qaRun=!!TL.run[qaKey],qa=qaState(P.id,P),qaBad=new Map(qa.list.map(x=>[x.k,x.p]));
   P.clips.forEach(c=>{const idx=P.shots.findIndex(s=>c.t>=s.start-0.1&&c.t<s.end);if(idx>=0)placed.set(idx,c)});
   const f=ED.cov||"all",covered=P.shots.filter((_,i)=>placed.get(i)?.found).length;
   const vbLockedCount=["primary","secondary","environment"].filter(k=>!!edSlotInfo(S,k).file).length;
   const shotRefMap=(ED.shotRef&&ED.shotRef[P.id])||{};
-  let flaggedCount=0,slowHookCount=0;
+  let slowHookCount=0;
   const hookImgs=P.shots.filter((s,i)=>{const c=placed.get(i);return s.start<60&&c?.found&&/\.(jpe?g|png|webp)$/i.test(c.file)}).length;
   const rows=P.shots.map((s,i)=>{const c=placed.get(i),ok=!!c?.found,isImg=ok&&/\.(jpe?g|png|webp)$/i.test(c.file),kind=!c?"Gap":!ok?`Missing ${c.n}`:isImg?"Image":c.file.startsWith("still-")?"Moving Still":"Video Clip";
     const dur=Math.max(0,s.end-s.start),slowHook=s.start<60&&dur>6.0&&(!ok||isImg);
     if(slowHook)slowHookCount++;
-    const prompt=P.pics?.[i]||s.text,shotKey=c?c.n:`s${i+1}`,busyShot=ED.genShot===shotKey,busyAnim=ED.genShot==="anim:"+shotKey,qa=ok?auditMap[shotKey]:null;
+    const prompt=P.pics?.[i]||s.text,shotKey=c?c.n:`s${i+1}`,busyShot=ED.genShot===shotKey,busyAnim=ED.genShot==="anim:"+shotKey,wrong=ok&&qaBad.get((c.sub||"03 Images")+"/"+c.file);
     const curRef=shotRefMap[shotKey]||"primary";
-    if(qa&&!qa.ok)flaggedCount++;
-    if(f==="gaps"&&ok)return "";if(f==="placed"&&!ok)return "";if(f==="flagged"&&(!qa||qa.ok))return "";if(f==="slowhook"&&!slowHook)return "";
+    if(f==="gaps"&&ok)return "";if(f==="placed"&&!ok)return "";if(f==="flagged"&&!wrong)return "";if(f==="slowhook"&&!slowHook)return "";
     const thumb=ok&&folder?(isImg?`<button type="button" class="cov-thumb-btn" data-ed-seek="${s.start.toFixed(2)}" title="Jump preview to Shot ${i+1}"><img class="cov-thumb" src="${edMediaUrl(folder,c.sub||"03 Images",c.file)}" alt="" loading="lazy"></button>`:`<button type="button" class="cov-thumb-btn" data-ed-seek="${s.start.toFixed(2)}" title="Jump preview to Shot ${i+1}"><video class="cov-thumb" src="${edMediaUrl(folder,c.sub||"04 Video clips",c.file)}#t=0.5" muted playsinline preload="metadata"></video></button>`):`<div class="cov-thumb-gap" aria-hidden="true">Gap</div>`;
     const slowTag=slowHook?`<span class="cov-tag gap" title="Still or gap longer than 6s in the first 60s hook. Animate in Flow or add a cut.">${dur.toFixed(1)}s · Slow Hook</span>`:"";
-    const qaTag=qa?`<span class="cov-tag ${qa.ok?"ok":"gap"}" title="${esc((qa.issues||[]).join("; ")||"Verified")}">QA ${qa.score}/5${qa.ok?"":" · Flagged"}</span>`:"";
-    const qaNote=qa&&!qa.ok&&qa.issues?.length?`<span class="qa-note">QA: ${esc(qa.issues.join("; "))}${qa.fix?`. Fix: ${esc(qa.fix)}`:""}</span>`:"";
+    const qaTag=wrong?`<span class="cov-tag gap">Look at this</span>`:"",qaNote=wrong?`<span class="qa-note">${esc(wrong.map(p=>p.t).join(" "))}</span>`:"";
     const refSel=vbLockedCount>=2?`<select class="cov-ref-sel" data-ed-refslot="${esc(shotKey)}" aria-label="Visual Bible reference for Shot ${i+1}"><option value="primary"${curRef==="primary"?" selected":""}>Ref: Main</option><option value="secondary"${curRef==="secondary"?" selected":""}>Ref: Co-Subj</option><option value="both"${curRef==="both"?" selected":""}>Ref: Main+Co</option><option value="environment"${curRef==="environment"?" selected":""}>Ref: Biome</option></select>`:"";
     return `<div class="cov-row${ED.playT>=s.start&&ED.playT<s.end?" on":""}">
       ${thumb}
@@ -4868,14 +4866,14 @@ function edCoverageHTML(P){const placed=new Map(),folder=work(P.id).folder||"",a
   const covSt=ED.covMsgId===P.id&&ED.covMsg?`<div class="status${ED.covErr?" err":""}" id="s-ed-cov" role="status">${esc(ED.covMsg)}</div>`:"";
   const hookLeft=P.shots.filter((s,i)=>s.start<60&&!placed.get(i)?.found).length,gapsLeft=P.shots.length-covered;
   return `<input type="file" id="ed-attach-in" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,.mp4,.mov,.m4v,.jpg,.jpeg,.png,.webp" hidden><div class="vd-tbar"><h3 id="ed-cov-h">V1 Shot Coverage (${covered} / ${P.shots.length} covered)</h3>
-    <div class="chips"><button type="button" class="btn sm" id="ed-flow-miss"${!gapsLeft||ED.auto||ED.genShot?" disabled":""}>${ED.genShot==="flowmiss"?"Opening Flow…":`Send Missing to Flow (${gapsLeft})`}</button><button type="button" class="btn ghost sm" id="ed-anim-hook"${!hookImgs||ED.auto||ED.genShot?" disabled":""}>${ED.genShot==="animhook"?"Animating Hook…":hookImgs?`Animate Hook (${hookImgs})`:"Hook Animated"}</button><button type="button" class="btn ghost sm" id="ed-audit-vis"${!covered||ED.auto||ED.genShot?" disabled":""}>${ED.genShot==="audit"?"Auditing Visuals…":"Audit Visuals"}</button>${flaggedCount?`<button type="button" class="btn sm" id="ed-regen-flagged"${ED.auto||ED.genShot?" disabled":""}>Regenerate Flagged (${flaggedCount})</button>`:""}<button type="button" class="btn ghost sm" id="ed-fetch-stock"${!gapsLeft||ED.auto||ED.genShot?" disabled":""}>${ED.genShot==="stock"?"Fetching Stock B-Roll…":`Auto-Fetch Stock B-Roll (${gapsLeft})`}</button><button type="button" class="btn ghost sm" id="ed-clear-stock"${!folder||ED.auto||ED.genShot?" disabled":""}>${ED.genShot==="clear"?"Clearing Stock…":"Clear Stock Files"}</button><button type="button" class="btn ghost sm" id="ed-fill-hook"${!hookLeft||ED.auto||ED.genShot?" disabled":""}>${ED.genShot==="hook"?"Filling Hook (60s)…":hookLeft?`Fill Hook Gaps (${hookLeft})`:"Hook (60s) Full"}</button>
+    <div class="chips"><button type="button" class="btn sm" id="ed-flow-miss"${!gapsLeft||ED.auto||ED.genShot?" disabled":""}>${ED.genShot==="flowmiss"?"Opening Flow…":`Send Missing to Flow (${gapsLeft})`}</button><button type="button" class="btn ghost sm" id="ed-anim-hook"${!hookImgs||ED.auto||ED.genShot?" disabled":""}>${ED.genShot==="animhook"?"Animating Hook…":hookImgs?`Animate Hook (${hookImgs})`:"Hook Animated"}</button><button type="button" class="btn ghost sm" id="ed-audit-vis"${!qa.total||qaRun||ED.auto||ED.genShot?" disabled":""} title="The AI looks for wrong animals, broken bodies and misspelled text, and the app looks for repeats. ${esc(filmCost())}">${qaRun?"Checking pictures…":"Check pictures"}</button><button type="button" class="btn ghost sm" id="ed-fetch-stock"${!gapsLeft||ED.auto||ED.genShot?" disabled":""}>${ED.genShot==="stock"?"Fetching Stock B-Roll…":`Auto-Fetch Stock B-Roll (${gapsLeft})`}</button><button type="button" class="btn ghost sm" id="ed-clear-stock"${!folder||ED.auto||ED.genShot?" disabled":""}>${ED.genShot==="clear"?"Clearing Stock…":"Clear Stock Files"}</button><button type="button" class="btn ghost sm" id="ed-fill-hook"${!hookLeft||ED.auto||ED.genShot?" disabled":""}>${ED.genShot==="hook"?"Filling Hook (60s)…":hookLeft?`Fill Hook Gaps (${hookLeft})`:"Hook (60s) Full"}</button>
     <div class="seg" role="group" aria-label="Shot coverage filter">
       <button type="button" data-ed-cov="all" aria-pressed="${f==="all"}">All (${P.shots.length})</button>
       <button type="button" data-ed-cov="gaps" aria-pressed="${f==="gaps"}">Gaps (${P.shots.length-covered})</button>
       <button type="button" data-ed-cov="placed" aria-pressed="${f==="placed"}">Placed (${covered})</button>
       ${slowHookCount?`<button type="button" data-ed-cov="slowhook" aria-pressed="${f==="slowhook"}">Slow Hook (${slowHookCount})</button>`:""}
-      ${flaggedCount?`<button type="button" data-ed-cov="flagged" aria-pressed="${f==="flagged"}">Flagged (${flaggedCount})</button>`:""}
-    </div></div></div>${covSt}
+      ${qa.list.length?`<button type="button" data-ed-cov="flagged" aria-pressed="${f==="flagged"}">To look at (${qa.list.filter(x=>x.uses.length).length})</button>`:""}
+    </div></div></div>${covSt}${qaHTML(P)}
     <div class="cov-list">${rows.length?rows.join(""):'<p class="note">No shots match this filter.</p>'}</div>`}
 function edAudioSlotsForVideo(id,P){
   const topic=scTopic(id)||"prehistoric wildlife",slots=[],seen=new Set(),bgmDur=Math.max(30,Math.min(180,+ED.bgmLen||60));
@@ -5280,6 +5278,59 @@ function filmGapsHTML(P){const g=filmGaps(P),s=g.reduce((a,x)=>a+x.end-x.start,0
   return `<div class="vd-warn" id="ed-gaps" role="status"><p><b>${plural(g.length,"moment")} ${g.length===1?"has":"have"} no picture yet (${edClock(s)} of ${edClock(P.total)}).</b> The rest is matched, so you can check it in the preview below. Fill these moments, or finish now and leave them dark.${ED.gapNote?" "+esc(ED.gapNote):""}</p>
     <div class="chips">${g.slice(0,14).map(x=>`<button type="button" class="btn ghost sm" data-ed-seek="${x.start.toFixed(2)}" title="${esc(edSnip(x.text,14))}">${edClock(x.start)}–${edClock(x.end)}</button>`).join("")}${g.length>14?`<span class="note">and ${g.length-14} more</span>`:""}</div>
     <div class="chips"><button type="button" class="btn" id="ed-film-fill">Show the empty shots</button><button type="button" class="btn ghost" id="ed-film-any">Finish with ${g.length===1?"it":"them"} dark</button></div></div>`}
+/* Picture check: the AI looks at every picture and clip for mistakes, and the app itself finds repeats.
+   Kept in work(id).qa: seen {"sub/file":{s,q,l,p}} with s the file's stamp, q a hash of the words it was checked with, l its brightness grid
+   and p the mistakes [{k,t,f}]; ok {"sub/file":{s,k}} the mistakes that were kept on purpose. */
+const QA_APART=90,QA_SAME=.92;
+// Every use of each picture in the film as key => [{i,start,end,text}]. A picture that stays on through the next shot counts once.
+function qaUses(P){const by=new Map();let last=null;
+  const add=(k,i,s,end,hold)=>{if(hold&&last?.k===k){last.u.end=end;last.u.text+=" "+s.text;return}const u={i,start:s.start,end,text:s.text};by.set(k,[...(by.get(k)||[]),u]);last={k,u}};
+  P.shots.forEach((s,i)=>{const c=filmClipAt(P,s);if(c)add(c.sub+"/"+c.file,i,s,s.end,c.hold)});last=null;
+  P.igs.filter(g=>g.found).forEach(g=>{const i=P.shots.findIndex(s=>g.t<s.end);if(i>=0)add("05 Infographics/"+g.file,i,{start:g.t,text:P.shots[i].text},g.end,false)});
+  return by}
+// The pictures to check: all that the film uses, then the rest of the folder. at = the moments of a clip to look at.
+function qaFiles(id,P,uses){const dur=ED.scan[id]?.clip_durations||{},all=new Map(),two=(f,kind,secs)=>!isVidFile(f)?[]:(kind==="infographic"?[.9]:[.15,.85]).map(x=>Math.round((secs||dur[f]||0)*x*100)/100);
+  uses.forEach((u,k)=>{const [sub,file]=k.split("/");all.set(k,{sub,file,says:u.map(x=>x.text).join(" … ").slice(0,400),at:two(file,sub==="05 Infographics"?"infographic":"",0)})});
+  filmPics(id).forEach(p=>{if(!all.has(p.k)&&!/^_?hero-/i.test(p.file))all.set(p.k,{sub:p.sub,file:p.file,says:"",at:two(p.file,p.kind,p.secs)})});
+  return [...all].map(([k,x])=>({k,...x,q:pkHash(x.says)}))}
+// A brightness grid as numbers that can be compared; a flat picture has none. Two grids are alike from 0 to 1, and a mirrored copy counts as the same.
+function qaGrid(t){if(t?.length!==144)return null;const v=[...t].map(c=>c.charCodeAt(0)-97),m=v.reduce((x,y)=>x+y,0)/144,l=Math.hypot(...v.map(x=>x-m));return l>12?v.map(x=>(x-m)/l):null}
+const qaAlike=(A,B)=>{let same=0,flip=0;for(let i=0;i<144;i++){same+=A[i]*B[i];flip+=A[i]*B[i-i%16+15-i%16]}return Math.max(same,flip)};
+// Repeats as key => {k,t,f}. The film's own rule: a picture at most twice, and 90 seconds apart.
+function qaRepeats(P,uses,seen){const out=new Map(),keys=[...uses.keys()].filter(k=>!k.startsWith("05 ")),at=k=>edClock(uses.get(k)[0].start),name=k=>k.split("/")[1],grid=new Map(keys.map(k=>[k,qaGrid(seen[k]?.l)]));
+  keys.forEach((k,n)=>{const u=uses.get(k),near=u.find((x,i)=>i&&x.start-u[i-1].start<QA_APART);
+    if(u.length>2)out.set(k,{k:"repeat",t:`Shown ${u.length} times in the film.`,f:"Give the later shots another picture."});
+    else if(near)out.set(k,{k:"repeat",t:`Shown twice, at ${edClock(u[u.indexOf(near)-1].start)} and again at ${edClock(near.start)}.`,f:"Give the second shot another picture."});
+    else{const twin=grid.get(k)&&keys.slice(0,n).find(o=>grid.get(o)&&qaAlike(grid.get(k),grid.get(o))>=QA_SAME);if(twin)out.set(k,{k:"repeat",t:`Looks almost the same as ${name(twin)} at ${at(twin)}.`,f:"Take one of the two out."})}});
+  return out}
+/* Everything to look at, in film order: list [{k,sub,file,uses,p}], total files, todo files not checked yet. */
+function qaState(id,P){const Q=work(id).qa||{},seen=Q.seen||{},uses=qaUses(P),files=qaFiles(id,P,uses),rep=qaRepeats(P,uses,seen),list=[];let todo=0;
+  files.forEach(x=>{const got=seen[x.k],r=rep.get(x.k),kept=Q.ok?.[x.k];if(!got||got.q!==x.q)todo++;
+    const p=[...(got?.p||[]),...(got&&r?[r]:[])].filter(y=>!(kept&&kept.s===got?.s&&kept.k.includes(y.k)));if(p.length)list.push({...x,uses:uses.get(x.k)||[],p})});
+  return {list:list.sort((a,b)=>(a.uses[0]?.start??1e9)-(b.uses[0]?.start??1e9)),total:files.length,todo,ran:Object.keys(seen).length>0,files}}
+const qaShotKey=(P,u)=>{const c=filmClipAt(P,P.shots[u.i]);return c?c.n:`s${u.i+1}`};
+const qaPrompt=(P,x)=>`${P.pics?.[x.uses[0].i]||x.uses[0].text} Important: ${x.p.filter(p=>p.k!=="repeat").map(p=>p.f||p.t).join(" ")}`;
+// A picture that was replaced is checked again.
+function qaDrop(id,shot,sub,file){const seen=work(id).qa?.seen;if(!seen)return;const pre=`/shot-${String(shot).replace(/\./g,"-")}.`;Object.keys(seen).forEach(k=>{if(k===sub+"/"+file||k.toLowerCase().includes(pre))delete seen[k]});saveWork()}
+async function qaGo(id){const w=work(id),key=tlKey(id,"qa");if(!w.folder||TL.run[key])return;
+  const S=await edScan(id,true);if(!S||S.error){TL.res[key]={error:S?.error||"The video folder could not be read."};edRender();return}
+  const P=edPlan(id),Q=w.qa=w.qa||{},{files}=qaState(id,P),seen=Q.seen=Q.seen||{},names=new Set(files.map(x=>x.k)),bible=edSlotInfo(S,"primary").bible;
+  Object.keys(seen).forEach(k=>{if(!names.has(k))delete seen[k]});
+  if(!files.length){TL.res[key]={error:"There are no pictures or clips in the video folder yet."};edRender();return}
+  const words=new Map(files.map(x=>[x.k,x.q]));
+  await tlGo(key,{_id:id,kind:"check-pics",folder:w.folder,topic:scTopic(id)||P.title,facts:[bible?.species,bible?.appearance].filter(Boolean).join(": "),files:files.map(({sub,file,says,at})=>({sub,file,says,at})),
+    have:Object.fromEntries(files.filter(x=>seen[x.k]&&seen[x.k].q===x.q).map(x=>[x.k,seen[x.k].s]))},r=>{
+    Object.entries(r.seen||{}).forEach(([k,x])=>{seen[k]={...x,q:words.get(k)}});saveWork();const bad=r.bad||[];
+    return {msg:(r.error?`The check stopped early: ${r.error} Press Check pictures again to go on.`:r.left?`The AI gave no answer for ${plural(r.left,"picture")}. Press Check pictures again.`:"")
+      +(bad.length?` These files cannot be read, so save them as JPG or PNG: ${bad.slice(0,4).map(k=>k.split("/")[1]).join(", ")}${bad.length>4?" and more":""}.`:"")}},edRender)}
+function qaHTML(P){const id=P.id,q=qaState(id,P),busy=ED.auto||ED.genShot?" disabled":"",folder=work(id).folder||"",key=tlKey(id,"qa"),st=tlSt(key);if(!q.ran)return st;
+  const n=q.list.length,fresh=q.todo?` ${plural(q.todo,"picture")} ${q.todo===1?"is":"are"} new or on other words since the last check.`:"",canMake=!!CFG.has_image,redo=q.list.filter(x=>x.uses.length&&x.sub!=="05 Infographics"&&x.p.some(p=>p.k!=="repeat"));
+  return `${st}<div class="qa" id="ed-qa"><div class="vd-tbar"><p><b>${n?`${plural(n,"picture")} to look at.`:`No mistakes found${q.todo?"":` in ${plural(q.total,"picture")}`}.`}</b>${n||q.todo?"":` The AI can miss things, so watch the film once yourself.`}${fresh}</p>${canMake&&redo.length>1?`<button type="button" class="btn ghost sm" id="ed-regen-flagged"${busy}>Make ${redo.length} new pictures</button>`:""}</div>
+    ${n?`<ul class="qa-list">${q.list.map(x=>{const u=x.uses[0],url=edMediaUrl(folder,x.sub,x.file),shot=u?qaShotKey(P,u):"",ig=x.sub==="05 Infographics",rep=x.p.every(p=>p.k==="repeat"),prompt=u?qaPrompt(P,x):"";
+      return `<li>${isPicFile(x.file)?`<img src="${url}" alt="" loading="lazy">`:`<video src="${url}#t=0.5" muted playsinline preload="metadata"></video>`}
+        <div><p><b>${x.p.map(p=>esc(p.t)).join(" ")}</b></p><p>${x.p.map(p=>esc(p.f)).filter(Boolean).join(" ")}</p><p class="note">${u?`At ${x.uses.map(y=>edClock(y.start)).join(" and ")}`:"Not in the film yet"} · ${esc(x.file)}</p>
+        <div class="chips">${!ig&&u&&canMake&&!rep?`<button type="button" class="btn sm" data-ed-regen="${esc(shot)}" data-ed-prompt="${esc(prompt)}" data-ed-file="${esc(x.file)}" data-ed-sub="${esc(x.sub)}"${busy}>Make a new one</button>`:""}${ig?"":`<button type="button" class="btn ${canMake&&u&&!rep?"ghost ":""}sm" data-ed-rm-shot="" data-ed-file="${esc(x.file)}" data-ed-sub="${esc(x.sub)}" title="Moves the file to _removed. The shot is empty until you fill it."${busy}>Take it out</button>`}<button type="button" class="btn ghost sm" data-qa-keep="${esc(x.k)}">Keep it</button>${u?`<button type="button" class="btn ghost sm" data-ed-seek="${u.start.toFixed(2)}">Preview</button>`:""}</div></div></li>`}).join("")}</ul>`:""}</div>`}
+
 function edStopPlay(){ED.playing=false;clearInterval(ED.timer);ED.timer=0;ED.lastSfxKey="";
   ["#ed-pv-audio","#ed-pv-bgm","#ed-pv-amb","#ed-pv-sfx"].forEach(sel=>{const el=$(sel);if(el)el.pause()});
   const b=$("#ed-pv-play");if(b)b.textContent="Play preview"}
@@ -5389,17 +5440,17 @@ $("#p-edit").addEventListener("click",async e=>{const t=e.target;let b;
       else{await edScan(id,true);const n=r.count||0;ED.covMsg=n?`Moved ${n} stock file${n===1?"":"s"} into _removed/ and cleared stock-credits.txt.`:`No downloaded stock files found to remove (stock history cleared).`;ED.covErr=false;ED.msg=ED.covMsg;ED.err=false}
     }finally{ED.genShot="";edRender()}return}
   if((b=t.closest("[data-ed-rm-shot]"))){const id=ED.id,w=work(id),shot=b.dataset.edRmShot,file=b.dataset.edFile||"",sub=b.dataset.edSub||"";if(!w.folder||ED.auto||ED.genShot)return;
-    ED.genShot=shot;ED.covErr=false;ED.covMsgId=id;ED.msgId=id;ED.covMsg=`Removing visual for Shot ${shot}…`;edRender();
+    ED.genShot=shot;ED.covErr=false;ED.covMsgId=id;ED.msgId=id;ED.covMsg=shot?`Removing visual for Shot ${shot}…`:`Taking out ${file}…`;edRender();
     try{const r=await pkPost("/api/edit/remove-shot",{folder:w.folder,shot,file,sub});
       if(r.error){ED.covMsg=r.error;ED.covErr=true;ED.msg=r.error;ED.err=true}
-      else{await edScan(id,true);ED.covMsg=`Moved ${file||`Shot ${shot}`} into _removed/.`;ED.covErr=false;ED.msg=ED.covMsg;ED.err=false}
+      else{qaDrop(id,shot,sub,file);await edScan(id,true);ED.covMsg=`Moved ${file||`Shot ${shot}`} into _removed/.`;ED.covErr=false;ED.msg=ED.covMsg;ED.err=false}
     }finally{ED.genShot="";edRender()}return}
   if((b=t.closest("[data-ed-regen]"))){const id=ED.id,w=work(id),shot=b.dataset.edRegen,prompt=b.dataset.edPrompt||"",file=b.dataset.edFile||"",sub=b.dataset.edSub||"";if(!w.folder||!shot||ED.auto||ED.genShot)return;
     const ref_slot=(ED.shotRef?.[id]?.[shot])||"primary";
     ED.genShot=shot;ED.covMsg=`Regenerating documentary AI image for Shot ${shot}…`;ED.covErr=false;ED.covMsgId=id;ED.msg=ED.covMsg;ED.err=false;ED.msgId=id;edRender();
     try{const r=await pkPost("/api/edit/autofill-shot",{folder:w.folder,shot,prompt,ref_slot,overwrite:true,replace_file:file,replace_sub:sub,topic:scTopic(id)||"",style:outlineOf(id)?.flow_style||""});
       if(r.error){ED.covMsg=r.error;ED.covErr=true;ED.msg=r.error;ED.err=true}
-      else{if(ED.audit?.[id])delete ED.audit[id][shot];await edScan(id,true);ED.covMsg=`Regenerated 03 Images\\${r.file} for Shot ${shot}${r.ref_locked?` (Ref: ${r.ref_slot||ref_slot})`:""}.`;ED.covErr=false;ED.msg=ED.covMsg;ED.err=false}
+      else{qaDrop(id,shot,sub,file);await edScan(id,true);ED.covMsg=`Regenerated 03 Images\\${r.file} for Shot ${shot}${r.ref_locked?` (Ref: ${r.ref_slot||ref_slot})`:""}.`;ED.covErr=false;ED.msg=ED.covMsg;ED.err=false}
     }finally{ED.genShot="";edRender()}return}
   if((b=t.closest("[data-ed-animate]"))){const id=ED.id,w=work(id),shot=b.dataset.edAnimate,prompt=b.dataset.edPrompt||"",file=b.dataset.edFile||"",sub=b.dataset.edSub||"03 Images";if(!w.folder||!shot||ED.auto||ED.genShot)return;
     ED.genShot="anim:"+shot;ED.covMsg=`Sending Shot ${shot} to Google Flow (free)…`;ED.covErr=false;ED.covMsgId=id;ED.msg=ED.covMsg;ED.err=false;ED.msgId=id;edRender();
@@ -5518,28 +5569,20 @@ JSON shape: {"species":"concise subject or biome name","appearance":"40-65 word 
       if(r.error){ED.vbMsg=r.error;ED.vbErr=true;ED.covMsg=r.error;ED.covErr=true;ED.covMsgId=id}
       else{await edScan(id,true);ED.vbMsg=`Locked ${file} into ${slot} slot!`;ED.vbErr=false;ED.covMsg=`Locked ${file} into ${slot} slot.`;ED.covErr=false;ED.covMsgId=id}
     }finally{ED.vbBusy="";edRender()}return}
-  if(t.closest("#ed-audit-vis")){const id=ED.id,w=work(id),P=edPlan(id);if(!w.folder||ED.auto||ED.genShot)return;
-    const placed=new Map();P.clips.forEach(c=>{const idx=P.shots.findIndex(s=>c.t>=s.start-0.1&&c.t<s.end);if(idx>=0)placed.set(idx,c)});
-    const shots=[];P.shots.forEach((s,i)=>{const c=placed.get(i);if(c?.found)shots.push({shot:c.n,sub:c.sub||"03 Images",file:c.file,prompt:P.pics?.[i]||s.text})});
-    if(!shots.length)return;
-    ED.genShot="audit";ED.covErr=false;ED.covMsgId=id;ED.covMsg=`Auditing ${shots.length} placed visuals (geometry & AI vision)…`;edRender();
-    try{const r=await pkPost("/api/edit/audit-visuals",{folder:w.folder,topic:scTopic(id)||P.title||"",shots,use_ai:true});
-      if(r.error){ED.covMsg=r.error;ED.covErr=true}
-      else{ED.audit=ED.audit||{};const map={};(r.results||[]).forEach(x=>{if(x.shot)map[x.shot]=x});ED.audit[id]=map;
-        ED.covMsg=`Visual Audit (${r.mode||"check"}): ${r.checked||0} checked, ${r.flagged||0} flagged.${r.flagged?" Click Regenerate Flagged to fix them automatically.":" All checked shots look clean!"}${r.ai_error?` The AI check did not run${r.ai_calls?" for every shot":""}: ${r.ai_error}`:""}`;ED.covErr=false}
-    }finally{ED.genShot="";edRender()}return}
-  if(t.closest("#ed-regen-flagged")){const id=ED.id,w=work(id),P=edPlan(id),auditMap=(ED.audit&&ED.audit[id])||{};if(!w.folder||ED.auto||ED.genShot)return;
-    const todo=P.clips.filter(c=>c.found&&auditMap[c.n]&&!auditMap[c.n].ok);if(!todo.length)return;
+  if(t.closest("#ed-audit-vis")){if(!ED.auto&&!ED.genShot)qaGo(ED.id);return}
+  if((b=t.closest("[data-qa-keep]"))){const id=ED.id,k=b.dataset.qaKeep,Q=work(id).qa,x=qaState(id,edPlan(id)).list.find(y=>y.k===k);if(!Q?.seen?.[k]||!x)return;
+    const was=Q.ok?.[k]?.s===Q.seen[k].s?Q.ok[k].k:[];Q.ok={...(Q.ok||{}),[k]:{s:Q.seen[k].s,k:[...new Set([...was,...x.p.map(p=>p.k)])]}};saveWork();edRender();$("#ed-qa button")?.focus();return}
+  if(t.closest("#ed-regen-flagged")){const id=ED.id,w=work(id),P=edPlan(id);if(!w.folder||ED.auto||ED.genShot)return;
+    const todo=qaState(id,P).list.filter(x=>x.uses.length&&x.sub!=="05 Infographics"&&x.p.some(p=>p.k!=="repeat"));if(!todo.length)return;
     ED.genShot="regenflag";ED.covErr=false;ED.covMsgId=id;edRender();
     try{let okN=0;const topic=scTopic(id)||"",style=outlineOf(id)?.flow_style||"";
-      for(let k=0;k<todo.length;k++){const c=todo[k],idx=P.shots.findIndex(s=>c.t>=s.start-0.1&&c.t<s.end),prompt=P.pics?.[idx]||c.quote||c.what;
-        ED.covMsg=`Regenerating flagged visual ${k+1} of ${todo.length} (Shot ${c.n})…`;const el=$("#s-ed-cov");if(el){el.className="status";el.textContent=ED.covMsg}
-        const r=await pkPost("/api/edit/autofill-shot",{folder:w.folder,shot:c.n,prompt,overwrite:true,replace_file:c.file,replace_sub:c.sub||"03 Images",topic,style});
-        if(r.error){ED.covMsg=r.error;ED.covErr=true;return}
-        if(ED.audit?.[id])delete ED.audit[id][c.n];
-        okN++;
+      for(let k=0;k<todo.length;k++){const x=todo[k],u=x.uses[0],shot=qaShotKey(P,u),prompt=qaPrompt(P,x);
+        ED.covMsg=`Making new picture ${k+1} of ${todo.length}, at ${edClock(u.start)}…`;const el=$("#s-ed-cov");if(el){el.className="status";el.textContent=ED.covMsg}
+        const r=await pkPost("/api/edit/autofill-shot",{folder:w.folder,shot,prompt,ref_slot:ED.shotRef?.[id]?.[shot]||"primary",overwrite:true,replace_file:x.file,replace_sub:x.sub,topic,style});
+        if(r.error){ED.covMsg=r.error;ED.covErr=true;await edScan(id,true);return}
+        qaDrop(id,shot,x.sub,x.file);okN++;
       }
-      await edScan(id,true);ED.covMsg=`Regenerated ${okN} flagged shot${okN===1?"":"s"} using Visual Bible lock.`;ED.covErr=false;
+      await edScan(id,true);ED.covMsg=`Made ${plural(okN,"new picture")}. The old files are in _removed. Press Check pictures to look at the new ones.`;ED.covErr=false;
     }finally{ED.genShot="";edRender()}return}
   if(t.closest("#ed-promo-go")){const id=ED.id,w=work(id),P=edPlan(id),S=ED.scan[id];if(!w.folder||ED.promoBusy)return;
     ED.promoBusy=true;ED.promoMsgId=id;ED.promoErr=false;ED.promoMsg="Detecting top viral moments & building Promo Pack…";edRender();
@@ -5615,7 +5658,7 @@ $("#p-edit").addEventListener("change",async e=>{
     try{const res=await fetch(`/api/edit/attach-shot?folder=${encodeURIComponent(w.folder)}&shot=${encodeURIComponent(shot)}&ext=${encodeURIComponent(ext)}`,{method:"POST",headers:{"X-Terra":"1"},body:f});
       const j=await res.json().catch(()=>({error:"Upload failed."}));
       if(!res.ok||j.error){ED.covMsg=j.error||"Could not attach file.";ED.covErr=true}
-      else{await edScan(id,true);ED.covMsg=`Attached ${j.sub}\\${j.file} to Shot ${shot}.`;ED.covErr=false}
+      else{qaDrop(id,shot,j.sub,j.file);await edScan(id,true);ED.covMsg=`Attached ${j.sub}\\${j.file} to Shot ${shot}.`;ED.covErr=false}
     }catch(err){ED.covMsg=String(err);ED.covErr=true}
     ED.msg=ED.covMsg;ED.err=ED.covErr;ED.msgId=id;edRender();return}
   const c=e.target.closest("[data-ed-tick]");if(!c)return;const w=work(ED.id);w.edit={...(w.edit||{}),done:{...(w.edit?.done||{}),[c.dataset.edTick]:c.checked}};saveWork()});

@@ -45,6 +45,9 @@ const VIEWS = [
   ["studio-coach", `openMake("${MAIN_ID}","hook");VD.open=true;renderDetail();document.querySelector(".hc").scrollIntoView()`, "#hc-out [data-hc=use]"],
   ["studio-older-script", `openMake("demo-script","script")`, "#vd-old [data-old=title]"],
   ["studio-edit-film-gaps", `work(${JSON.stringify(MAIN_ID)}).film={match:{}};ED.gapAsk=${JSON.stringify(MAIN_ID)};ED.tab="tl";${step("edit")};edRender()`, "#ed-film-any"],
+  ["studio-edit-picture-check", `edScan(${JSON.stringify(MAIN_ID)}).then(S=>{Object.assign(S,{images:["beast-hunting.png","beast-running.png","old-map.png"]});const id=${JSON.stringify(MAIN_ID)},g="p".repeat(72)+"a".repeat(72),x=(p,l)=>({s:"1",q:pkHash(""),l,p});CFG.has_image=true;`
+    + `work(id).qa={seen:{"03 Images/beast-hunting.png":x([{k:"body",t:"The animal has five legs.",f:"Show four legs."}],g),"03 Images/beast-running.png":x([{k:"animal",t:"This is a modern lion.",f:"Show the example beast."}],g),"03 Images/old-map.png":x([{k:"text",t:"The word Eurasia is misspelled.",f:"Spell it Eurasia."}],"")}};`
+    + `const k=filmKeys(edPlan(id,true).shots);work(id).film={match:{[k[0]]:{sub:"03 Images",file:"beast-hunting.png"},[k[4]]:{sub:"03 Images",file:"beast-running.png"}}};const q=work(id).qa,F=qaFiles(id,edPlan(id),qaUses(edPlan(id)));F.forEach(f=>{if(q.seen[f.k])q.seen[f.k].q=f.q});ED.tab="tl";${step("edit")};edRender();document.querySelector("#ed-qa").scrollIntoView()})`, "#ed-qa [data-qa-keep]"],
   ["infographics-connect", `CFG.claude_via="";show("graphics")`, "#gr-check"],
   ["infographics-made", `CFG.claude_via="claude_cli";show("graphics");grOpen("demo")`, "#gr-chg-go"],
   ...["planner", "card", "monet"].map(k => [`social-${k}`, `show("social");setSocTab("${k}")`, `#soc-${k}`]),
