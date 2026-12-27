@@ -358,6 +358,7 @@ pub fn friendly_cli_error(provider: &str, raw_out: &str, raw_err: &str, status_c
 
 fn run_piped(
     exe: &Path,
+    dir: &Path,
     pre_args: &[&str],
     args: &[String],
     prompt: &str,
@@ -369,7 +370,7 @@ fn run_piped(
     let mut cmd = Command::new(exe);
     cmd.args(pre_args)
         .args(args)
-        .current_dir(std::env::temp_dir())
+        .current_dir(dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -569,6 +570,7 @@ pub fn generate_antigravity(model_override: &str, prompt: &str, test: bool) -> (
     let stdin_payload = format!("{}\n", json!({"event": "user", "message": {"content": prompt}}));
     match run_piped(
         &exe,
+        &std::env::temp_dir(),
         &[],
         &args,
         &stdin_payload,
@@ -588,6 +590,17 @@ pub fn generate_antigravity(model_override: &str, prompt: &str, test: bool) -> (
     }
 }
 
+/// Asks Claude about a picture in `dir`. Files in the folder it runs in are the only ones it may read without asking,
+/// and here there is nobody to ask.
+pub fn look_claude(model: &str, dir: &Path, prompt: &str) -> Result<String, String> {
+    let exe = find_claude_cli().ok_or("Claude CLI was not found on this PC.")?;
+    let mut args = claude_args(model, false);
+    if let Some(i) = args.iter().position(|a| a == "--tools") {
+        args[i + 1] = "Read".into();
+    }
+    run_piped(&exe, dir, &[], &args, prompt, 300, "Claude CLI", "claude_cli", &[]).map_err(|e| e.1)
+}
+
 pub fn generate_claude(model_override: &str, prompt: &str, test: bool) -> (u16, Value) {
     if prompt.trim().is_empty() {
         return (400, json!({"error": "The request is empty."}));
@@ -598,7 +611,7 @@ pub fn generate_claude(model_override: &str, prompt: &str, test: bool) -> (u16, 
     let args = claude_args(model_override, test);
     // Writing an infographic can take several minutes.
     let timeout = if test { 90 } else { 600 };
-    match run_piped(&exe, &[], &args, prompt, timeout, "Claude CLI", "claude_cli", &[]) {
+    match run_piped(&exe, &std::env::temp_dir(), &[], &args, prompt, timeout, "Claude CLI", "claude_cli", &[]) {
         Ok(text) => {
             let m = if model_override.trim().is_empty() { "Claude CLI (default)" } else { model_override.trim() };
             (200, json!({"text": text, "model": m, "provider": "claude_cli", "usage": {}}))
@@ -619,9 +632,9 @@ pub fn generate_gemini(model_override: &str, prompt: &str, test: bool) -> (u16, 
     let res = match &runner {
         GeminiRunner::NodeScript { node, script } => {
             let s = script.to_string_lossy().into_owned();
-            run_piped(node, &[s.as_str()], &args, prompt, timeout, "Gemini CLI", "gemini_cli", &[])
+            run_piped(node, &std::env::temp_dir(), &[s.as_str()], &args, prompt, timeout, "Gemini CLI", "gemini_cli", &[])
         }
-        GeminiRunner::Command(cmd) => run_piped(cmd, &[], &args, prompt, timeout, "Gemini CLI", "gemini_cli", &[]),
+        GeminiRunner::Command(cmd) => run_piped(cmd, &std::env::temp_dir(), &[], &args, prompt, timeout, "Gemini CLI", "gemini_cli", &[]),
     };
     match res {
         Ok(text) => {

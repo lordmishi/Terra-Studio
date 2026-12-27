@@ -20,6 +20,8 @@ use tiny_http::{Header, Method, Request, Response, Server};
 mod cli_ai;
 mod clip;
 mod facebook;
+mod film;
+mod look;
 mod flow;
 mod geminitts;
 mod stock;
@@ -2960,11 +2962,12 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
             }
         }
         (Method::Post, "/api/tools/run") => {
-            let v = match read_json(&mut req, 256 * 1024) {
+            // Finish film sends its labels and captions as pictures.
+            let v = match read_json(&mut req, 48 * 1024 * 1024) {
                 Ok(v) => v,
                 Err(e) => return respond_json(req, 400, json!({"error": e})),
             };
-            match clip::tool(dir, &v) {
+            match clip::tool(dir, &cfg.lock().unwrap().clone(), &v) {
                 Ok(id) => respond_json(req, 200, json!({"job": id})),
                 Err((code, e)) => respond_json(req, code, json!({"error": e})),
             }
@@ -4325,6 +4328,25 @@ fn claude_via(c: &Config) -> &'static str {
     }
 }
 
+/// Asks the AI about one JPEG picture and reads its JSON answer. `dir` holds only that picture, as `name`.
+fn see(c: &Config, dir: &Path, name: &str, prompt: &str) -> Result<Value, String> {
+    let bytes = || fs::read(dir.join(name)).map_err(|e| e.to_string());
+    let text = match claude_via(c) {
+        "claude_cli" => cli_ai::look_claude(&c.claude_cli_model, dir, &format!("Read the picture {name} in the current folder with the Read tool, then answer this.\n\n{prompt}"))?,
+        "claude" => {
+            let model = if MODELS.contains(&c.model.as_str()) { c.model.as_str() } else { MODELS[1] };
+            let body = json!({"model": model, "max_tokens": 16_000, "output_config": {"effort": "low"}, "messages": [{"role": "user", "content": [
+                {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64_encode(&bytes()?)}}, {"type": "text", "text": prompt}]}]});
+            let v = call_claude(&c.api_key, &body, false).map_err(|(code, e)| claude_error(code, &e))?;
+            v["content"].as_array().into_iter().flatten().filter_map(|b| b["text"].as_str()).collect()
+        }
+        _ if !c.gemini_key.is_empty() => return gemini::vision_json(&c.gemini_key, &gemini::vision_model(&c.gemini_key, &c.gemini_model)?, &bytes()?, "image/jpeg", prompt, 0.2),
+        _ => return Err("No AI that can look at pictures is connected. Connect Claude or Gemini in Settings.".into()),
+    };
+    let json = text.find('{').zip(text.rfind('}')).filter(|(a, b)| a < b).and_then(|(a, b)| serde_json::from_str(&text[a..=b]).ok());
+    json.ok_or_else(|| "The AI's answer about the pictures could not be read.".into())
+}
+
 /// The provider used for generation: an explicit choice wins, otherwise
 /// whichever key is saved (Claude first). Empty means copy-paste mode.
 fn active_provider(c: &Config) -> &'static str {
@@ -4422,25 +4444,7 @@ fn generate(c: &Config, prompt: &str, test: bool, tier: &str) -> (u16, Value) {
                 }),
             )
         }
-        Err((code, msg)) => {
-            let api_msg = serde_json::from_str::<Value>(&msg)
-                .ok()
-                .and_then(|v| v["error"]["message"].as_str().map(String::from))
-                .unwrap_or(msg.clone());
-            let lower = api_msg.to_lowercase();
-            let friendly = match code {
-                0 => format!("Could not reach api.anthropic.com. Check your internet connection. ({api_msg})"),
-                401 => "The API key was rejected. Check the key in Settings.".to_string(),
-                403 => format!("Anthropic denied access. Original message: {api_msg}"),
-                _ if lower.contains("credit") || lower.contains("billing") => {
-                    "The API credit has run out. Add credit at console.anthropic.com, under Billing.".to_string()
-                }
-                429 => "Usage limit reached. Wait a moment, then try again.".to_string(),
-                500..=599 => "Claude's servers are busy. Try again in a little while.".to_string(),
-                _ => format!("The request failed (code {code}). Original message: {api_msg}"),
-            };
-            (502, json!({"error": friendly}))
-        }
+        Err((code, msg)) => (502, json!({"error": claude_error(code, &msg)})),
     }
 }
 
@@ -4454,6 +4458,26 @@ fn usage(resp: &Value) -> Value {
         }
     };
     json!({"input_tokens": sum("input_tokens"), "output_tokens": sum("output_tokens")})
+}
+
+/// What a failed call to Anthropic means, in plain words.
+fn claude_error(code: u16, msg: &str) -> String {
+    let api_msg = serde_json::from_str::<Value>(msg)
+        .ok()
+        .and_then(|v| v["error"]["message"].as_str().map(String::from))
+        .unwrap_or_else(|| msg.to_string());
+    let lower = api_msg.to_lowercase();
+    match code {
+        0 => format!("Could not reach api.anthropic.com. Check your internet connection. ({api_msg})"),
+        401 => "The API key was rejected. Check the key in Settings.".to_string(),
+        403 => format!("Anthropic denied access. Original message: {api_msg}"),
+        _ if lower.contains("credit") || lower.contains("billing") => {
+            "The API credit has run out. Add credit at console.anthropic.com, under Billing.".to_string()
+        }
+        429 => "Usage limit reached. Wait a moment, then try again.".to_string(),
+        500..=599 => "Claude's servers are busy. Try again in a little while.".to_string(),
+        _ => format!("The request failed (code {code}). Original message: {api_msg}"),
+    }
 }
 
 fn call_claude(key: &str, body: &Value, fallback: bool) -> Result<Value, (u16, String)> {
@@ -4706,7 +4730,7 @@ mod gemini {
 
     /// Asks about one picture and reads the JSON answer. The token limit leaves room for the
     /// model's own thinking, which counts towards it.
-    fn vision_json(key: &str, model: &str, bytes: &[u8], mime: &str, prompt: &str, temperature: f64) -> Result<Value, String> {
+    pub fn vision_json(key: &str, model: &str, bytes: &[u8], mime: &str, prompt: &str, temperature: f64) -> Result<Value, String> {
         let resp = agent()
             .post(&format!("{}/v1beta/models/{model}:generateContent", api_root()))
             .set("x-goog-api-key", key)
@@ -9062,7 +9086,7 @@ mod tests {
         let folder = "2026-12-20 Test Biome Episode";
         let vimg = pack::root(&base).join(folder).join(video::SUBS[2]);
         fs::create_dir_all(&vimg).unwrap();
-        let png = clip::make_solid_png(20, 40, 60);
+        let png = b"\x89PNG\r\n\x1a\n".to_vec();
         fs::write(vimg.join("_hero-ref-environment.png"), &png).unwrap();
 
         let (entry, all) = save_bible_lib_entry(&base, &json!({

@@ -1,8 +1,8 @@
-TERRA STUDIO 7.2.1 (Windows 10/11, 64-bit)
+TERRA STUDIO 7.3.0 (Windows 10/11, 64-bit)
 ==========================================
 
 INSTALL
-Easiest: double-click TerraStudio-Setup-7.2.1.exe, then Next and Install.
+Easiest: double-click TerraStudio-Setup-7.3.0.exe, then Next and Install.
 No admin rights needed. A "Terra Studio" shortcut appears in the Start
 Menu and on the desktop. Uninstall through Settings > Apps.
 Zip version (no install): click "Extract all" first; do not run
@@ -12,6 +12,28 @@ UPDATING
 Run the new installer, or extract the new zip and open TerraStudio.exe.
 If the old version is still running, the new one closes it. Your data and
 settings are kept (they live in %APPDATA%\TerraStudio).
+
+NEW IN 7.3.0
+- Finish film (Make video > Edit & Timeline): one button that turns the
+  voice over and your pictures into the finished video.
+  * The AI looks at every picture, clip and infographic in the video's
+    folder and puts each one on the sentence it fits. It uses Claude when
+    Claude is connected, else the AI in Settings. Without an AI, pictures
+    are matched by the words in their names.
+  * A picture is shown at most twice, at least 90 seconds apart, and
+    framed differently the second time. A picture you attach to a shot
+    yourself always stays there.
+  * When a moment has no fitting picture, the app lists the times first.
+    Fill them, or finish with those moments dark.
+  * The video gets slow camera moves, soft changes between shots, animal
+    names and act titles, music and ambience under the voice, and sound
+    effects, at -14 LUFS. Captions, chapters and credits for stock
+    footage are saved beside it in 08 Premiere.
+  * After a change, press it again: only the changed shots are drawn
+    again. Match pictures again starts the matching from zero.
+- It replaces Export Final Documentary MP4. On Windows that export left
+  out the camera moves, music, titles and infographics, and some shots
+  came out black, because the FFmpeg in the clip maker lacks those parts.
 
 NEW IN 7.2.1
 - Claude can no longer save a script to the wrong video: the calendar gives it
@@ -78,8 +100,8 @@ NEW SINCE 7.1.0 (19 December 2026)
     connection once in Settings > YouTube & Channel.
   * Photo Cards only. Scheduled posts and Reels do not go to Instagram.
 - Burn-in captions (Edit & Timeline, the Captions menu): choose captions
-  for the full video or only the first 60 seconds before you export the
-  Rough Cut MP4. Off is the default and keeps the .srt separate. Voice
+  for the full video or only the first 60 seconds before you press
+  Finish film. Off is the default and keeps the .srt separate. Voice
   the acts first, because the captions come from the video's .srt file.
 
 The notes below describe each version as it was released. Where they

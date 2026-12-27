@@ -21,7 +21,7 @@
     <div class="rail-sp"></div>
     <button type="button" class="rail-plus" id="rail-plus" aria-label="New video plan" data-tip="New video"><i aria-hidden="true">+</i><span>New video</span></button>
     <button type="button" class="skin" id="skin-tog" role="switch" aria-checked="false" aria-label="Charcoal theme" data-tip="Switch Forest / Charcoal"><u aria-hidden="true"><i class="sun"><svg viewBox="0 0 14 14"><path d="M7 1.5c2.8 1.9 4.2 4.3 4.2 6.6A4.2 4.2 0 1 1 2.8 8.1C2.8 5.8 4.2 3.4 7 1.5"/><path d="M7 5v6.5"/></svg></i><i class="moon"><svg viewBox="0 0 14 14"><path d="M12.25 8.4A5.6 5.6 0 0 1 5.6 1.75a5.6 5.6 0 1 0 6.65 6.65"/></svg></i></u><span id="skin-name">Forest</span></button>
-    <p class="ver">v7.2.1</p>
+    <p class="ver">v7.3.0</p>
   </aside>
   <aside class="side" aria-label="Calendar and schedule">
     <div class="box calw">
@@ -1525,7 +1525,7 @@ function costTag(u,k){if(runCopy(k))return "";if(CFG.provider==="antigravity_cli
   return ` (about Rp${nf(Math.max(1,Math.round(costRp(CFG.model,u,CFG.provider)/10)*10))})`}
 /* Run with: each AI button runs with the AI set in Settings, or by copy and paste with claude.ai.
    The last choice is kept per button; the default is Settings. */
-const RUN_EST={thumbtx:[1800,400],upcheck:[13000,900],post:[1200,300],pics:[2500,1500],ideas:[2600,2000],auto:[9000,6000],titles:[1400,300],hook:[1800,700],script:[8000,5200],full:[7000,4200],check:[1500,200],ig:[4500,1400],gen:[1500,900],thumb:[1300,900],seo:[2000,1700],shorts:[1500,1100],ai:[5000,1800]};
+const RUN_EST={thumbtx:[1800,400],upcheck:[13000,900],post:[1200,300],pics:[2500,1500],ideas:[2600,2000],auto:[9000,6000],titles:[1400,300],hook:[1800,700],script:[8000,5200],full:[7000,4200],check:[1500,200],ig:[4500,1400],gen:[1500,900],thumb:[1300,900],seo:[2000,1700],shorts:[1500,1100],ai:[5000,1800],film:[45000,12000]};
 const RUN_MANY={auto:"In copy mode, Make script in 1 click takes 3 pastes: the topic, the outline, then the script.",script:"In copy mode this takes 2 pastes: the outline, then the script."};
 const provName=()=>({claude:"Claude API",gemini:"Gemini API",antigravity_cli:"Antigravity CLI",claude_cli:"Claude CLI",gemini_cli:"Gemini CLI"})[CFG.provider]||"AI";
 const runCopy=k=>!CFG.provider||!!k&&store.get("run-"+k,"app")==="copy";
@@ -1571,7 +1571,7 @@ async function ask(statusEl,btn,prompt,key,label,copy,via){
   // The Make pane is shared by all videos: once another one is open, this answer's status would describe the wrong video.
   const vid=mkId(),mine=()=>mkId()===vid||!statusEl.closest?.("#p-make");
   try{
-    const runK=btn?.dataset?.run||"",tier=["auto","script","full","ai","check","ig"].includes(runK)?"deep":"fast";
+    const runK=btn?.dataset?.run||"",tier=["auto","script","full","ai","check","ig","film"].includes(runK)?"deep":"fast";
     const j=await api("/api/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:channelContext()+"\n\n"+prompt+"\n\nReturn ONLY valid JSON, no markdown fences, no text before or after.",tier:via?"deep":tier,via})});
     const isCli=j.provider==="antigravity_cli"||j.provider==="claude_cli"||j.provider==="gemini_cli",rp=isCli?0:costRp(j.model,j.usage,j.provider);if(rp)addSpent(rp).catch(()=>{});
     if(j.error)throw j;
@@ -2237,7 +2237,7 @@ function edPromoMoments(P){const picks=[];
 function tlEdit(id,P,S){const w=work(id),p=plans().find(x=>x.id===id);if(!w.folder)return "";const gate=tlGate(),ready=!!CK.st?.ready;
   const ck=tlKey(id,"check"),cr=TL.res[ck]?.data,sk=tlKey(id,"short"),yk=tlKey(id,"ytshort"),o=TL.short[id]||(TL.short[id]={start:"0",len:45,style:"kinetic",title:(p?.title||"").slice(0,80)}),yo=TL.yt||(TL.yt={video:"",url:"",at:"0:00",len:45,style:"kinetic",title:(p?.title||"").slice(0,80)});
   const ytList=longForm().filter(v=>v.id).slice(0,30);if(!yo.video&&ytList.length)yo.video=ytList[0].id;
-  const exports=(S?.premiere||[]).filter(x=>/\.(mp4|mov|m4v)$/i.test(x));if(!o.file||!exports.includes(o.file))o.file=exports[exports.length-1]||"";
+  const exports=(S?.premiere||[]).filter(x=>/\.(mp4|mov|m4v)$/i.test(x));if(!o.file||!exports.includes(o.file))o.file=exports.includes(work(id).film?.done?.file)?work(id).film.done.file:exports[exports.length-1]||"";
   const sugg=[["0","Hook, 0:00"],...P.A.slice(1).map(a=>[String(Math.round(a.start)),`Act ${a.i+1}, ${tlClock(a.start)}: ${a.name}`]),...P.igs.map(g=>[String(Math.max(0,Math.round(g.t-3))),`${g.name.replace(/\.mov$/,"")}, ${tlClock(g.t)}`])];
   const bad=cr?cr.clips.filter(c=>c.problem):[];
   const promoMoments=edPromoMoments(P),promoSt=ED.promoMsgId===id&&ED.promoMsg?`<div class="status${ED.promoErr?" err":""}" id="s-ed-promo" role="status">${esc(ED.promoMsg)}</div>`:"";
@@ -4324,10 +4324,10 @@ async function edSyncVoice(id,onDone){const w=work(id),n=narrOf(id),acts=pkActs(
   await tlGo(key,{_id:id,kind:"cues",folder:w.folder,acts:P.A.map(a=>a.file),scripts,vocab},r=>{const res=r.acts||[],pa=w.pack?.acts||[];
     res.forEach((a,i)=>{if(pa[i]){if(a.seconds>0.1)pa[i].seconds=a.seconds;if(Array.isArray(a.cues)&&a.cues.length)pa[i].cues=a.cues;pa[i].cuesSource="whisper"}});
     saveCues(id||"free");saveWork();if(onDone)onDone(res);
-    return {msg:`Synced exact Whisper timing across ${res.length} acts. Clips, subtitles, Rough Cut MP4 & Premiere XML are aligned to speech.`}},tlRe)}
+    return {msg:`Synced exact Whisper timing across ${res.length} acts. Clips, subtitles, the film and Premiere XML are aligned to speech.`}},tlRe)}
 
 /* The plan: acts, shots, clips, infographics, labels, sound ideas and markers, all on one clock that includes the act pauses. */
-function edPlan(id){const p=plans().find(x=>x.id===id),n=narrOf(id),w=work(id),pk=w.pack,acts=pkActs(n),N=acts.length,S=ED.scan[id]||{},nInfo=S.narration_info||{},cDur=S.clip_durations||{};
+function edPlan(id,bare){const p=plans().find(x=>x.id===id),n=narrOf(id),w=work(id),pk=w.pack,acts=pkActs(n),N=acts.length,S=ED.scan[id]||{},nInfo=S.narration_info||{},cDur=S.clip_durations||{};
   const A=[];let t=0;
   for(let i=0;i<N;i++){const a=pk.acts[i],diskSec=nInfo[a.file]?.seconds,secs=diskSec>0.1?diskSec:a.seconds,scale=a.seconds>0.1?secs/a.seconds:1;
     const cues=(a.cues||[]).map(c=>({...c,start:c.start*scale,end:c.end*scale,...(Array.isArray(c.wt)?{wt:c.wt.map(pair=>[pair[0]*scale,pair[1]*scale])}:{})}));
@@ -4371,8 +4371,13 @@ function edPlan(id){const p=plans().find(x=>x.id===id),n=narrOf(id),w=work(id),p
   // Video clips (R5), video only, aligned to the shot in their act whose narration best matches the clip prompt.
   const ED_STOP=new Set(["the","and","for","that","with","from","this","into","over","their","they","them","were","was","are","have","has","had","been","being","would","could","should","about","after","before","through","under","above","between","around","where","when","what","which","while","then","than","just","only","also","very","more","most","some","such","each","other","camera","shot","slow","motion","cinematic","wide","close","angle","light","lighting","dark","moody","realistic","documentary","scene","view","frame","style","photorealistic"]);
   const edKeys=txt=>[...new Set(igNorm(txt).split(" ").filter(x=>x.length>=3&&!ED_STOP.has(x)))];
-  const flows=edFlow(id),clips=[];
-  A.forEach(a=>{const fl=flows.filter(f=>f.act===a.i);if(!fl.length)return;const sh=shots.filter(s=>s.act===a.i),[w0,w1]=actW[a.i],used=new Set();let last=-99;
+  const flows=edFlow(id),clips=[],film=bare?null:w.film,fKeys=film?.match?filmKeys(shots):[];
+  // Pictures that Finish film matched to a sentence. A file attached to a shot by hand goes first.
+  if(film?.match)shots.forEach((s,i)=>{const m=film.match[fKeys[i]];if(!m||filmOwn(S,i)||!(m.sub==="03 Images"?S.images:S.clips)?.includes(m.file))return;
+    const isImg=/\.(jpe?g|png|webp)$/i.test(m.file),shotLen=Math.max(.4,s.end-s.start),realLen=!isImg&&cDur[m.file]>.5?cDur[m.file]:(m.in||0)+shotLen,len=Math.min(shotLen,Math.max(.4,realLen-(m.in||0)));
+    clips.push(add({t:s.start,end:s.start+len,secs:realLen,in:m.in||0,again:!!m.again,hold:!!m.hold,sub:m.sub,lane:"clip",track:"V1",cat:"CLIP",n:`s${i+1}`,file:m.file,found:true,mark:false,label:`S${i+1}`,
+      what:`${isImg?"Image":"Clip"} ${m.file} ${m.hold?"stays on":"on"} "${edSnip(s.text,9)}", ${Math.round(len*10)/10} s. Matched to the sentence.`,why:"R5",quote:s.text}))});
+  A.forEach(a=>{const fl=flows.filter(f=>f.act===a.i&&!(film?.match&&edClipFile(id,f)));if(!fl.length)return;const sh=shots.filter(s=>s.act===a.i),[w0,w1]=actW[a.i],used=new Set(sh.filter(s=>clips.some(c=>c.t===s.start)));let last=-99;
     fl.forEach((f,j)=>{let s=null,k=-1,matched=false;
       // 1) Content-word overlap + chronological bias so clips stay ordered with the script narrative.
       const keys=edKeys(f.text),wantFrac=(j+0.5)/fl.length;
@@ -4416,6 +4421,9 @@ function edPlan(id){const p=plans().find(x=>x.id===id),n=narrOf(id),w=work(id),p
       what:file?`${file} (found), ${Math.round(len*10)/10} s, on "${edSnip(m.quote,8)}".${hook?" It sits inside the hook, so trim it to 4 s.":""}${late?" It runs into the end screen, so move it earlier.":""}`:`${name} missing (${kind}, ${len} s). Make it in the Infographics step.${hook?" Inside the hook, keep it to 4 s.":""}`,
       why:hook?"R6 + R3":"R6",quote:m.quote,ok:file,miss:file?"":name}))});
 
+  shots.forEach((s,i)=>{const file=film?.igs?.[fKeys[i]];if(!file||!S.infographics?.includes(file)||igs.some(g=>g.file===file))return;const len=cDur[file]>.5?cDur[file]:6;
+    igs.push(add({t:s.start,end:Math.min(s.start+len,total),secs:len,lane:"ig",track:"V2",cat:"INFOGRAPHIC",file,found:true,name:file,mark:false,label:"infographic",what:`${file} (found), ${Math.round(len*10)/10} s, on "${edSnip(s.text,8)}".`,why:"R6",quote:s.text,ok:file,miss:""}))});
+
   // Labels (R7): genus names and periods, first mention only, words from the narration only.
   const clean=r=>r.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g,""),labels=[],seen=new Set(),topic=edNorm(scTopic(id).split(/\s+/)[0]||"");
   const periodAt=k=>{const x=W[k];if(ED_W.period.test(x.w))return [k,k+1];if(x.w==="ice"&&W[k+1]?.w==="age")return [k,k+2];
@@ -4452,7 +4460,7 @@ function edPlan(id){const p=plans().find(x=>x.id===id),n=narrOf(id),w=work(id),p
   add({t:Math.max(0,total-20),end:total,lane:"mark",track:"marker",cat:"END SCREEN",mark:true,label:"end screen",what:"End screen: no new graphics, calm pictures, music resolves.",why:"R18"});
   items.sort((a,b)=>a.t-b.t);
   const pics=w.edit?.pics?.sig===pkHash(shots.map(s=>s.text).join("|"))?w.edit.pics.list:null;
-  return {id,p,title:p?.title||"",A,total,narr:A.reduce((x,a)=>x+a.secs,0),words:wordsOf(nT),shots,clips,igs,igLost,briefs:briefs.length,sfx:sfxItems,items,weak,pics,
+  return {id,p,title:p?.title||"",A,total,narr:A.reduce((x,a)=>x+a.secs,0),words:wordsOf(nT),shots,clips,igs,igLost,briefs:briefs.length,sfx:sfxItems,items,weak,pics,W,flowText:Object.fromEntries(flows.map(f=>[f.n,f.text])),
     music:items.filter(x=>x.lane==="mus"),amb:items.filter(x=>x.lane==="amb"),labels:items.filter(x=>x.lane==="txt"&&x.why==="R7"),flows:flows.length}}
 
 /* What Send to Premiere writes. */
@@ -4482,7 +4490,7 @@ function edFiles(P){const lib=ED.scan[P.id]?.library||"Downloads\\Terra Studio\\
   return {"shots.srt":srt,...(P.A.some(a=>a.cues.length)?{"subtitles-youtube.srt":subs}:{}),"sound-list.txt":sounds,"chapters.txt":chapters,"edit-checklist.txt":check}}
 function edBody(P){const T={V1:[],V2:[],V3:[],A1:[],A2:[],A3:[],A4:[]},r3=x=>Math.round(x*1000)/1000;
   P.A.forEach(a=>T.A1.push({sub:"02 Narration",file:a.file,start:r3(a.start),end:r3(a.end),in:0,seconds:r3(a.secs)}));
-  P.clips.filter(c=>c.found).forEach(c=>T.V1.push({sub:c.sub||"04 Video clips",file:c.file,start:r3(c.t),end:r3(c.end),in:0,seconds:r3(c.secs||Math.max(1,c.end-c.t))}));
+  P.clips.filter(c=>c.found).forEach(c=>T.V1.push({sub:c.sub||"04 Video clips",file:c.file,start:r3(c.t),end:r3(c.end),in:r3(c.in||0),seconds:r3(c.secs||Math.max(1,c.end-c.t))}));
   P.igs.filter(g=>g.found).forEach(g=>T.V2.push({sub:"05 Infographics",file:g.file,start:r3(g.t),end:r3(g.end),in:0,seconds:r3(g.secs||Math.max(1,g.end-g.t))}));
   const clampTrack=key=>{const list=T[key];list.sort((a,b)=>a.start-b.start);
     for(let i=0;i+1<list.length;i++){if(list[i].end>list[i+1].start)list[i].end=r3(list[i+1].start)}
@@ -4584,7 +4592,7 @@ function edList(){$("#el").hidden=false;$("#ed").hidden=true;const today=isoDay(
   setH($("#el-hero"),HP?`<div class="ed-hero"><div><small>${S[pick.id]==="editing"?"Continue editing":"Edit this next"}</small><b>${esc(pick.title)}</b><p>${esc([...edFacts(HP,1),"upload "+fmtShort(pick.date)].join(" · "))}</p></div><button type="button" class="btn" data-ed-hero="${esc(pick.id)}">Open edit plan</button></div>`:"");
   setH($("#el-rows"),rows.length?rows.map(p=>{const s=S[p.id],[lab,cls,next]=ED_ST[s],P=s!=="script"&&edCanPlan(p.id)?plan(p):null,w=work(p.id),b=w.briefs?.list?.length||0,fl=edFlow(p.id).length;
     const igN=b?`${P?P.igs.filter(g=>g.found).length:(w.briefs.list.filter((m,i)=>edIgFile(p.id,i,m)).length)} of ${b}`:"–",clN=fl?`${P?P.clips.filter(c=>c.found).length:edFlow(p.id).filter(c=>edClipFile(p.id,c)).length} of ${fl}`:"–";
-    const ini=((w.topic||p.title||"?").trim()[0]||"?").toUpperCase(),late=s!=="pub"&&p.date<today,hasRc=ED.scan[p.id]?.premiere?.some(f=>/^rough-cut.*\.mp4$/i.test(f));
+    const ini=((w.topic||p.title||"?").trim()[0]||"?").toUpperCase(),late=s!=="pub"&&p.date<today,hasRc=ED.scan[p.id]?.premiere?.some(f=>/^(?:rough-cut|film)\b.*\.mp4$/i.test(f));
     return `<tr data-ed-row="${esc(p.id)}"><td><div class="vd-name"><span class="vd-av" aria-hidden="true">${esc(ini)}</span><button type="button" class="vd-open" data-ed-open="${esc(p.id)}">${esc(p.title)}</button></div></td><td class="vd-mono">${esc(fmtShort(p.date))}${late?` <span class="vd-late">past due</span>`:""}</td><td><span class="ed-st ${cls}">${lab}</span>${hasRc?` <span class="ed-st done">MP4</span>`:""}</td><td class="vd-mono">${P?edClock(P.total):"–"}</td><td>${igN}</td><td>${clN}</td><td>${next?`<button type="button" class="btn sm${s==="ready"?"":" ghost"}" data-ed-next="${s}" data-ed-id="${esc(p.id)}"${ED.send===p.id?' aria-disabled="true"':""}>${ED.send===p.id?"Sending…":next}</button>`:"–"}</td></tr>`}).join("")
     :`<tr><td colspan="7" class="vd-none">${all.length?"Every long video is published. Switch on Show published to see them.":"No long videos yet. Start one in Make video, or add a plan in the Calendar."}</td></tr>`);
   const st=$("#s-el");if(ED.msgId&&ED.msg){st.className="status"+(ED.err?" err":"");st.textContent=(plans().find(p=>p.id===ED.msgId)?.title||"")+": "+ED.msg}else st.textContent=""}
@@ -4681,7 +4689,7 @@ function edPreFlightHTML(id,P,S){
   const vbLocks=["primary","secondary","environment"].filter(k=>!!edSlotInfo(S,k).file).length;
   const slowHookCount=P.shots.filter((s,i)=>{const c=placed.get(i),ok=!!c?.found,isImg=ok&&/\.(jpe?g|png|webp)$/i.test(c.file);return s.start<60&&(s.end-s.start)>6.0&&(!ok||isImg)}).length;
   const subsMode=ED.rcSubs||"off";
-  return `<div class="pf-bar" aria-label="Final export pre-flight check">
+  return `<div class="pf-bar" aria-label="Checks before Finish film">
     <div class="pf-pills">
       <span class="note" style="font-weight:700">Pre-flight:</span>
       <span class="cov-tag ${cov===tot?"ok":cov>0?"":"gap"}">V1 Shots ${cov}/${tot}</span>
@@ -4882,13 +4890,13 @@ function edDetail(){const id=ED.id,p=plans().find(x=>x.id===id);if(!p)return;con
       <button type="button" class="ed-tile ed-tile-btn" id="ed-tile-au" title="Jump to ElevenLabs BGM, Ambience & SFX"><small>Sound library (A2-A4)</small><b>${sndFiles} files</b><span class="ed-st ${sndMatch?"done":"wait"}">${sndMatch?`${sndMatch} matched`:"Generate BGM & SFX ↓"}</span></button>
     </div>`;
     const tab=ED.tab||"tl";
-    const rcKey=tlKey(id,"roughcut"),missClips=P.clips.filter(c=>!c.found).length,hasRc=S?.premiere?.some(f=>/^rough-cut.*\.mp4$/i.test(f));
+    const rcKey=tlKey(id,"film"),filming=!!TL.run[tlKey(id,"film")]||ED.filming===id,missClips=P.clips.filter(c=>!c.found).length,hasFilm=S?.premiere?.some(f=>/^film\b.*\.mp4$/i.test(f));
     const hasFcProj=S?.premiere?.some(f=>/^project\.fcproj$/i.test(f));
     const fcOpenTxt=FC_ST.busy==="open"?"Opening FilmCraft…":FC_ST.running?"Re-open in FilmCraft":"Open in FilmCraft";
     const fcSyncTxt=FC_ST.busy==="sync"?"Syncing FilmCraft…":"Sync to FilmCraft";
     const fcExpTxt=FC_ST.busy==="export"?"Exporting FilmCraft…":"Export via FilmCraft";
-    return `<div class="chips ed-acts"><button type="button" class="btn" id="ed-autoprod"${!sendOk||ED.auto||TL.run[rcKey]?" disabled":""}>${ED.auto==="prod"?"Auto-Producing Episode…":"Auto-Produce Episode"}</button><button type="button" class="btn" id="ed-fc-open"${!sendOk||!FC_ST.installed||FC_ST.busy?" disabled":""}>${fcOpenTxt}</button><button type="button" class="btn ghost" id="ed-fc-sync"${!sendOk||!FC_ST.running||FC_ST.busy?" disabled":""}>${fcSyncTxt}</button><button type="button" class="btn ghost" id="ed-fc-export"${!hasFcProj||!FC_ST.installed||FC_ST.busy?" disabled":""}>${fcExpTxt}</button><button type="button" class="btn ghost" id="ed-sync-voice"${!sendOk||!CK.st?.ready||TL.run[cuesKey]||ED.auto?" disabled":""} title="${CK.st?.ready?"Align subtitles, shots, and clips to exact spoken Whisper words":"Install Clip Maker first to run local Whisper"}">${TL.run[cuesKey]?"Syncing Voice…":syncSt.hasWhisper?"Re-sync Voice (Whisper)":"Sync Voice (Whisper)"}</button><button type="button" class="btn ghost" id="ed-send"${sendOk&&!busy?"":' aria-disabled="true"'}>${busy?"Sending…":sent?"Send to Premiere again":"Send to Premiere"}</button><button type="button" class="btn ghost" id="ed-roughcut"${!sendOk||TL.run[rcKey]?" disabled":""}>${TL.run[rcKey]?"Rendering Final MP4…":hasRc?"Re-export Final MP4":"Export Final Documentary MP4"}</button><button type="button" class="btn ghost" id="ed-autofill"${!sendOk||!missClips||ED.auto?" disabled":""}>${ED.auto==="fill"?"Auto-filling visuals…":missClips?`Auto-Fill ${missClips} Missing Visuals`:"All V1 Visuals Placed"}</button><button type="button" class="btn ghost" data-ed-folder="">Open video folder</button>${sent?`<button type="button" class="btn ghost" data-ed-folder="08 Premiere">Open 08 Premiere</button>`:""}</div>
-    ${tlSt(cuesKey)}${tlSt(rcKey)}
+    return `<div class="chips ed-acts"><button type="button" class="btn" id="ed-film"${!sendOk||filming||ED.filming||ED.auto?" disabled":""} title="Puts your pictures on the sentences they fit, then makes the whole video with music, captions, chapters and credits. ${esc(filmCost())}">${filming?"Finishing film…":hasFilm?"Finish film again":"Finish film"}</button>${w.film?.match?`<button type="button" class="btn ghost" id="ed-film-fresh"${!sendOk||filming||ED.filming||ED.auto?" disabled":""}>Match pictures again</button>`:""}<button type="button" class="btn ghost" id="ed-autoprod"${!sendOk||ED.auto||filming||ED.filming?" disabled":""}>${ED.auto==="prod"?"Auto-Producing Episode…":"Auto-Produce Episode"}</button><button type="button" class="btn ghost" id="ed-fc-open"${!sendOk||!FC_ST.installed||FC_ST.busy?" disabled":""}>${fcOpenTxt}</button><button type="button" class="btn ghost" id="ed-fc-sync"${!sendOk||!FC_ST.running||FC_ST.busy?" disabled":""}>${fcSyncTxt}</button><button type="button" class="btn ghost" id="ed-fc-export"${!hasFcProj||!FC_ST.installed||FC_ST.busy?" disabled":""}>${fcExpTxt}</button><button type="button" class="btn ghost" id="ed-sync-voice"${!sendOk||!CK.st?.ready||TL.run[cuesKey]||ED.auto?" disabled":""} title="${CK.st?.ready?"Align subtitles, shots, and clips to exact spoken Whisper words":"Install Clip Maker first to run local Whisper"}">${TL.run[cuesKey]?"Syncing Voice…":syncSt.hasWhisper?"Re-sync Voice (Whisper)":"Sync Voice (Whisper)"}</button><button type="button" class="btn ghost" id="ed-send"${sendOk&&!busy?"":' aria-disabled="true"'}>${busy?"Sending…":sent?"Send to Premiere again":"Send to Premiere"}</button><button type="button" class="btn ghost" id="ed-autofill"${!sendOk||!missClips||ED.auto?" disabled":""}>${ED.auto==="fill"?"Auto-filling visuals…":missClips?`Auto-Fill ${missClips} Missing Visuals`:"All V1 Visuals Placed"}</button><button type="button" class="btn ghost" data-ed-folder="">Open video folder</button>${sent?`<button type="button" class="btn ghost" data-ed-folder="08 Premiere">Open 08 Premiere</button>`:""}</div>
+    ${tlSt(cuesKey)}${tlSt(rcKey)}${filmGapsHTML(P)}
     ${msg}${sent&&!(ED.msgId===id&&ED.msg)?`<p class="note ed-sent">Sent ${esc(vdWhen(sent.at))} as ${esc(sent.file)}. A new send makes a new file and a new sequence; your cuts in the old one stay.</p>`:""}${banner}
     ${readyStrip}
     ${edPreFlightHTML(id,P,S)}
@@ -4967,7 +4975,7 @@ function edDetail(){const id=ED.id,p=plans().find(x=>x.id===id);if(!p)return;con
   edFocus()}
 function edLimitsBody(){return `<li><b>Times come from the Audio &amp; Edit pack MP3s</b> (one per act), not the optional Single MP3. A video needs its edit pack first${voiceVS()?" (free via VoiceStudio)":""}.</li>
   <li><b>Sound effect and label times are estimated inside a sentence,</b> so they can be about half a second off. Nudge them by ear.</li>
-  <li><b>Your images are not placed for you.</b> The shot blocks show where each one goes. Text labels and non-library sounds arrive as markers.</li>
+  <li><b>Finish film places your pictures; Send to Premiere uses the same places.</b> Check the preview: the AI can pick a picture that only half fits. Attach another one to that shot to change it. Text labels and non-library sounds arrive as markers.</li>
   <li><b>Each import makes a new sequence,</b> so send before you start cutting.</li>
   <li><b>The shot, sound and music rules are habits of good documentaries, not a promise of views.</b> After 3 to 5 uploads, compare with the retention graph in YouTube Studio and adjust.</li>
   <li><b>Music and sound files remain yours to pick and license.</b> Sound library files live locally in <code>Downloads\\Terra Studio\\Sound library</code>.</li>
@@ -4975,23 +4983,163 @@ function edLimitsBody(){return `<li><b>Times come from the Audio &amp; Edit pack
 function edLimits(){return `<details class="fold card ed-card ed-lim"><summary>Honest limits &amp; workflow notes</summary><ul>${edLimitsBody()}</ul></details>`}
 function edFocus(){if(!ED.focus)return;const f=ED.focus;ED.focus=false;(f==="check"?$("#ed-chk-h"):$("#ed-h"))?.focus();if(f==="check")$("#ed-chk-h")?.scrollIntoView({block:"start"})}
 
-/* Says plainly which shots came out black, so it is not first noticed on YouTube. */
-const edRcDone=r=>({msg:`Saved 08 Premiere\\${r.file} (${r.shots} shots${r.beds?`, ${r.beds} beds${r.ducked?" (auto-ducked)":""} at -14 LUFS`:""}${r.overlays?`, ${r.overlays} V2 overlays`:""}${r.labels?`, ${r.labels} V3 titles`:""}).`
-  +(r.empty?` ${plural(r.empty,"shot")} ${r.empty===1?"has":"have"} no visual yet and ${r.empty===1?"is":"are"} black.`:"")
-  +(r.broken?.length?` These files could not be used, so their shots are black: ${[...new Set(r.broken)].slice(0,6).join(", ")}${new Set(r.broken).size>6?" and more":""}. Replace them and render again.`:"")});
-function edRoughCutPayload(id,P){const w=work(id),placed=new Map();
-  P.clips.forEach(c=>{if(!c.found)return;const idx=P.shots.findIndex(s=>c.t>=s.start-0.1&&c.t<s.end);if(idx>=0)placed.set(idx,c)});
-  const shots=P.shots.map((s,i)=>{const c=placed.get(i);return {act:s.act,start:s.start,end:s.end,...(c?{sub:c.sub||"04 Video clips",file:c.file}:{})}});
-  const B=edBody(P),audio_beds=[];
-  ["A2","A3","A4"].forEach(track=>(B.tracks[track]||[]).forEach(x=>{if(x.file)audio_beds.push({track,file:x.file,start:x.start,end:x.end,in:x.in||0})}));
-  const overlays=P.igs.filter(g=>g.found).map(g=>({file:g.file,start:Math.round(g.t*1000)/1000,end:Math.round(g.end*1000)/1000}));
-  const topic=scTopic(id)||P.title||"";
-  const text_overlays=[
-    ...P.A.map(a=>({kind:"act",text:(a.name||`Act ${a.i+1}`).slice(0,68),subtitle:topic.slice(0,64),start:Math.round((a.start+0.35)*1000)/1000,end:Math.round(Math.min(a.end,a.start+4.8)*1000)/1000})),
-    ...P.labels.slice(0,20).map(l=>({kind:"label",text:String(l.label||"").slice(0,64),subtitle:"",start:Math.round(l.t*1000)/1000,end:Math.round(Math.min(P.total,l.t+4.5)*1000)/1000}))
-  ].filter(x=>x.text&&x.end>x.start+0.5);
-  const rcSubs=ED.rcSubs||"off";
-  return {_id:id,kind:"roughcut",folder:w.folder,acts:P.A.map(a=>a.file),act_secs:P.A.map(a=>Math.round(a.secs*1000)/1000),shots,pause:ED_GAP,duck_bgm:true,burn_captions:rcSubs!=="off",hook_captions_only:rcSubs==="hook",audio_beds,overlays,text_overlays}}
+/* Finish film: the AI looks at every picture, each one goes on the sentence it fits, and this PC draws and mixes the whole video.
+   Kept in work(id).film: seen {"sub/file":{s,t}} what the AI saw; bad ["sub/file"] files that cannot be read;
+   match {shot key:{sub,file,in?,again?,hold?}}; igs {shot key:file}; sig what that match was made from; done {file,at,credits,gaps}. */
+const FILM_TAIL=6,FILM_HOLD=12,FILM_APART=90;
+const isPicFile=f=>/\.(jpe?g|png|webp)$/i.test(f),isVidFile=f=>/\.(mp4|mov|m4v)$/i.test(f);
+// A shot is known by its words, so a match survives when other parts of the script change. A repeated sentence gets a number.
+function filmKeys(shots){const n={};return shots.map(s=>{const h=pkHash(s.text);n[h]=(n[h]||0)+1;return n[h]>1?h+"."+n[h]:h})}
+const filmOwn=(S,i)=>[...(S.clips||[]),...(S.images||[])].some(f=>f.toLowerCase().startsWith(`shot-s${i+1}.`));
+function filmPics(id){const S=ED.scan[id]||{},F=work(id).film||{},bad=new Set(F.bad||[]),dur=S.clip_durations||{},dup=new Set((S.dup_clips||[]).flatMap(g=>g.slice(1))),out=[];
+  // A moving still shows a picture that is on the list already, and the film moves the camera itself.
+  const slugs=new Set((S.images||[]).filter(isPicFile).map(tlSlug)),twin=f=>{const x=tlSlug(f).replace(/^still-/,"");return /^still-/i.test(f)&&(slugs.has(x)||slugs.has(x.replace(/-\d$/,"")))};
+  const add=(sub,file,kind,secs)=>{const k=sub+"/"+file;if(!bad.has(k)&&!/thumb|contact|sheet/i.test(file)&&!/^shot-s\d+\./i.test(file))out.push({k,sub,file,kind,secs,text:F.seen?.[k]?.t||""})};
+  (S.images||[]).filter(isPicFile).forEach(f=>add("03 Images",f,"picture",0));
+  (S.clips||[]).filter(f=>!dup.has(f)).forEach(f=>{if(isPicFile(f))add("04 Video clips",f,"picture",0);else if(isVidFile(f)&&!twin(f))add("04 Video clips",f,"clip",dur[f]||0)});
+  (S.infographics||[]).forEach(f=>{if(isVidFile(f)||isPicFile(f))add("05 Infographics",f,"infographic",isVidFile(f)?dur[f]||0:6)});
+  return out}
+// Infographics as the film shows them. A solid one starts and ends on a cut, so no sliver of another picture shows beside it.
+function filmIgs(P){const L=P.igs.filter(g=>g.found).map(g=>({file:g.file,start:g.t,end:Math.min(P.total,g.t+(g.secs||g.end-g.t)),solid:!/\.mov$/i.test(g.file)})).sort((a,b)=>a.start-b.start);
+  L.forEach(g=>{if(!g.solid)return;const s=P.shots.map(x=>x.start).sort((a,b)=>Math.abs(a-g.start)-Math.abs(b-g.start))[0];if(Math.abs(s-g.start)<=1.2){g.end+=s-g.start;g.start=s}
+    const e=P.shots.map(x=>x.end).find(x=>x>=g.end-.5&&x<=g.end+2.5);if(e){g.end=e;g.edge=true}});
+  // A little longer than the cut, so the pictures under it have changed before it fades.
+  L.forEach((g,i)=>{if(L[i+1]&&g.end>L[i+1].start){g.end=L[i+1].start;g.edge=true}if(g.edge)g.end=Math.min(P.total+FILM_TAIL,g.end+.75)});
+  return L.filter(g=>g.end-g.start>=1)}
+const filmCovered=(igs,s)=>igs.some(g=>g.solid&&g.start<=s.start+.3&&g.end>=s.end-.3);
+const filmClipAt=(P,s)=>P.clips.find(c=>c.found&&c.t>=s.start-.1&&c.t<s.end);
+// Stretches of the film with nothing to show, as [{start,end,text}].
+function filmGaps(P){const igs=filmIgs(P),out=[];P.shots.forEach(s=>{if(filmClipAt(P,s))return;
+    // Only the part that no infographic covers is empty.
+    let {start,end}=s;igs.forEach(g=>{if(!g.solid)return;if(g.start<=start+.3&&g.end>start)start=Math.min(end,g.end);if(g.end>=end-.3&&g.start<end)end=Math.max(start,g.start)});if(end-start<1)return;
+    const l=out[out.length-1];if(l&&start-l.end<1.5){l.end=end;l.text+=" "+s.text}else out.push({start,end,text:s.text})});return out}
+
+/* Turns the AI's list into shots. rows: [[shot index, picture],…], earlier rows win. The house rules are kept here and not left to the AI:
+   a picture at most twice and at least 90 s apart, an infographic once, a clip only as far as it runs. */
+function filmPlace(P,rows,skip){const keys=filmKeys(P.shots),match={},igs={},taken=filmIgs(P).filter(g=>g.solid).map(g=>[g.start,g.end]),usedIg=new Set(P.igs.map(g=>g.file)),want=new Map();
+  rows.forEach(([i,p])=>{const s=P.shots[i];if(!s||!p)return;
+    if(p.kind!=="infographic"){if(!want.has(i))want.set(i,p);return}
+    const end=s.start+Math.max(2,p.secs||6);if(usedIg.has(p.file)||end>P.total||taken.some(([a,b])=>s.start<b-.5&&end>a+.5))return;
+    usedIg.add(p.file);igs[keys[i]]=p.file;taken.push([s.start,end])});
+  const Q={...P,igs:[...P.igs,...Object.entries(igs).map(([k,file])=>{const i=keys.indexOf(k),p=rows.find(r=>r[1]?.file===file)[1];return {file,found:true,t:P.shots[i].start,secs:Math.max(2,p.secs||6)}})]},cover=filmIgs(Q);
+  const free=i=>!skip.has(i)&&!match[keys[i]]&&!filmCovered(cover,P.shots[i]),uses=new Map();let cur=null;
+  const fits=(c,start,end)=>c.p.kind==="clip"?c.in+end-start<=c.p.secs+1:end-start<=(start<60?6:FILM_HOLD)+.01;
+  const start=(p,s)=>{const u=uses.get(p.k)||[],len=s.end-s.start;if(u.length>1||u.some(x=>Math.abs(x.t-s.start)<FILM_APART))return null;
+    // A clip that comes back goes on from where it stopped.
+    const from=p.kind==="clip"?u[0]?.to||0:0;return p.kind!=="clip"||!p.secs||from+len<=p.secs+(from?0:1.5)?{p,in:from,start:s.start,again:u.length>0}:null};
+  const set=(i,c,hold)=>{const s=P.shots[i];match[keys[i]]={sub:c.p.sub,file:c.p.file,...(c.in+s.start-c.start>.05&&c.p.kind==="clip"?{in:Math.round((c.in+s.start-c.start)*100)/100}:{}),...(c.again?{again:1}:{}),...(hold?{hold:1}:{})};
+    const u=uses.get(c.p.k)||[];if(hold)u[u.length-1].to=c.in+s.end-c.start;else uses.set(c.p.k,[...u,{t:s.start,to:c.in+s.end-c.start}])};
+  P.shots.forEach((s,i)=>{if(!free(i)){cur=null;return}const p=want.get(i),stay=cur&&cur.act===s.act&&fits(cur,cur.start,s.end);
+    if(p&&!(stay&&p.k===cur.p.k)){const c=start(p,s);if(c){cur={...c,act:s.act};set(i,cur);return}}
+    if(stay)set(i,cur,1);else cur=null});
+  // A picture may also come up a shot early when nothing else is there.
+  for(let i=P.shots.length-2;i>=0;i--){const s=P.shots[i],n=P.shots[i+1],m=match[keys[i+1]];if(!free(i)||!m||m.hold||m.in||n.act!==s.act||filmCovered(cover,n))continue;
+    const p=[...want.values()].find(x=>x.sub===m.sub&&x.file===m.file);let j=i+1;while(P.shots[j+1]&&match[keys[j+1]]?.hold)j++;
+    if(!p||p.kind==="clip"||!fits({p,in:0},s.start,P.shots[j].end))continue;match[keys[i]]={...m};match[keys[i+1]]={...m,hold:1}}
+  return {match,igs}}
+// Without an AI: the picture whose name, prompt or description shares the most words with the sentence.
+function filmByWords(P,pics,open){const stop=/^(?:the|and|for|that|with|from|this|into|over|their|they|were|was|are|have|had|but|not|its|than|then|shot|clip|still|image|picture|video|jpg|png|mp4|mov)$/,keys=t=>[...new Set(igNorm(t).split(" ").filter(x=>x.length>2&&!stop.test(x)&&!/^\d+$/.test(x)))],all=[];
+  const flows=P.flowText||{},K=pics.map(p=>[p,keys(p.text||flows[p.file.replace(/^(?:clip|shot)-(\d+)-(\d+).*/i,"$1.$2")]||p.file.replace(/\.[^.]+$/,""))]);
+  open.forEach(i=>{const w=keys(P.shots[i].text);K.forEach(([p,k])=>{const n=k.filter(x=>w.includes(x)).reduce((a,x)=>a+(x.length>6?2:1),0);if(n>1)all.push([n,i,p])})});
+  return all.sort((a,b)=>b[0]-a[0]||a[1]-b[1]).map(x=>[x[1],x[2]])}
+function filmPrompt(P,pics,open){return `You edit a prehistoric animal documentary about ${scTopic(P.id)||P.title}. Below are the pictures that exist for it and the narration, cut into numbered shots. Choose what the viewer sees during each shot.
+Rules:
+- A picture must show what the sentence is about at that moment: the animal that is named, the body part, the action, the place, the evidence. The viewer hears the words while looking at it.
+- Never use a picture that contradicts the words, such as another animal, or a chart or map about another fact.
+- An infographic goes on the shot where its own words or numbers are first said. It covers the shots after that for as long as it runs, so give those shots nothing. Use it once.
+- Use every picture that fits somewhere, and spread them over the whole film. A picture may come back once, at least 90 seconds later. A clip runs once.
+- To keep a picture on screen during the next shot, give the same id again. At most 12 seconds in all, and 6 seconds in the first minute.
+- The strongest picture of the animal goes on the first shot.
+- If nothing fits a shot, leave that shot out. An empty shot is better than a wrong picture.
+Pictures:
+${pics.map((p,i)=>`P${i+1} (${p.kind}${p.secs?`, ${Math.round(p.secs)} s`:""}): ${p.text||p.file}`).join("\n")}
+Shots, with start time and length:
+${open.map(i=>{const s=P.shots[i];return `${i+1} (${edClock(s.start)}, ${Math.round((s.end-s.start)*10)/10} s): ${s.text}`}).join("\n")}
+JSON shape: {"shots":[[1,"P3"],[2,"P3"],[5,"P1"]]}`}
+// Puts the pictures on the shots. Shots that have one already keep it, unless fresh is set.
+async function filmMatch(id,fresh,say){const w=work(id),F=w.film=w.film||{},P=edPlan(id,true),S=ED.scan[id]||{},placed=new Set(P.igs.map(g=>g.file)),pics=filmPics(id).filter(p=>!(p.kind==="infographic"&&placed.has(p.file))),keys=filmKeys(P.shots);
+  const sig=pkHash(JSON.stringify([keys,pics.map(p=>[p.k,p.secs,p.text])]));if(F.match&&F.sig===sig&&!fresh)return "";
+  const own=new Set(P.shots.map((s,i)=>i).filter(i=>filmOwn(S,i))),by=new Map(pics.map(p=>[p.k,p])),rows=[];
+  if(!fresh)keys.forEach((k,i)=>{const m=F.match?.[k],g=F.igs?.[k],p=m&&by.get(m.sub+"/"+m.file),q=g&&by.get("05 Infographics/"+g);if(q)rows.push([i,q]);if(p)rows.push([i,p])});
+  const cover=filmIgs(P),kept=new Set(rows.map(r=>r[0])),open=P.shots.map((s,i)=>i).filter(i=>!own.has(i)&&!kept.has(i)&&!filmCovered(cover,P.shots[i]));let note="";
+  if(open.length&&pics.length){say("Matching the pictures to the narration… (usually 1 to 3 minutes)");
+    const via=CFG.claude_via?"claude":"",st=document.createElement("div"),d=via||CFG.provider?await ask(st,{dataset:{run:"film"}},filmPrompt(P,pics,open),null,"",false,via||undefined):null;
+    const got=(Array.isArray(d?.shots)?d.shots:[]).map(r=>[(+r?.[0]||0)-1,pics[(+String(r?.[1]??"").replace(/\D/g,"")||0)-1]]).filter(([i,p])=>p&&open.includes(i)).sort((a,b)=>a[0]-b[0]);
+    if(got.length)rows.push(...got);
+    else{rows.push(...filmByWords(P,pics,open));note=`The AI did not match the pictures${st.textContent&&!d?` (${st.textContent})`:""}, so they were matched by their words. Look through the preview before you use the film.`}}
+  Object.assign(F,filmPlace(P,rows,own),{sig});await flushWork();return note}
+
+/* Words on the picture, drawn here so they use the app's own fonts. */
+async function filmArt(list){const cv=document.createElement("canvas"),x=cv.getContext("2d"),big='"Anton"',small='600 40px "Familjen Grotesk"',out=[];
+  await Promise.all([document.fonts.load("88px "+big),document.fonts.load(small)]).catch(()=>{});
+  const put=(t,px,py,color)=>{x.fillStyle=color;x.shadowColor="rgba(0,0,0,.8)";x.shadowBlur=22;x.shadowOffsetY=2;x.fillText(t,px,py);x.shadowBlur=5;x.fillText(t,px,py)};
+  for(const o of list){
+    if(o.cap){const f='600 46px "Familjen Grotesk"';x.font=f;const L=o.cap.split("\n"),w=Math.min(1840,Math.ceil(Math.max(...L.map(l=>x.measureText(l).width))/2)*2+60),h=L.length*58+30;cv.width=w;cv.height=h;x.font=f;x.textAlign="center";
+      L.forEach((l,i)=>{x.lineWidth=7;x.lineJoin="round";x.strokeStyle="rgba(0,0,0,.75)";x.strokeText(l,w/2,58+i*58-6);put(l,w/2,58+i*58-6,"#FFFFFF")});
+      out.push({png:cv.toDataURL("image/png").split(",")[1],x:Math.round((1920-w)/4)*2,y:1080-64-h,start:o.start,end:o.end,cut:true});continue}
+    let size=88;x.font=`${size}px ${big}`;const t=o.big.toUpperCase();while(x.measureText(t).width>1500&&size>40){size-=4;x.font=`${size}px ${big}`}
+    const w=Math.ceil(Math.max(x.measureText(t).width,(x.font=small,x.measureText(o.small||"").width))/2)*2+60,h=o.small?200:140;cv.width=w;cv.height=h;
+    x.font=`${size}px ${big}`;put(t,30,112,"#F2A230");if(o.small){x.font=small;put(o.small,32,170,"#EDE6DA")}
+    out.push({png:cv.toDataURL("image/png").split(",")[1],x:66,y:(o.up?860:1010)-h,start:o.start,end:o.end})}
+  return out}
+// Captions of at most two lines, cut at pauses and commas, on the film's clock.
+function filmCaps(P){const out=[];let cur=null;const flush=()=>{if(cur)out.push(cur);cur=null};
+  P.W.forEach((x,k)=>{const n=P.W[k+1];if(!cur)cur={start:x.t,end:x.te,text:x.raw};else{cur.text+=" "+x.raw;cur.end=x.te}
+    const len=cur.text.length;if(!n||n.act!==x.act||n.t-x.te>.8||len+n.raw.length>76||n.te-cur.start>6||/[.!?]["”']?$/.test(x.raw)&&!/^(?:Dr|Mr|Mrs|Ms|St|vs|[A-Z])\.$/.test(x.raw)&&len>14||/[,;:]$/.test(x.raw)&&len>44)flush()});
+  out.forEach((c,i)=>{c.end=Math.max(c.start+.4,Math.min(out[i+1]?.start??Infinity,c.end+.3));
+    if(c.text.length>42){const m=c.text.length/2,sp=[...c.text.matchAll(/ /g)].map(s=>s.index).sort((a,b)=>Math.abs(a-m)-Math.abs(b-m))[0];if(sp)c.text=c.text.slice(0,sp)+"\n"+c.text.slice(sp+1)}});
+  return out}
+const filmActName=a=>a.name.replace(/^act\s*\d+\s*[·:.-]?\s*/i,"");
+async function filmPayload(id,P){const r3=x=>Math.round(x*1000)/1000,igs=filmIgs(P),total=P.total+FILM_TAIL,caps=filmCaps(P),mode=ED.rcSubs||"off",shots=[];
+  P.shots.forEach((s,i)=>{const c=filmClipAt(P,s),l=shots[shots.length-1];if(c?.hold&&l?.file===c.file)return;
+    // Under a solid infographic the picture before it simply stays.
+    if(!c&&l&&filmCovered(igs,s))return;
+    shots.push({start:r3(i?s.start:0),...(c?{sub:c.sub,file:c.file,in:c.in||0,...(c.again?{again:true}:{})}:{file:""})})});
+  const hit=(a,b)=>igs.some(g=>g.start<b&&g.end>a),up=mode!=="off",words=[];
+  P.A.filter(a=>a.i>0).forEach(a=>words.push({big:filmActName(a),small:`Part ${a.i+1}`,start:a.start+.35,end:a.start+4.4,up}));
+  P.labels.forEach(l=>{const [big,small]=String(l.label).split(" · ");if(!words.some(x=>l.t<x.end+.5&&l.t+4.5>x.start-.5))words.push({big,small,start:l.t,end:Math.min(P.total,l.t+4.5),up})});
+  const list=words.filter(x=>x.big&&!hit(x.start,x.end)).sort((a,b)=>a.start-b.start);
+  if(up)list.push(...caps.filter(c=>mode==="full"||c.start<60).map(c=>({cap:c.text,start:c.start,end:c.end})));
+  // Music runs under every act. An act with no track of its own goes on with the one before it.
+  const beds=[],any=P.music.find(m=>m.lib);let last=any;P.music.forEach((m,i)=>{const use=m.lib?m:last;if(m.lib)last=m;if(!use)return;const p=beds[beds.length-1],end=i===P.music.length-1?total:m.end;
+    if(p&&p.file===use.lib.file)p.end=r3(end);else beds.push({track:"A4",file:use.lib.file,start:r3(m.t),end:r3(end)})});
+  P.amb.filter(a=>a.lib).forEach(a=>beds.push({track:"A3",file:a.lib.file,start:r3(a.t),end:r3(a.end)}));
+  edBody(P).tracks.A2.forEach(x=>beds.push({track:"A2",file:x.file,start:x.start,end:x.end,in:x.in||0}));
+  return {_id:id,kind:"film",folder:work(id).folder,seconds:r3(total),acts:P.A.map(a=>({file:a.file,start:r3(a.start)})),shots,
+    overlays:igs.map(g=>({sub:"05 Infographics",file:g.file,start:r3(g.start),end:r3(g.end)})),labels:(await filmArt(list)).map(l=>({...l,start:r3(l.start),end:r3(l.end)})),beds,
+    texts:{captions:caps.map((c,i)=>`${i+1}\n${srtT(c.start)} --> ${srtT(c.end)}\n${c.text}`).join("\n\n")+"\n",chapters:P.A.map(a=>`${edChap(a.start)} ${filmActName(a)}`).join("\n")+"\n"}}}
+const filmCost=()=>CFG.claude_via==="claude"?`Claude API, about Rp${nf(Math.round(costRp(CFG.model,{input_tokens:RUN_EST.film[0],output_tokens:RUN_EST.film[1]},"claude")/100)*100)} when there are new pictures.`:"";
+const filmTimes=gaps=>gaps.slice(0,12).map(g=>`${edClock(g.start)}–${edClock(g.end)}`).join(", ")+(gaps.length>12?` and ${gaps.length-12} more`:"");
+/* Says plainly what is missing, so it is not first noticed on YouTube. */
+function filmDone(r,P,note){const gaps=filmGaps(P),lost=[...new Set(r.broken||[])],mute=[...new Set(r.silent||[])];
+  return {msg:`Film saved: 08 Premiere\\${r.file}, ${edClock(r.seconds)}, 1080p. Beside it: ${(r.texts||[]).join(", ")}.`
+    +(gaps.length?` No picture yet at ${filmTimes(gaps)}. Add pictures and press Finish film again; only the changed shots are drawn again.`:"")
+    +(lost.length?` These files could not be used: ${lost.slice(0,6).join(", ")}${lost.length>6?" and more":""}. Replace them and finish again.`:"")
+    +(mute.length?` These sounds could not be read: ${mute.slice(0,4).join(", ")}.`:"")
+    +(P.music.some(m=>m.lib)?"":" There is no music: nothing in the Sound library fits. Make some under Background Music below, then finish again.")
+    +(note?" "+note:"")}}
+async function filmGo(id,o={}){const w=work(id),key=tlKey(id,"film");if(TL.run[key]||ED.filming)return false;
+  ED.filming=id;ED.gapAsk="";const say=(msg,error)=>{TL.res[key]=error?{error:msg}:{msg};edRender()};
+  try{say("Reading the video folder…");const S=await edScan(id,true);if(!S||S.error){say(S?.error||"The video folder could not be read.",true);return false}
+    const F=w.film=w.film||{},files=filmPics(id).map(p=>({sub:p.sub,file:p.file,at:Math.round(p.secs*(p.kind==="infographic"?90:40))/100}));let note="";
+    // Files that could not be read are tried again when they changed; the job compares them itself.
+    (F.bad||[]).forEach(k=>{const [sub,file]=k.split("/");if(!files.some(x=>x.sub===sub&&x.file===file))files.push({sub,file})});
+    if(files.length){await tlGo(key,{_id:id,kind:"look",folder:w.folder,files,topic:scTopic(id)||edPlan(id,true).title,have:Object.fromEntries(Object.entries(F.seen||{}).map(([k,x])=>[k,x.s]))},r=>{
+        F.seen={...(F.seen||{}),...(r.seen||{})};F.bad=r.bad||[];if(r.error)note=`The AI could not look at every picture (${r.error}), so some were matched by name.`;return {msg:""}},edRender);
+      if(TL.res[key]?.error)return false}
+    const m=await filmMatch(id,o.fresh,say);note=m||note;
+    if(F.bad?.length)note+=`${note?" ":""}The film maker cannot read ${F.bad.slice(0,4).map(k=>k.split("/")[1]).join(", ")}${F.bad.length>4?` and ${F.bad.length-4} more`:""}. Save ${F.bad.length===1?"it":"them"} as JPG or PNG to use ${F.bad.length===1?"it":"them"}.`;
+    const P=edPlan(id),gaps=filmGaps(P);if(!P.clips.some(c=>c.found)&&!P.igs.some(g=>g.found)){say("There are no pictures to work with yet. Put them in 03 Images or 04 Video clips, or press Auto-Fill, then finish again.",true);return false}
+    if(gaps.length&&!o.anyway){delete TL.res[key];ED.gapAsk=id;ED.gapNote=note;edRender();$("#ed-gaps")?.scrollIntoView({block:"nearest"});return false}
+    say("Drawing the words on the picture…");const body=await filmPayload(id,P);
+    await tlGo(key,body,r=>{w.film.done={file:r.file,at:Date.now(),credits:r.credits||"",gaps:gaps.length};saveWork();return filmDone(r,P,note)},edRender);
+    return !TL.res[key]?.error}
+  catch(e){say("The film stopped: "+(e?.error||e?.message||e),true);return false}
+  finally{ED.filming="";edRender()}}
+function filmGapsHTML(P){const g=filmGaps(P),s=g.reduce((a,x)=>a+x.end-x.start,0);if(ED.gapAsk!==P.id||!g.length)return "";
+  return `<div class="vd-warn" id="ed-gaps" role="status"><p><b>${plural(g.length,"moment")} ${g.length===1?"has":"have"} no picture yet (${edClock(s)} of ${edClock(P.total)}).</b> The rest is matched, so you can check it in the preview below. Fill these moments, or finish now and leave them dark.${ED.gapNote?" "+esc(ED.gapNote):""}</p>
+    <div class="chips">${g.slice(0,14).map(x=>`<button type="button" class="btn ghost sm" data-ed-seek="${x.start.toFixed(2)}" title="${esc(edSnip(x.text,14))}">${edClock(x.start)}–${edClock(x.end)}</button>`).join("")}${g.length>14?`<span class="note">and ${g.length-14} more</span>`:""}</div>
+    <div class="chips"><button type="button" class="btn" id="ed-film-fill">Show the empty shots</button><button type="button" class="btn ghost" id="ed-film-any">Finish with ${g.length===1?"it":"them"} dark</button></div></div>`}
 function edStopPlay(){ED.playing=false;clearInterval(ED.timer);ED.timer=0;ED.lastSfxKey="";
   ["#ed-pv-audio","#ed-pv-bgm","#ed-pv-amb","#ed-pv-sfx"].forEach(sel=>{const el=$(sel);if(el)el.pause()});
   const b=$("#ed-pv-play");if(b)b.textContent="Play preview"}
@@ -5255,7 +5403,7 @@ JSON shape: {"species":"concise subject or biome name","appearance":"40-65 word 
     }finally{ED.genShot="";edRender()}return}
   if(t.closest("#ed-promo-go")){const id=ED.id,w=work(id),P=edPlan(id),S=ED.scan[id];if(!w.folder||ED.promoBusy)return;
     ED.promoBusy=true;ED.promoMsgId=id;ED.promoErr=false;ED.promoMsg="Detecting top viral moments & building Promo Pack…";edRender();
-    try{const moments=edPromoMoments(P),exports=(S?.premiere||[]).filter(x=>/\.(mp4|mov|m4v)$/i.test(x)),rcFile=exports[exports.length-1]||"";
+    try{const moments=edPromoMoments(P),exports=(S?.premiere||[]).filter(x=>/\.(mp4|mov|m4v)$/i.test(x)),rcFile=exports.includes(w.film?.done?.file)?w.film.done.file:exports[exports.length-1]||"";
       let shortsDone=0;
       if(rcFile&&CK.st?.ready&&moments.length){
         const scText=(()=>{const n=narrOf(id);return n?narrText(n):""})();
@@ -5275,10 +5423,10 @@ JSON shape: {"species":"concise subject or biome name","appearance":"40-65 word 
       }));
       if(fresh.length)await saveSocPosts([...fresh,...existing]);
       ED.promoErr=false;
-      ED.promoMsg=`Promo Pack ready: ${fresh.length} social posts scheduled at US prime time (3 Reels + 2 FB 4:5 Cards)${shortsDone?` + ${shortsDone} vertical 9:16 Short MP4s saved in 07 Upload`:rcFile?"":" (export Final MP4 first to render 9:16 video clips)"}.`;
+      ED.promoMsg=`Promo Pack ready: ${fresh.length} social posts scheduled at US prime time (3 Reels + 2 FB 4:5 Cards)${shortsDone?` + ${shortsDone} vertical 9:16 Short MP4s saved in 07 Upload`:rcFile?"":" (press Finish film first to render 9:16 video clips)"}.`;
     }finally{ED.promoBusy=false;edRender()}return}
-  if(t.closest("#ed-roughcut")){const id=ED.id,w=work(id),P=edPlan(id);if(!w.folder||!P.A.length||!P.shots.length)return;
-    tlGo(tlKey(id,"roughcut"),edRoughCutPayload(id,P),edRcDone,edRender);return}
+  if(t.closest("#ed-film,#ed-film-any,#ed-film-fresh")){if(!work(ED.id).folder||ED.auto)return;filmGo(ED.id,{anyway:!!t.closest("#ed-film-any"),fresh:!!t.closest("#ed-film-fresh")});return}
+  if(t.closest("#ed-film-fill")){ED.tab="tl";ED.cov="gaps";edRender();$("#ed-cov-h")?.scrollIntoView({block:"start",behavior:"smooth"});return}
   if((b=t.closest("#ed-autofill"))||(b=t.closest("#ed-autoprod"))){const prod=b.id==="ed-autoprod",id=ED.id,w=work(id),P=edPlan(id),st=$("#s-ed");if(!w.folder||ED.auto)return;
     ED.auto=prod?"prod":"fill";ED.msg="";ED.err=false;edRender();
     const say=(m,err)=>{ED.msg=m;ED.err=!!err;ED.msgId=id;const el=$("#s-ed");if(el){el.className="status"+(err?" err":"");el.textContent=m}};
@@ -5292,15 +5440,14 @@ JSON shape: {"species":"concise subject or biome name","appearance":"40-65 word 
       await edScan(id,true);
       if(prod&&CFG.has_eleven){const missAu=edAudioSlots(edPlan(id)).filter(x=>!x.lib);
         if(missAu.length){const auRes=await edRunAudioBatch(id,missAu,false,(m,err)=>say(m,err));
-          if(auRes.error)say(`ElevenLabs audio warning: ${auRes.error} (continuing Rough Cut & Premiere XML)`,true)}}
-      if(prod){const P2=edPlan(id);
-        say("Rendering 08 Premiere\\rough-cut.mp4…");
-        await tlGo(tlKey(id,"roughcut"),edRoughCutPayload(id,P2),edRcDone,edRender);
-        const rcErr=TL.res[tlKey(id,"roughcut")]?.error;if(rcErr){say("Auto-Produce stopped while rendering rough-cut.mp4. Check details above.",true);return}
+          if(auRes.error)say(`ElevenLabs audio warning: ${auRes.error} (continuing with the film)`,true)}}
+      if(prod){
+        say("Finishing the film…");
+        if(!await filmGo(id,{anyway:true})){say("Auto-Produce stopped while finishing the film. Check details above.",true);return}
         say("Writing 08 Premiere\\edit-guide.xml…");
         await edSend(id,$("#s-ed"));
         if(ED.err)return;
-        say("Auto-Produce complete: V1 visuals, rough-cut.mp4, and edit-guide.xml are ready in 08 Premiere.");
+        say("Auto-Produce complete: the film and edit-guide.xml are ready in 08 Premiere.");
       }else if(!ED.err){say(`Auto-filled ${missing.length} V1 visual${missing.length===1?"":"s"} into 03 Images.`)}
     }finally{ED.auto=false;edRender()}return}
   if((b=t.closest("#ed-edited"))){b.disabled=true;await advance(ED.id,"siap");ED.msg="Marked as edited. The Dashboard and the Calendar show it as ready to upload.";ED.err=false;ED.msgId=ED.id;edRender();$("#ed-chk-h")?.focus();return}
@@ -5502,6 +5649,7 @@ function ytText(kind){const id=mkId(),w=mkW(),p=mkPlan();
   if(kind==="tags")return ytTags(w.seo?.tags).join(", ");
   let d=ytPlain(w.seo?.description);
   if(d&&!/\b00?:00\b/.test(d)&&edCanPlan(id)){const ch=edPlan(id).A.map(a=>`${edChap(a.start)} ${a.name.replace(/^act\s*\d+\s*[·:.-]?\s*/i,"")}`).join("\n");if(ch)d+=`\n\nChapters:\n${ch}`}
+  const cr=ytPlain(w.film?.done?.credits);if(d&&cr&&!d.includes(cr))d+=`\n\n${cr}`;
   return d}
 document.addEventListener("click",async e=>{const b=e.target.closest("[data-ytcopy]"),st=$("#s-ytup");
   if(e.target.closest("#yt-folder")){const w=mkW();if(!w.folder){st.className="status err";st.textContent="This video has no folder yet. The Edit pack step makes it.";return}
