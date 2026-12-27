@@ -42,6 +42,8 @@ const VIEWS = [
   ["studio-ideas", `show("ideas")`, "#o-ideas .idea2"],
   ...["topic", "titles", "hook", "outline", "script", "check", "voice", "pack", "info", "thumb", "seo", "upload"].map(k => [`studio-${k}`, step(k), `#vd-pane [data-tool="${k}"]`]),
   ...["tl", "guide", "tools"].map((k, i) => [`studio-edit-${k}`, `ED.tab="${k}";${step("edit")};edRender()`, `#ed-t${i}`]),
+  ["studio-coach", `openMake("${MAIN_ID}","hook");VD.open=true;renderDetail();document.querySelector(".hc").scrollIntoView()`, "#hc-out [data-hc=use]"],
+  ["studio-older-script", `openMake("demo-script","script")`, "#vd-old [data-old=title]"],
   ["studio-edit-film-gaps", `work(${JSON.stringify(MAIN_ID)}).film={match:{}};ED.gapAsk=${JSON.stringify(MAIN_ID)};ED.tab="tl";${step("edit")};edRender()`, "#ed-film-any"],
   ["infographics-connect", `CFG.claude_via="";show("graphics")`, "#gr-check"],
   ["infographics-made", `CFG.claude_via="claude_cli";show("graphics");grOpen("demo")`, "#gr-chg-go"],

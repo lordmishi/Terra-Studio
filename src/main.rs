@@ -9780,7 +9780,7 @@ mod youtube {
                     v["rctr"] = json!((x.clicks / x.imp * 10_000.0).round() / 100.0);
                 }
                 if let Some(o) = old_by_title.get(&title) {
-                    for k in ["imp", "ctr", "ret30", "ret50", "curve"] {
+                    for k in ["imp", "ctr", "ret30", "ret50", "curve", "open", "ret_at"] {
                         if !o[k].is_null() {
                             v[k] = o[k].clone();
                         }
@@ -9790,21 +9790,12 @@ mod youtube {
             })
             .collect();
 
-        // Fetch live audience retention curves for the 4 newest long-form videos (>= 120s).
-        let mut lf_idx: Vec<usize> = videos
-            .iter()
-            .enumerate()
-            .filter(|(_, v)| v["dur"].as_u64().unwrap_or(0) >= 120 && !v["d"].as_str().unwrap_or("").is_empty())
-            .map(|(i, _)| i)
-            .collect();
-        lf_idx.sort_by(|&a, &b| videos[b]["d"].as_str().unwrap_or("").cmp(videos[a]["d"].as_str().unwrap_or("")));
-        for idx in lf_idx.into_iter().take(4) {
+        // Where viewers leave: the 4 newest long videos every time, and the 6 most watched ones once a month,
+        // so a new opening can be compared with the ones that worked.
+        for idx in retention_due(&videos, now()) {
             let vid = videos[idx]["id"].as_str().unwrap_or("").to_string();
             let vdate = videos[idx]["d"].as_str().unwrap_or(&start).to_string();
             let dur = videos[idx]["dur"].as_u64().unwrap_or(0) as f64;
-            if vid.is_empty() || dur < 120.0 {
-                continue;
-            }
             let q = format!(
                 "{YTA}&startDate={vdate}&endDate={end}&dimensions=elapsedVideoTimeRatio&filters={}&metrics=audienceWatchRatio",
                 enc(&format!("video=={vid}"))
@@ -9814,9 +9805,23 @@ mod youtube {
                     videos[idx]["ret30"] = json!(r30);
                     videos[idx]["ret50"] = json!(r50);
                     videos[idx]["curve"] = json!(curve);
+                    videos[idx]["open"] = json!(opening_curve(&rep, dur));
+                    videos[idx]["ret_at"] = json!(now());
                 }
             }
         }
+
+        // Where the views came from: the last 90 days beside everything before that.
+        let cut = (now() / 86_400) as i64 - 90;
+        let sources = |from: &str, to: &str| -> Option<Value> {
+            if from > to {
+                return None;
+            }
+            let q = format!("{YTA}&startDate={from}&endDate={to}&dimensions=insightTrafficSourceType&sort=-views&metrics=views,estimatedMinutesWatched");
+            let rep = get(&token, &q).ok()?;
+            Some(json!({"from": from, "to": to, "rows": rep["rows"].as_array()?}))
+        };
+        let (recent, before) = (sources(ymd(cut).as_str().max(start.as_str()), &end), sources(&start, &ymd(cut - 1)));
 
         let mut totals = json!({
             "views": f(0) as i64,
@@ -9841,10 +9846,45 @@ mod youtube {
         data["imported_at"] = json!(now() * 1000);
         data["source"] = json!("youtube-api");
         data["reach"] = reach_state;
+        // A failed request keeps the numbers of the last pull.
+        if recent.is_some() {
+            data["sources"] = json!({"recent": recent, "before": before});
+        }
         let bytes = serde_json::to_vec(&data).map_err(|e| e.to_string())?;
         write_atomic(&dir.join("data.json"), &bytes).map_err(|e| format!("Could not save the data: {e}"))?;
         let summary = json!({"channel": channel, "videos": videos.len(), "days": daily.len(), "revenue": has_rev, "range": data["range"]});
         Ok((channel, summary))
+    }
+
+    /// Which videos need their retention pulled now: the 4 newest long ones, and the 6 most watched ones
+    /// when they were never pulled or not in the last 30 days.
+    pub fn retention_due(videos: &[Value], now: u64) -> Vec<usize> {
+        let mut long: Vec<usize> = (0..videos.len())
+            .filter(|&i| videos[i]["dur"].as_u64().unwrap_or(0) >= 120 && [&videos[i]["d"], &videos[i]["id"]].iter().all(|x| x.as_str().is_some_and(|s| !s.is_empty())))
+            .collect();
+        long.sort_by(|&a, &b| videos[b]["d"].as_str().cmp(&videos[a]["d"].as_str()));
+        let mut due: Vec<usize> = long.iter().copied().take(4).collect();
+        long.sort_by_key(|&i| std::cmp::Reverse(videos[i]["v"].as_i64().unwrap_or(0)));
+        for i in long.into_iter().take(6) {
+            let old = !videos[i]["open"].is_array() || now.saturating_sub(videos[i]["ret_at"].as_u64().unwrap_or(0)) > 30 * 86_400;
+            if old && !due.contains(&i) {
+                due.push(i);
+            }
+        }
+        due
+    }
+
+    /// The first 95 seconds of a retention report as [second, % still watching] pairs.
+    pub fn opening_curve(rep: &Value, dur_secs: f64) -> Vec<[f64; 2]> {
+        let mut pts: Vec<[f64; 2]> = rep["rows"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|r| Some([(r[0].as_f64()? * dur_secs * 10.0).round() / 10.0, (r[1].as_f64()? * 1000.0).round() / 10.0]))
+            .filter(|p| p[0] <= 95.0)
+            .collect();
+        pts.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        pts
     }
 
     /// Extracts (30s hook %, 50% midpoint %, 10-bucket curve %) from YouTube Analytics audienceWatchRatio rows.
@@ -9879,6 +9919,29 @@ mod youtube {
     #[cfg(test)]
     mod tests {
         use super::*;
+        #[test]
+        fn retention_covers_the_newest_and_the_best_videos() {
+            let now = 100 * 86_400;
+            let mut v: Vec<Value> = (0..12).map(|i| json!({"id": format!("v{i}"), "d": format!("2026-01-{:02}", i + 1), "dur": 600, "v": 1000 - i})).collect();
+            v.push(json!({"id": "short", "d": "2026-02-01", "dur": 40, "v": 99_999}));
+            assert_eq!(retention_due(&v, now), [11, 10, 9, 8, 0, 1, 2, 3, 4, 5]);
+            // A best video that was pulled lately is left alone, a new one never is.
+            for i in [0, 11] {
+                v[i]["open"] = json!([[6.0, 90.0]]);
+                v[i]["ret_at"] = json!(now - 86_400);
+            }
+            v[1]["open"] = json!([[6.0, 90.0]]);
+            v[1]["ret_at"] = json!(now - 31 * 86_400);
+            assert_eq!(retention_due(&v, now), [11, 10, 9, 8, 1, 2, 3, 4, 5]);
+        }
+
+        #[test]
+        fn opening_curve_keeps_only_the_opening() {
+            let rep = json!({"rows": [[0.02, 0.8], [0.01, 1.052], [0.15, 0.6], [0.16, 0.5]]});
+            assert_eq!(opening_curve(&rep, 600.0), [[6.0, 105.2], [12.0, 80.0], [90.0, 60.0]]);
+            assert!(opening_curve(&json!({}), 600.0).is_empty());
+        }
+
         #[test]
         fn reach_csv_sums_clicks_per_video() {
             let a = "date,channel_id,video_id,video_thumbnail_impressions,video_thumbnail_impressions_ctr\n20261118,c,v1,1000,0.03\n20261118,c,v2,0,0\n".to_string();

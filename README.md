@@ -4,9 +4,10 @@ A Windows desktop app (Rust) for documentary YouTube creators: topic and calenda
 
 > **Note:** Every screenshot below uses **synthetic sample data** (*Prehistory Sample Channel*). None of them contain private channel data or API keys.
 
-## Screens (v7.4.0)
+## Screens (v7.5.0)
 
-### Latest features (v7.0 – v7.3)
+### Latest features (v7.0 – v7.5)
+- **Opening coach (Hook step):** Compares the start of the script with the channel's most watched videos before recording: how many people still watch after 15, 30 and 60 seconds, what was said there, what is weak, and one better opening to use or leave.
 - **Finish film (Edit & Timeline):** One button turns the voice over and your pictures into the finished 1080p video. The AI looks at every picture, clip and infographic and puts each one on the sentence it fits. This PC then draws the camera moves, dissolves, names and titles, mixes music, ambience and effects under the voice at -14 LUFS, and saves captions, chapters and stock credits beside the film. Moments without a fitting picture are listed first, so nothing is dark by surprise.
 - **Fix for voice overs cut off mid-paragraph:** Joining MP3 chunks now strips ID3v2/ID3v1 headers and Xing/Info/VBRI metadata frames in every TTS engine. Gemini TTS chunks are now 900 characters, cut-off chunks are detected and retried automatically, and `silenceremove` is gentler (`-48dB` + `stop_silence=0.35s`).
 - **Pronunciation Dictionary (Settings → Voice over):** Rules (`Term = Phonetic`) are applied before text goes to ElevenLabs, Gemini TTS or VoiceStudio, without changing the script or subtitles.

@@ -827,19 +827,19 @@ fn stem_slug(file: &str) -> String {
     s.trim_matches('-').to_string()
 }
 
-/// Starts a tool job. `v.kind`: still, voice, check, names or short.
+/// Starts a tool job. `v.kind` is one of the names in the list below.
 pub fn tool(app: &Path, c: &crate::Config, v: &Value) -> Result<u64, (u16, String)> {
     let b = base();
     if !ready(&b) {
         return Err((409, "The clip maker is not set up yet. Press Get clip maker in the Infographics step first.".into()));
     }
     let kind = v["kind"].as_str().unwrap_or("").to_string();
-    if !["still", "voice", "check", "names", "short", "ytshort", "cues", "film", "look"].contains(&kind.as_str()) {
+    if !["still", "voice", "check", "names", "short", "ytshort", "cues", "film", "look", "openings"].contains(&kind.as_str()) {
         return Err((400, "Unknown tool.".into()));
     }
     let folder = v["folder"].as_str().unwrap_or("");
     let has_folder = !folder.trim().is_empty();
-    let d = if kind == "ytshort" && !has_folder {
+    let d = if kind == "openings" || (kind == "ytshort" && !has_folder) {
         let root = crate::pack::root(app);
         let _ = fs::create_dir_all(&root);
         root
@@ -870,6 +870,7 @@ pub fn tool(app: &Path, c: &crate::Config, v: &Value) -> Result<u64, (u16, Strin
                 "cues" => t_cues(&b, id, &d, &v),
                 "film" => crate::film::make(&b, id, &d, &v),
                 "look" => crate::look::look(&b, id, &d, &v, &|dir, name, ask| crate::see(&c, dir, name, ask)),
+                "openings" => t_openings(&b, id, &v),
                 "ytshort" => t_ytshort(&b, id, &d, has_folder, &v),
                 _ => t_short(&b, id, &d, &v),
             })
@@ -920,11 +921,6 @@ fn t_voice(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
     }
     let pause = v["pause"].as_f64().filter(|p| (0.0..=5.0).contains(p)).unwrap_or(1.0);
     let tighten = v["tighten"].as_bool().unwrap_or(false);
-    let af = if tighten {
-        "silenceremove=stop_periods=-1:stop_duration=0.65:stop_threshold=-48dB:stop_silence=0.35,loudnorm=I=-16:TP=-1.5:LRA=11"
-    } else {
-        "loudnorm=I=-16:TP=-1.5:LRA=11"
-    };
     let narr = d.join(video::NARR);
     let lev = narr.join("levelled");
     fs::create_dir_all(&lev).map_err(|e| video::why(&e))?;
@@ -938,9 +934,17 @@ fn t_voice(b: &Path, id: u64, d: &Path, v: &Value) -> Result<Value, String> {
             j.pct = i as f64 / (acts.len() + 1) as f64 * 100.0;
         });
         let tmp = work.join(format!("lev-{id}-{i}.mp3"));
+        // The clip maker's FFmpeg has no silenceremove, so the app shortens the pauses itself.
+        let tight = work.join(format!("tight-{id}-{i}.wav"));
+        if tighten {
+            let x = crate::film::tighten(&crate::film::sound(b, &src)?);
+            fs::File::create(&tight).and_then(|f| crate::film::wav(&mut std::io::BufWriter::new(f), &x)).map_err(|e| video::why(&e))?;
+        }
         let mut c = ff(b, "ffmpeg");
-        c.arg("-y").arg("-i").arg(&src).args(["-af", af, "-ar", "44100", "-c:a", "libmp3lame", "-b:a", "192k"]).arg(&tmp);
-        ff_run(c).map_err(|e| format!("Act {} could not be levelled. {e}", i + 1))?;
+        c.arg("-y").arg("-i").arg(if tighten { &tight } else { &src }).args(["-af", "loudnorm=I=-16:TP=-1.5:LRA=11", "-ar", "44100", "-c:a", "libmp3lame", "-b:a", "192k"]).arg(&tmp);
+        let made = ff_run(c);
+        let _ = fs::remove_file(&tight);
+        made.map_err(|e| format!("Act {} could not be levelled. {e}", i + 1))?;
         done.push(tmp);
     }
     update(id, |j| {
@@ -1396,6 +1400,75 @@ pub fn parse_yt_id(raw: &str) -> Option<String> {
     None
 }
 
+/// yt-dlp without a console window.
+fn ytdlp() -> Result<Command, String> {
+    #[allow(unused_mut)]
+    let mut c = Command::new(find_ytdlp().ok_or("yt-dlp is not installed yet. Run: winget install yt-dlp.yt-dlp")?);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000);
+    }
+    Ok(c)
+}
+
+/// The words of a YouTube json3 caption file that are spoken in the first `secs` seconds.
+fn caption_words(v: &Value, secs: f64) -> String {
+    let mut out = String::new();
+    for e in v["events"].as_array().into_iter().flatten() {
+        let from = e["tStartMs"].as_f64().unwrap_or(0.0);
+        for s in e["segs"].as_array().into_iter().flatten() {
+            if from + s["tOffsetMs"].as_f64().unwrap_or(0.0) < secs * 1000.0 {
+                out.push_str(s["utf8"].as_str().unwrap_or(""));
+                out.push(' ');
+            }
+        }
+    }
+    out.split_whitespace().filter(|w| !w.starts_with('[')).collect::<Vec<_>>().join(" ")
+}
+
+/// What is said in the first minute of the channel's own videos, from their English YouTube captions.
+fn t_openings(b: &Path, id: u64, v: &Value) -> Result<Value, String> {
+    let vids: Vec<String> = v["videos"].as_array().into_iter().flatten().filter_map(|x| parse_yt_id(x.as_str()?)).take(12).collect();
+    let dir = b.join("work").join(format!("open-{id}"));
+    fs::create_dir_all(&dir).map_err(|e| video::why(&e))?;
+    let (mut texts, mut error) = (serde_json::Map::new(), String::new());
+    for (n, vid) in vids.iter().enumerate() {
+        update(id, |j| {
+            j.msg = format!("Reading the opening of video {} of {}", n + 1, vids.len());
+            j.pct = 100.0 * n as f64 / vids.len() as f64;
+        });
+        let mut c = match ytdlp() {
+            Ok(c) => c,
+            Err(e) => {
+                error = e;
+                break;
+            }
+        };
+        c.args(["--skip-download", "--no-playlist", "--write-subs", "--write-auto-subs", "--sub-langs", "en,en-orig,en-US,en-GB", "--sub-format", "json3", "-o"])
+            .arg(dir.join("%(id)s.%(ext)s"))
+            .arg(format!("https://www.youtube.com/watch?v={vid}"));
+        let out = c.stdin(Stdio::null()).output().map_err(|e| format!("Could not run yt-dlp: {e}"))?;
+        let text = ["en-orig", "en", "en-US", "en-GB"]
+            .iter()
+            .filter_map(|l| fs::read(dir.join(format!("{vid}.{l}.json3"))).ok())
+            .filter_map(|x| serde_json::from_slice::<Value>(&x).ok())
+            .map(|x| caption_words(&x, 60.0))
+            .find(|t| t.split(' ').count() >= 20);
+        match text {
+            Some(t) => {
+                texts.insert(vid.clone(), json!(t));
+            }
+            None => {
+                let err = String::from_utf8_lossy(&out.stderr);
+                error = err.lines().rev().find(|l| l.contains("ERROR")).unwrap_or("no English captions on YouTube").chars().take(200).collect();
+            }
+        }
+    }
+    let _ = fs::remove_dir_all(&dir);
+    Ok(json!({"texts": texts, "error": error}))
+}
+
 fn find_ytdlp() -> Option<PathBuf> {
     if let Ok(out) = Command::new("yt-dlp").arg("--version").output() {
         if out.status.success() {
@@ -1436,17 +1509,11 @@ fn t_ytshort(b: &Path, id: u64, d: &Path, has_folder: bool, v: &Value) -> Result
     let cached = work.join(format!("yt-{vid}.mp4"));
     if fs::metadata(&cached).map(|m| m.len()).unwrap_or(0) < 10_000 {
         let _ = fs::remove_file(&cached);
-        let ytdlp = find_ytdlp().ok_or("yt-dlp is not installed yet. Run: winget install yt-dlp.yt-dlp")?;
+        let mut dc = ytdlp()?;
         update(id, |j| {
             j.msg = format!("Downloading YouTube video {vid}");
             j.pct = 8.0;
         });
-        let mut dc = Command::new(ytdlp);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            dc.creation_flags(0x0800_0000);
-        }
         let ff_dir = b.join("ffmpeg");
         if ff_dir.is_dir() {
             dc.arg("--ffmpeg-location").arg(&ff_dir);
@@ -1506,6 +1573,19 @@ fn t_ytshort(b: &Path, id: u64, d: &Path, has_folder: bool, v: &Value) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn caption_words_stop_after_the_opening() {
+        let v = json!({"events": [
+            {"tStartMs": 0, "segs": [{"utf8": "Something"}, {"utf8": " breathes", "tOffsetMs": 400}]},
+            {"tStartMs": 900, "segs": [{"utf8": "\n"}]},
+            {"tStartMs": 2000, "segs": [{"utf8": "[Music]"}]},
+            {"tStartMs": 59_000, "segs": [{"utf8": "in the"}, {"utf8": " dark.", "tOffsetMs": 1500}]},
+            {"tStartMs": 61_000, "segs": [{"utf8": "Later."}]}
+        ]});
+        assert_eq!(caption_words(&v, 60.0), "Something breathes in the");
+        assert_eq!(caption_words(&json!({}), 60.0), "");
+    }
 
     #[test]
     fn infographic_pictures_are_checked_and_kept_once() {

@@ -783,6 +783,8 @@ details.mtable{margin-top:12px}details.mtable summary,#yt-setup summary,#fb-setu
 .vd-takes button[aria-pressed="true"]{background:var(--ink);color:var(--inv)}
 .vd-thumb{display:block;width:100%;max-width:360px;aspect-ratio:16/9;object-fit:cover;border-radius:12px}
 .vd-warn{background:var(--warn-bg);color:var(--ink);border-radius:12px;padding:12px 16px;display:grid;gap:10px;font-size:14px}
+.vd-olds{list-style:none;margin:0;padding:0;display:grid;gap:8px}.vd-olds li{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}.vd-olds li>span:first-child{min-width:0;overflow-wrap:anywhere}
+.hc{display:grid;gap:10px}.hc p,.hc .diag{margin:0}#hc-out{display:grid;gap:10px}#hc-out:empty,#hc-num:empty{display:none}.hc .sc-ba small{display:block;margin-bottom:4px}.hc-t th[scope=row]{font-weight:400;text-align:left;border-bottom:1px solid var(--line)}
 .vd-warn p{margin:0}.vd-warn b{color:var(--warn)}
 .vd-tool{display:grid;gap:12px;min-width:0}#vd-where{margin:0}#vd-where:empty{display:none}
 .vd-pane .box,.vd-pane form.tool{background:var(--pan2);border-radius:var(--r-card);padding:16px 18px;--ghost:var(--pan);--ghost-hi:var(--line)}
