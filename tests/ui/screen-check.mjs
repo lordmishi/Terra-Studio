@@ -40,7 +40,6 @@ const VIEWS = [
   ["home-month", `show("today");${click('#home-seg [data-view="month"]')}`, "#cal"],
   ["studio-videos", `VD.view="list";studioTab="videos";show("make")`, "#vl-rows"],
   ["studio-ideas", `show("ideas")`, "#o-ideas .idea2"],
-  ["graphics", `show("graphics")`, "#p-graphics"],
   ...["topic", "titles", "hook", "outline", "script", "check", "voice", "pack", "info", "thumb", "seo", "upload"].map(k => [`studio-${k}`, step(k), `#vd-pane [data-tool="${k}"]`]),
   ...["tl", "guide", "tools"].map((k, i) => [`studio-edit-${k}`, `ED.tab="${k}";${step("edit")};edRender()`, `#ed-t${i}`]),
   ["infographics-connect", `CFG.claude_via="";show("graphics")`, "#gr-check"],
