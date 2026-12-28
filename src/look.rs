@@ -147,8 +147,8 @@ fn small(b: &Path, list: &[Todo], size: (usize, usize), moments: &(dyn Fn(&Todo)
     done.into_iter().map(|m| m.into_inner().unwrap()).collect()
 }
 
-/// Shows the AI each sheet with its question, three at a time. Gives back the answers it got, and why it stopped if it did.
-fn on_sheets(b: &Path, id: u64, what: &str, (from, to): (f64, f64), cols: usize, sheets: &[(Vec<(usize, Pic)>, String)], see: See) -> (Vec<(usize, Value)>, String) {
+/// Shows the AI each sheet with its question, `at_once` at a time. Gives back the answers it got, and why it stopped if it did.
+fn on_sheets(b: &Path, id: u64, what: &str, (from, to): (f64, f64), (cols, at_once): (usize, usize), sheets: &[(Vec<(usize, Pic)>, String)], see: See) -> (Vec<(usize, Value)>, String) {
     let home = b.join("work").join("look");
     let _ = fs::remove_dir_all(&home);
     let (next, done) = (AtomicUsize::new(0), AtomicUsize::new(0));
@@ -163,7 +163,7 @@ fn on_sheets(b: &Path, id: u64, what: &str, (from, to): (f64, f64), cols: usize,
     };
     say(id, what.into(), from);
     std::thread::scope(|s| {
-        for _ in 0..3 {
+        for _ in 0..at_once {
             s.spawn(|| loop {
                 let n = next.fetch_add(1, Ordering::SeqCst);
                 if n >= sheets.len() || !error.lock().unwrap().is_empty() {
@@ -247,17 +247,20 @@ fn shots(pics: &[Vec<u8>], fps: f64) -> Vec<(f64, f64)> {
     from.iter().enumerate().map(|(k, &a)| (a as f64 / fps, from.get(k + 1).copied().unwrap_or(n) as f64 / fps)).collect()
 }
 
-/// Lines with the numbers 1 to 9 at the top, so the AI can say where something is.
+/// Lines with the numbers 1 to 9 at the top, in the middle and at the bottom, so the AI can say where something is.
+/// With the numbers only at the top, it placed a head low in the picture too far to the side.
 fn ruler(p: &mut Pic) {
     for k in 1..10 {
         let x = p.w * k / 10;
         for row in p.y.chunks_mut(p.w) {
             row[x] = if row[x] > 120 { 20 } else { 230 };
         }
-        for y in 2..23 {
-            p.y[y * p.w + x - 7..y * p.w + x + 8].fill(16);
+        for top in [2, p.h / 2 - 10, p.h - 23] {
+            for y in top..top + 21 {
+                p.y[y * p.w + x - 7..y * p.w + x + 8].fill(16);
+            }
+            number(p, k, x - 4, top + 3, 3);
         }
-        number(p, k, x - 4, 5, 3);
     }
 }
 
@@ -265,7 +268,7 @@ fn ask_aim(topic: &str, n: usize, again: &str) -> String {
     let topic = if topic.is_empty() { "prehistoric animals" } else { topic };
     format!(
         "This sheet holds {n} numbered pictures from a documentary about {topic}. The large number of a picture is above its top left corner. They are read from left to right, top to bottom.\n\
-        Every picture has a ruler: thin upright lines with the small numbers 1 to 9 at their top. The left edge of the picture is 0 and its right edge is 10, so 3.5 is halfway between the lines 3 and 4. Each picture has its own ruler.\n\
+        Every picture has a ruler: thin upright lines with the small numbers 1 to 9 at their top, middle and bottom. The left edge of the picture is 0 and its right edge is 10, so 3.5 is halfway between the lines 3 and 4. Each picture has its own ruler.\n\
         The film becomes an upright video that shows only a strip of each picture, about 3 wide on the ruler. The head of the animal must be in that strip, because viewers look at the face. For each picture give:\n\
         - what: its main subject and what its head does, in a few words. That is the animal the picture is about, or without an animal the person or thing.\n\
         - eye: where its eye is on the ruler, or the middle of the face when no eye can be seen.\n\
@@ -273,7 +276,7 @@ fn ask_aim(topic: &str, n: usize, again: &str) -> String {
         - body: where the whole subject begins and ends on the ruler, with its head.\n\
         - wide: true when the picture has a map, a chart, a table, a size comparison, several labels, a whole skeleton or large text, because those make no sense when their sides are cut off. The name of an animal in a corner does not count.\n\
         eye and head are null only when there is no animal or person, or when the head is really outside the picture. body is null when the picture is only a landscape.\n\
-        Check each head once more against the numbers at the top of that picture before you answer.{again}\n\
+        Check each head once more against the numbers nearest to it in that picture before you answer.{again}\n\
         Return ONLY valid JSON: {{\"pictures\":[{{\"n\":1,\"what\":\"a bear walking to the left, its head low\",\"eye\":2.7,\"head\":[2.2,3.4],\"body\":[2.2,7.1],\"wide\":false}}]}} with all {n} pictures."
     )
 }
@@ -299,10 +302,25 @@ fn spot(p: &Value) -> Spot {
     Spot { head, body: span(&p["body"]), wide: p["wide"] == true, odd }
 }
 
+/// Half of the strip that an upright video shows, and the room it keeps beside a head, both on the ruler.
+const HALF: f64 = 1.5;
+const ROOM: f64 = 0.4;
+
+/// The place for a shot whose heads are too large for the strip, such as a close-up. The strip stays still there, because the edges
+/// of such a head are hard to tell and the picture would only wander. None when the heads fit, or when the animal really moves.
+fn close_up(shot: &[Spot]) -> Option<f64> {
+    let heads: Vec<(f64, f64)> = shot.iter().filter_map(|s| s.head).collect();
+    let large = heads.iter().filter(|h| h.1 - h.0 > 2.0 * (HALF - ROOM)).count();
+    let mut mids: Vec<f64> = heads.into_iter().map(mid).collect();
+    mids.sort_by(f64::total_cmp);
+    let n = mids.len();
+    (n > 0 && large * 2 > n && mids[n - 1] - mids[0] <= 2.5).then(|| (mids[(n - 1) / 2] + mids[n / 2]) / 2.0)
+}
+
 /// Whether the answers about one shot can't all be right: an animal does not jump, so they are worth a second look.
-/// A map or a chart is shown in full anyway.
+/// A map or a chart is shown in full anyway, and a second look at a close-up brings nothing new.
 fn doubtful(shot: &[Spot]) -> bool {
-    if shot.iter().any(|s| s.wide) {
+    if shot.iter().any(|s| s.wide) || close_up(shot).is_some() {
         return false;
     }
     let heads: Vec<f64> = shot.iter().filter_map(|s| s.head.map(mid)).collect();
@@ -312,8 +330,9 @@ fn doubtful(shot: &[Spot]) -> bool {
 /// Where the middle of the strip is in a shot, as [second, part of the width]. The head stays in with some room on both sides,
 /// the strip leans a little towards the body, and it only moves when one place can't show the head at all moments.
 fn path(shot: &[(f64, Spot)]) -> Vec<(f64, f64)> {
-    const HALF: f64 = 1.5;
-    const ROOM: f64 = 0.4;
+    if let Some(x) = close_up(&shot.iter().map(|s| s.1).collect::<Vec<_>>()) {
+        return vec![(shot[0].0, x / 10.0)];
+    }
     let places: Vec<(f64, f64, f64, f64)> = shot
         .iter()
         .filter_map(|&(t, s)| {
@@ -340,6 +359,18 @@ fn path(shot: &[(f64, Spot)]) -> Vec<(f64, f64)> {
     out
 }
 
+/// The moments to look at in a shot: its middle when it is short, and one for every `every` seconds of a longer one, because the animal
+/// walks and turns its head. The opening decides whether people stay, so it gets one about every second, from its start to its end.
+fn moments((a, z): (f64, f64), every: f64, opening: bool) -> Vec<f64> {
+    let long = z - a;
+    let usual = (long / every).round().max(1.0);
+    if opening && long >= 1.0 {
+        let n = long.ceil().clamp(2.0, PER_AIM as f64).max(usual);
+        return (0..n as usize).map(|q| a + 0.1 + (long - 0.25) * q as f64 / (n - 1.0)).collect();
+    }
+    (0..usual as usize).map(|q| a + long * (q as f64 + 0.5) / usual).collect()
+}
+
 /// Finds what an upright video has to show of each shot in a wide one. Gives back the shots as {from, to, wide, at: [[second, middle], …]},
 /// and why the AI could not help. A shot without an answer shows its middle.
 pub fn aim(b: &Path, id: u64, clip: &Path, secs: f64, topic: &str, see: See) -> (Vec<Value>, String) {
@@ -356,12 +387,9 @@ pub fn aim(b: &Path, id: u64, clip: &Path, secs: f64, topic: &str, see: See) -> 
     }
     let list = shots(&pics, SHORT_FPS as f64);
     let topic = line(&json!(topic), 120);
-    // One look for a short shot, and one for every 2 seconds of a longer one, because the animal walks and turns its head.
     let mut looks: Vec<(usize, f64, Pic, Spot)> = Vec::new();
     for (k, &(a, z)) in list.iter().enumerate() {
-        let n = ((z - a) / (secs / 24.0).max(2.0)).round().max(1.0);
-        for q in 0..n as usize {
-            let t = a + (z - a) * (q as f64 + 0.5) / n;
+        for t in moments((a, z), (secs / 24.0).max(2.0), k == 0) {
             if let Some(mut p) = Frames::open(b, clip, t.min(secs - 0.1).max(0.0), &fill(BIG.0, BIG.1, i.matrix), BIG, false, true).and_then(|mut f| f.next()) {
                 ruler(&mut p);
                 looks.push((k, t, p, Spot::default()));
@@ -372,7 +400,7 @@ pub fn aim(b: &Path, id: u64, clip: &Path, secs: f64, topic: &str, see: See) -> 
     // Shows the AI the given looks, a group to a sheet, and keeps what it says about them.
     let mut ask = |looks: &mut Vec<(usize, f64, Pic, Spot)>, groups: &[(Vec<usize>, String)], what: &str, span: (f64, f64)| {
         let sheets: Vec<_> = groups.iter().map(|(g, again)| (g.iter().enumerate().map(|(i, &q)| (i + 1, looks[q].2.clone())).collect(), ask_aim(&topic, g.len(), again))).collect();
-        let (answers, error) = on_sheets(b, id, what, span, 2, &sheets, see);
+        let (answers, error) = on_sheets(b, id, what, span, (2, 5), &sheets, see);
         for (n, answer) in answers {
             for p in answer["pictures"].as_array().into_iter().flatten() {
                 let Some(&q) = (p["n"].as_u64().unwrap_or(0) as usize).checked_sub(1).and_then(|i| groups[n].0.get(i)) else { continue };
@@ -440,7 +468,7 @@ pub fn look(b: &Path, id: u64, d: &Path, v: &Value, see: See) -> Result<Value, S
             (set.iter().enumerate().map(|(i, x)| (i + 1, x.1.clone())).collect(), ask(&topic, &names))
         })
         .collect();
-    let (answers, error) = on_sheets(b, id, &format!("The AI is looking at {} pictures", good.len()), (15.0, 100.0), COLS, &sheets, see);
+    let (answers, error) = on_sheets(b, id, &format!("The AI is looking at {} pictures", good.len()), (15.0, 100.0), (COLS, 3), &sheets, see);
     let mut seen = Map::new();
     for (n, answer) in answers {
         for p in answer["pictures"].as_array().into_iter().flatten() {
@@ -567,7 +595,7 @@ pub fn check(b: &Path, id: u64, d: &Path, v: &Value, see: See) -> Result<Value, 
             (pics, ask_check(&topic, &facts, &text))
         })
         .collect();
-    let (answers, mut error) = on_sheets(b, id, &format!("The AI is checking {} pictures", good.len()), (10.0, 70.0), 2, &sheets, see);
+    let (answers, mut error) = on_sheets(b, id, &format!("The AI is checking {} pictures", good.len()), (10.0, 70.0), (2, 3), &sheets, see);
     let (mut seen, mut to_read) = (Map::new(), Vec::new());
     for (n, answer) in answers {
         for a in answer["pictures"].as_array().into_iter().flatten() {
@@ -591,7 +619,7 @@ pub fn check(b: &Path, id: u64, d: &Path, v: &Value, see: See) -> Result<Value, 
         let again: Vec<Todo> = files(d, v, true).into_iter().filter(|t| to_read.iter().any(|&k| good[k].0.key == t.key)).collect();
         let first = |t: &Todo| t.asked["at"].as_array().into_iter().flatten().take(1).map(second).collect();
         let (large, sheets): (Vec<_>, Vec<_>) = again.iter().zip(small(b, &again, READ, &first)).filter_map(|(t, (p, _))| Some((t, (vec![(1, p.into_iter().next()?)], ask_read(&topic))))).unzip();
-        let (answers, e) = if error.is_empty() { on_sheets(b, id, "The AI is reading the writing in the pictures", (70.0, 90.0), 1, &sheets, see) } else { (Vec::new(), error.clone()) };
+        let (answers, e) = if error.is_empty() { on_sheets(b, id, "The AI is reading the writing in the pictures", (70.0, 90.0), (1, 3), &sheets, see) } else { (Vec::new(), error.clone()) };
         error = e;
         let mut read: Map<String, Value> = answers.into_iter().filter(|(_, a)| a["problems"].is_array()).map(|(n, a)| (large[n].key.clone(), a)).collect();
         for t in &again {
@@ -617,7 +645,7 @@ pub fn check(b: &Path, id: u64, d: &Path, v: &Value, see: See) -> Result<Value, 
         if shown.len() > 2 {
             let pics = shown.iter().enumerate().map(|(i, x)| (i + 1, x.1.clone())).collect();
             let text: Vec<String> = shown.iter().map(|x| heard(x.0)).collect();
-            let (answers, e) = on_sheets(b, id, "The AI is comparing how the animal looks from shot to shot", (90.0, 95.0), 4, &[(pics, ask_compare(&topic, &text))], see);
+            let (answers, e) = on_sheets(b, id, "The AI is comparing how the animal looks from shot to shot", (90.0, 95.0), (4, 3), &[(pics, ask_compare(&topic, &text))], see);
             error = e;
             let different: Vec<&Value> = answers.iter().flat_map(|a| a.1["different"].as_array().into_iter().flatten()).collect();
             let named: Vec<(usize, &Value)> = different.into_iter().filter_map(|p| Some(((p["n"].as_u64()? as usize).checked_sub(1).filter(|&i| i < shown.len())?, p))).collect();
@@ -636,7 +664,7 @@ pub fn check(b: &Path, id: u64, d: &Path, v: &Value, see: See) -> Result<Value, 
                         Some((*i, (pics, ask_sure(&topic, &line(&p["what"], 160)))))
                     })
                     .unzip();
-                let (answers, e) = on_sheets(b, id, "The AI is looking again at a picture that seems different", (95.0, 99.0), 2, &sheets, see);
+                let (answers, e) = on_sheets(b, id, "The AI is looking again at a picture that seems different", (95.0, 99.0), (2, 3), &sheets, see);
                 error = e;
                 for (n, a) in answers.iter().filter(|x| x.1["true"] == true) {
                     fits.insert(shown[who[*n]].0.key.clone(), mistake("look", a).unwrap_or(Value::Null));
@@ -675,8 +703,17 @@ mod tests {
         // One place that suits all moments, and one move when the animal walks away.
         assert_eq!(shot(&[json!({"head": [4.0, 5.0]}), json!({"head": [4.6, 5.6]})]), [(0.0, 480.0), (2.0, 480.0)]);
         assert_eq!(shot(&[json!({"head": [2.0, 3.0]}), json!({"head": [2.2, 3.2]}), json!({"head": [7.0, 8.0]})]), [(0.0, 260.0), (2.0, 260.0), (4.0, 750.0)]);
+        // A close-up keeps the strip still, unless the animal really crosses the picture.
+        assert_eq!(shot(&[json!({"head": [3.0, 7.0]}), json!({"head": [1.6, 5.6]}), json!({"head": [2.8, 7.0]})]), [(0.0, 490.0)]);
+        assert_eq!(shot(&[json!({"head": [0.5, 3.5]}), json!({"head": [6.0, 9.0]})]), [(0.0, 200.0), (2.0, 750.0)]);
+        // The opening is looked at from its start to its end, about every second.
+        assert_eq!(moments((0.0, 6.0), 2.0, false), [1.0, 3.0, 5.0]);
+        let opening = moments((0.0, 6.0), 2.0, true);
+        assert!(opening.len() == 6 && opening[0] == 0.1 && (opening[5] - 5.85).abs() < 0.001, "{opening:?}");
+        assert!(moments((0.0, 0.5), 2.0, true) == [0.25] && moments((0.0, 40.0), 2.0, true).len() == 20);
         let odd = |all: &[Value]| doubtful(&all.iter().map(spot).collect::<Vec<_>>());
         assert!(odd(&[json!({"head": [3.4, 5.4]}), json!({"head": [5.0, 7.0]})]) && odd(&[json!({"head": [3.0, 4.0], "eye": 5.0})]) && odd(&[json!({"head": [3.0, 4.0]}), json!({})]));
+        assert!(!odd(&[json!({"head": [3.0, 7.0]}), json!({"head": [1.6, 5.6]})]));
         assert!(!odd(&[json!({"head": [3.0, 4.0], "eye": 3.5}), json!({"head": [3.5, 4.8]})]) && !odd(&[json!({"body": [1, 9]})]));
     }
 

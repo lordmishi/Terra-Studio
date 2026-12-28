@@ -21,7 +21,7 @@
     <div class="rail-sp"></div>
     <button type="button" class="rail-plus" id="rail-plus" aria-label="New video plan" data-tip="New video"><i aria-hidden="true">+</i><span>New video</span></button>
     <button type="button" class="skin" id="skin-tog" role="switch" aria-checked="false" aria-label="Charcoal theme" data-tip="Switch Forest / Charcoal"><u aria-hidden="true"><i class="sun"><svg viewBox="0 0 14 14"><path d="M7 1.5c2.8 1.9 4.2 4.3 4.2 6.6A4.2 4.2 0 1 1 2.8 8.1C2.8 5.8 4.2 3.4 7 1.5"/><path d="M7 5v6.5"/></svg></i><i class="moon"><svg viewBox="0 0 14 14"><path d="M12.25 8.4A5.6 5.6 0 0 1 5.6 1.75a5.6 5.6 0 1 0 6.65 6.65"/></svg></i></u><span id="skin-name">Forest</span></button>
-    <p class="ver">v7.7.4</p>
+    <p class="ver">v7.7.5</p>
   </aside>
   <aside class="side" aria-label="Calendar and schedule">
     <div class="box calw">
@@ -6015,9 +6015,11 @@ const SOC_FORMATS=["Reel 9:16","Photo Card 4:5","Native 3-5m","Poll / Text","Sho
 const SOC_PILLARS=["Size Scale","Predator vs Human","Fossil Mystery","Extinction & Survival"];
 const SOC_STATUS=["idea","draft","ready","posted"];
 // The hours to post at, in the time of this PC, and what time that is in New York. Posts keep theirs as `timeWib`, a name from older versions.
-const SOC_SLOTS=["07:00","10:00","15:00","19:00","21:00","23:00"].map(t=>({t,ny:clockOf(parseInt(t,10)*60-hereMin()+zoneMin("America/New_York"))}));
+const SOC_SLOTS=["07:00","10:00","15:00","19:00","21:00","23:00"].map(t=>{
+  const m=parseInt(t,10)*60-hereMin()+zoneMin("America/New_York"),day=Math.floor(m/1440);
+  return{t,ny:`${clockOf(m)} New York${day<0?", day before":day>0?", next day":""}`}});
 const SOC_NY=Object.fromEntries(SOC_SLOTS.map(s=>[s.t,s.ny]));
-for(const o of document.querySelectorAll("#sp-time option"))o.textContent=`${o.value} (${SOC_NY[o.value]} New York)`;
+for(const o of document.querySelectorAll("#sp-time option"))o.textContent=`${o.value} (${SOC_NY[o.value]})`;
 const SOC_MONET_CHECKS=[
   ["interest","Interest form sent: Facebook app on your phone, Professional Dashboard, Monetization, Content Monetization"],
   ["payout","Payout account set up in the same place"],
@@ -6043,7 +6045,7 @@ const socUid=p=>`${p}_${Date.now().toString(36)}_${Math.random().toString(36).sl
 const compactNum=n=>{const v=+n||0;return Math.abs(v)>=1e6?(v/1e6).toFixed(2).replace(/\.00$/,"")+"M":Math.abs(v)>=1e3?(v/1e3).toFixed(1).replace(/\.0$/,"")+"K":nf(v)};
 const signedFol=n=>{const v=Math.round(+n||0);return `${v>=0?"+":""}${nf(v)}`};
 const postPlural=n=>`${n} post${n===1?"":"s"}`;
-const socSlotLabel=t=>`${t||"19:00"}${SOC_NY[t]?` (${SOC_NY[t]} New York)`:""}`;
+const socSlotLabel=t=>`${t||"19:00"}${SOC_NY[t]?` (${SOC_NY[t]})`:""}`;
 const inferPillar=title=>{
   const s=String(title||"").toLowerCase();
   if(/\b(human|ancestor|hominin|hunt|ate|kill|bite|attack|versus|vs)\b/.test(s))return "Predator vs Human";
@@ -7262,11 +7264,11 @@ function renderSocialAnalytics(){
   $("#sa-heat-peak").textContent=bestSlot?`Peak: ${bestSlot}`:"Peak";
   let hm=`<div class="soc-hm-hdr"><span>Hour</span>${days.map(d=>`<span>${d}</span>`).join("")}</div>`;
   for(const slot of SOC_SLOTS){
-    hm+=`<div class="soc-hm-row"><span title="${esc(slot.ny)} New York">${esc(slot.t)}</span>`;
+    hm+=`<div class="soc-hm-row"><span title="${esc(slot.ny)}">${esc(slot.t)}</span>`;
     for(let di=0;di<7;di++){
       const raw=grid.get(`${slot.t}|${di}`)||0;
       const lvl=realMode?(raw<=0?0:Math.min(4,Math.ceil(raw/maxG*4))):raw;
-      const lbl=`${days[di]} ${slot.t} (${slot.ny} New York): intensity ${lvl} of 4`;
+      const lbl=`${days[di]} ${slot.t} (${slot.ny}): intensity ${lvl} of 4`;
       hm+=`<i class="lv${lvl}" role="img" aria-label="${esc(lbl)}" title="${esc(lbl)}"></i>`;
     }
     hm+=`</div>`;
