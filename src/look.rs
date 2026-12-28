@@ -264,10 +264,20 @@ fn ruler(p: &mut Pic) {
     }
 }
 
-fn ask_aim(topic: &str, n: usize, again: &str) -> String {
+/// The same picture seen in a mirror.
+fn mirrored(p: &Pic) -> Pic {
+    let mut m = p.clone();
+    let half = m.w / 2;
+    m.y.chunks_mut(m.w).for_each(|r| r.reverse());
+    m.u.chunks_mut(half).chain(m.v.chunks_mut(half)).for_each(|r| r.reverse());
+    m
+}
+
+fn ask_aim(topic: &str, n: usize, mirror: bool) -> String {
     let topic = if topic.is_empty() { "prehistoric animals" } else { topic };
+    let turned = if mirror { " The pictures are mirrored on purpose, so any writing in them runs backwards." } else { "" };
     format!(
-        "This sheet holds {n} numbered pictures from a documentary about {topic}. The large number of a picture is above its top left corner. They are read from left to right, top to bottom.\n\
+        "This sheet holds {n} numbered pictures from a documentary about {topic}.{turned} The large number of a picture is above its top left corner. They are read from left to right, top to bottom.\n\
         Every picture has a ruler: thin upright lines with the small numbers 1 to 9 at their top, middle and bottom. The left edge of the picture is 0 and its right edge is 10, so 3.5 is halfway between the lines 3 and 4. Each picture has its own ruler.\n\
         The film becomes an upright video that shows only a strip of each picture, about 3 wide on the ruler. The head of the animal must be in that strip, because viewers look at the face. For each picture give:\n\
         - what: its main subject and what its head does, in a few words. That is the animal the picture is about, or without an animal the person or thing.\n\
@@ -276,19 +286,17 @@ fn ask_aim(topic: &str, n: usize, again: &str) -> String {
         - body: where the whole subject begins and ends on the ruler, with its head.\n\
         - wide: true when the picture has a map, a chart, a table, a size comparison, several labels, a whole skeleton or large text, because those make no sense when their sides are cut off. The name of an animal in a corner does not count.\n\
         eye and head are null only when there is no animal or person, or when the head is really outside the picture. body is null when the picture is only a landscape.\n\
-        Check each head once more against the numbers nearest to it in that picture before you answer.{again}\n\
+        Check each head once more against the numbers nearest to it in that picture before you answer.\n\
         Return ONLY valid JSON: {{\"pictures\":[{{\"n\":1,\"what\":\"a bear walking to the left, its head low\",\"eye\":2.7,\"head\":[2.2,3.4],\"body\":[2.2,7.1],\"wide\":false}}]}} with all {n} pictures."
     )
 }
 
 /// What the AI said about one picture: where the head and the whole subject are on the ruler from 0 to 10.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, Debug)]
 struct Spot {
     head: Option<(f64, f64)>,
     body: Option<(f64, f64)>,
     wide: bool,
-    /// The eye it named is not in the head it named.
-    odd: bool,
 }
 
 fn mid((a, b): (f64, f64)) -> f64 {
@@ -297,9 +305,21 @@ fn mid((a, b): (f64, f64)) -> f64 {
 
 fn spot(p: &Value) -> Spot {
     let span = |v: &Value| Some((v[0].as_f64()?, v[1].as_f64()?)).filter(|(a, b)| a < b && *a >= 0.0 && *b <= 10.0);
-    let head = span(&p["head"]);
-    let odd = head.zip(p["eye"].as_f64()).is_some_and(|((a, b), eye)| eye < a - 0.2 || eye > b + 0.2);
-    Spot { head, body: span(&p["body"]), wide: p["wide"] == true, odd }
+    Spot { head: span(&p["head"]), body: span(&p["body"]), wide: p["wide"] == true }
+}
+
+/// One answer from the two about the same picture, of which the second saw it in a mirror. The AI tends to read the ruler too far to one side
+/// and now and then takes the wrong thing for the head, so the middle of both is nearer to the truth than either.
+fn both(a: Option<Spot>, m: Option<Spot>) -> Spot {
+    let back = |s: Option<(f64, f64)>| s.map(|(x, y)| (10.0 - y, 10.0 - x));
+    let m = m.map(|m| Spot { head: back(m.head), body: back(m.body), wide: m.wide });
+    let (Some(a), Some(m)) = (a, m) else { return a.or(m).unwrap_or_default() };
+    let one = |a: Option<(f64, f64)>, m: Option<(f64, f64)>| match (a, m) {
+        (Some(a), Some(m)) => Some(((a.0 + m.0) / 2.0, (a.1 + m.1) / 2.0)),
+        _ => a.or(m),
+    };
+    // Writing is easier to know when it is not mirrored, so the first answer says whether the whole picture is needed.
+    Spot { head: one(a.head, m.head), body: one(a.body, m.body), wide: a.wide }
 }
 
 /// Half of the strip that an upright video shows, and the room it keeps beside a head, both on the ruler.
@@ -310,21 +330,11 @@ const ROOM: f64 = 0.4;
 /// of such a head are hard to tell and the picture would only wander. None when the heads fit, or when the animal really moves.
 fn close_up(shot: &[Spot]) -> Option<f64> {
     let heads: Vec<(f64, f64)> = shot.iter().filter_map(|s| s.head).collect();
-    let large = heads.iter().filter(|h| h.1 - h.0 > 2.0 * (HALF - ROOM)).count();
+    let large = !heads.is_empty() && heads.iter().all(|h| h.1 - h.0 > 2.0 * (HALF - ROOM));
     let mut mids: Vec<f64> = heads.into_iter().map(mid).collect();
     mids.sort_by(f64::total_cmp);
     let n = mids.len();
-    (n > 0 && large * 2 > n && mids[n - 1] - mids[0] <= 2.5).then(|| (mids[(n - 1) / 2] + mids[n / 2]) / 2.0)
-}
-
-/// Whether the answers about one shot can't all be right: an animal does not jump, so they are worth a second look.
-/// A map or a chart is shown in full anyway, and a second look at a close-up brings nothing new.
-fn doubtful(shot: &[Spot]) -> bool {
-    if shot.iter().any(|s| s.wide) || close_up(shot).is_some() {
-        return false;
-    }
-    let heads: Vec<f64> = shot.iter().filter_map(|s| s.head.map(mid)).collect();
-    shot.iter().any(|s| s.odd) || (!heads.is_empty() && heads.len() < shot.len()) || heads.windows(2).any(|w| (w[0] - w[1]).abs() > 1.0)
+    (large && mids[n - 1] - mids[0] <= 2.0).then(|| (mids[(n - 1) / 2] + mids[n / 2]) / 2.0)
 }
 
 /// Where the middle of the strip is in a shot, as [second, part of the width]. The head stays in with some room on both sides,
@@ -339,7 +349,7 @@ fn path(shot: &[(f64, Spot)]) -> Vec<(f64, f64)> {
             let Some(h) = s.head else { return s.body.map(|b| (t, mid(b) - 0.3, mid(b) + 0.3, mid(b))) };
             let best = mid(h) + s.body.map_or(0.0, |b| (mid(b) - mid(h)).clamp(-0.3, 0.3));
             let (lo, hi) = (h.1 + ROOM - HALF, h.0 - ROOM + HALF);
-            Some(if lo < hi { (t, lo, hi, best.clamp(lo, hi)) } else { (t, mid(h), mid(h), mid(h)) })
+            Some(if lo < hi { (t, lo, hi, best.clamp(lo, hi)) } else { (t, mid(h) - 0.3, mid(h) + 0.3, mid(h)) })
         })
         .collect();
     let mut out: Vec<(f64, f64)> = Vec::new();
@@ -387,55 +397,46 @@ pub fn aim(b: &Path, id: u64, clip: &Path, secs: f64, topic: &str, see: See) -> 
     }
     let list = shots(&pics, SHORT_FPS as f64);
     let topic = line(&json!(topic), 120);
-    let mut looks: Vec<(usize, f64, Pic, Spot)> = Vec::new();
+    let mut looks: Vec<(usize, f64, Pic)> = Vec::new();
     for (k, &(a, z)) in list.iter().enumerate() {
         for t in moments((a, z), (secs / 24.0).max(2.0), k == 0) {
-            if let Some(mut p) = Frames::open(b, clip, t.min(secs - 0.1).max(0.0), &fill(BIG.0, BIG.1, i.matrix), BIG, false, true).and_then(|mut f| f.next()) {
+            if let Some(p) = Frames::open(b, clip, t.min(secs - 0.1).max(0.0), &fill(BIG.0, BIG.1, i.matrix), BIG, false, true).and_then(|mut f| f.next()) {
+                looks.push((k, t, p));
+            }
+        }
+    }
+    // The AI sees every picture twice at the same time, once as it is and once mirrored, and neither answer knows the other.
+    let mut sheets = Vec::new();
+    for mirror in [false, true] {
+        for g in looks.chunks(PER_AIM) {
+            let pics = g.iter().enumerate().map(|(i, l)| {
+                let mut p = if mirror { mirrored(&l.2) } else { l.2.clone() };
                 ruler(&mut p);
-                looks.push((k, t, p, Spot::default()));
-            }
+                (i + 1, p)
+            });
+            sheets.push((pics.collect::<Vec<_>>(), ask_aim(&topic, g.len(), mirror)));
         }
     }
+    let half = sheets.len() / 2;
+    let (answers, error) = on_sheets(b, id, "The AI is looking where the animal is", (3.0, 11.0), (2, 8), &sheets, see);
+    let mut seen: Vec<[Option<Spot>; 2]> = vec![[None; 2]; looks.len()];
     let mut said = Vec::new();
-    // Shows the AI the given looks, a group to a sheet, and keeps what it says about them.
-    let mut ask = |looks: &mut Vec<(usize, f64, Pic, Spot)>, groups: &[(Vec<usize>, String)], what: &str, span: (f64, f64)| {
-        let sheets: Vec<_> = groups.iter().map(|(g, again)| (g.iter().enumerate().map(|(i, &q)| (i + 1, looks[q].2.clone())).collect(), ask_aim(&topic, g.len(), again))).collect();
-        let (answers, error) = on_sheets(b, id, what, span, (2, 5), &sheets, see);
-        for (n, answer) in answers {
-            for p in answer["pictures"].as_array().into_iter().flatten() {
-                let Some(&q) = (p["n"].as_u64().unwrap_or(0) as usize).checked_sub(1).and_then(|i| groups[n].0.get(i)) else { continue };
-                looks[q].3 = spot(p);
-                said.push(json!({"at": looks[q].1, "answer": p}));
-            }
-        }
-        error
-    };
-    let all: Vec<usize> = (0..looks.len()).collect();
-    let groups: Vec<_> = all.chunks(PER_AIM).map(|g| (g.to_vec(), String::new())).collect();
-    let error = ask(&mut looks, &groups, "The AI is looking where the animal is", (3.0, 8.0));
-    if error.is_empty() {
-        let mut again = Vec::new();
-        for k in 0..list.len() {
-            let of: Vec<usize> = all.iter().copied().filter(|&q| looks[q].0 == k).collect();
-            if doubtful(&of.iter().map(|&q| looks[q].3).collect::<Vec<_>>()) {
-                for g in of.chunks(PER_AIM) {
-                    let was: Vec<String> = g.iter().map(|&q| looks[q].3.head.map_or("none".into(), |h| format!("{:.1} to {:.1}", h.0, h.1))).collect();
-                    let why = format!("\n\
-                        These pictures are one shot of the film in order, so the animal and the camera move only a little from one to the next. A first look gave these heads: {}. They do not fit together, so some or all are wrong. Look at every picture afresh: find the eye and the snout first, then read the ruler.", was.join(", "));
-                    again.push((g.to_vec(), why));
-                }
-            }
-        }
-        // The first answers stay when this look fails.
-        if !again.is_empty() {
-            ask(&mut looks, &again, "The AI is looking a second time", (8.0, 11.0));
+    for (n, answer) in answers {
+        for p in answer["pictures"].as_array().into_iter().flatten() {
+            let Some(i) = (p["n"].as_u64().unwrap_or(0) as usize).checked_sub(1).filter(|&i| i < sheets[n].0.len()) else { continue };
+            let (q, mirror) = (n % half * PER_AIM + i, n >= half);
+            seen[q][mirror as usize] = Some(spot(p));
+            said.push(json!({"at": looks[q].1, "mirrored": mirror, "answer": p}));
         }
     }
+    // One answer about each picture is enough, so a failed second one is no reason for a note.
+    let error = if seen.iter().any(|s| s[0].is_none() && s[1].is_none()) { error } else { String::new() };
+    let spots: Vec<Spot> = seen.into_iter().map(|[a, m]| both(a, m)).collect();
     let out = list
         .iter()
         .enumerate()
         .map(|(k, &(from, to))| {
-            let of: Vec<(f64, Spot)> = looks.iter().filter(|l| l.0 == k).map(|l| (l.1, l.3)).collect();
+            let of: Vec<(f64, Spot)> = looks.iter().zip(&spots).filter(|(l, _)| l.0 == k).map(|(l, s)| (l.1, *s)).collect();
             let wide = of.iter().filter(|s| s.1.wide).count();
             json!({"from": from, "to": to, "wide": wide > 0 && wide * 2 >= of.len(), "at": path(&of).iter().map(|x| json!([x.0, x.1])).collect::<Vec<_>>()})
         })
@@ -711,10 +712,15 @@ mod tests {
         let opening = moments((0.0, 6.0), 2.0, true);
         assert!(opening.len() == 6 && opening[0] == 0.1 && (opening[5] - 5.85).abs() < 0.001, "{opening:?}");
         assert!(moments((0.0, 0.5), 2.0, true) == [0.25] && moments((0.0, 40.0), 2.0, true).len() == 20);
-        let odd = |all: &[Value]| doubtful(&all.iter().map(spot).collect::<Vec<_>>());
-        assert!(odd(&[json!({"head": [3.4, 5.4]}), json!({"head": [5.0, 7.0]})]) && odd(&[json!({"head": [3.0, 4.0], "eye": 5.0})]) && odd(&[json!({"head": [3.0, 4.0]}), json!({})]));
-        assert!(!odd(&[json!({"head": [3.0, 7.0]}), json!({"head": [1.6, 5.6]})]));
-        assert!(!odd(&[json!({"head": [3.0, 4.0], "eye": 3.5}), json!({"head": [3.5, 4.8]})]) && !odd(&[json!({"body": [1, 9]})]));
+        // Two answers about one picture: the middle of both, or the only one there is.
+        let s = |v: Value| Some(spot(&v));
+        let two = both(s(json!({"head": [3.0, 4.0], "body": [3.0, 8.0], "wide": true})), s(json!({"head": [5.0, 6.0]})));
+        assert!(two.head == Some((3.5, 4.5)) && two.body == Some((3.0, 8.0)) && two.wide, "{two:?}");
+        assert_eq!((both(None, s(json!({"head": [6.0, 8.0]}))).head, both(None, None).head), (Some((2.0, 4.0)), None));
+        let mut p = plain(BIG, 40);
+        (p.y[0], p.u[0]) = (200, 9);
+        let m = mirrored(&p);
+        assert_eq!((m.y[0], m.y[799], m.u[399], m.u[0]), (40, 200, 9, 128));
     }
 
     fn plain(size: (usize, usize), y: u8) -> Pic {
