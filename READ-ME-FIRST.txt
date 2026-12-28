@@ -1,8 +1,8 @@
-TERRA STUDIO 7.7.6 (Windows 10/11, 64-bit)
+TERRA STUDIO 7.8.0 (Windows 10/11, 64-bit)
 ==========================================
 
 INSTALL
-Easiest: double-click TerraStudio-Setup-7.7.6.exe, then Next and Install.
+Easiest: double-click TerraStudio-Setup-7.8.0.exe, then Next and Install.
 No admin rights needed. A "Terra Studio" shortcut appears in the Start
 Menu and on the desktop. Uninstall through Settings > Apps.
 Zip version (no install): click "Extract all" first; do not run
@@ -12,6 +12,17 @@ UPDATING
 Run the new installer, or extract the new zip and open TerraStudio.exe.
 If the old version is still running, the new one closes it. Your data and
 settings are kept (they live in %APPDATA%\TerraStudio).
+
+NEW IN 7.8.0
+- Title and thumbnail check (Make video > Title & thumbnail text). Before you
+  write the script it shows:
+  * How many people read about the subject on Wikipedia each month, beside
+    the subjects of your best videos.
+  * What YouTube already shows for that name (needs yt-dlp).
+  * Your title and thumbnail text beside your best videos, at about the size
+    on YouTube.
+  * What is weak and one better pair. You choose which one stays, and you can
+    put the earlier one back.
 
 NEW IN 7.7.6
 - Shorts and posts from one film (Social > Growth Planner > Find the best

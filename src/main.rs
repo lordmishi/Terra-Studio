@@ -19,6 +19,7 @@ use tiny_http::{Header, Method, Request, Response, Server};
 
 mod cli_ai;
 mod clip;
+mod demand;
 mod facebook;
 mod film;
 mod look;
@@ -2863,6 +2864,15 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                 Err((code, e)) => respond_json(req, code, json!({"error": e})),
             }
         }
+        (Method::Get, p) if p.starts_with("/api/ytthumb/") => match demand::thumb(dir, &p["/api/ytthumb/".len()..]) {
+            Some(b) => respond(req, 200, "image/jpeg", b),
+            None => respond_json(req, 404, json!({"error": "No picture."})),
+        },
+        // The title check: who looks for this subject, on Wikipedia and on YouTube.
+        (Method::Post, "/api/demand") => match read_json(&mut req, 16 * 1024).and_then(|v| demand::look(&v, now())) {
+            Ok(v) => respond_json(req, 200, v),
+            Err(e) => respond_json(req, 400, json!({"error": e})),
+        },
         (Method::Post, "/api/tools/run") => {
             // Finish film sends its labels and captions as pictures.
             let v = match read_json(&mut req, 48 * 1024 * 1024) {

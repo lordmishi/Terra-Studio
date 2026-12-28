@@ -75,6 +75,12 @@ const work = {
       weak: [{ quote: "The example beast weighed 400 kilograms", why: "A fact comes before anything happens." }],
       better: "Our ancestors heard it before they saw it. A roar in the dark, close to the river. Then the crack of bone.", check: ["Its jaws could crush bone in one bite"],
     },
+    pair: {
+      name: "Example Beast", sig: djb2("Example Beast: The Hunter That Ate Everything|IT ATE US"), at: at(-1), seen: at(-1), verdict: "weak", kept: false, used: false,
+      summary: "The threat is clear, but the title gives no size and the thumbnail repeats its idea.", weak: [{ part: "title", why: "It says it ate everything, which nobody can picture." }, { part: "thumbnail", why: "It says the same as the title." }],
+      better: { t: "Example Beast: The 400 kg Hunter at the Cave Door", x: "NO WAY OUT" }, check: ["It weighed 400 kilograms"], same: ["demo-other-0", "demo-other-1", "demo-other-2", "demo-other-3"],
+      found: ["Why the Example Beast Vanished", "Example Beast vs Cave Bear", "The Largest Hunter of the Ice Age", "Example Beast Documentary", "Example Beast Song"].map((t, i) => ({ id: `demo-other-${i}`, t, ch: `Other Channel ${i + 1}`, v: 420000 - i * 90000, s: 700 })),
+    },
   },
   // Its script was replaced: the title, opening, infographics and description belong to the older one.
   "demo-script": {
@@ -124,6 +130,8 @@ const last = {
     { s: 62.1, e: 101.4, say: "Something is breathing outside the cave. The example beast hunted at night, and people lived in its valley. How do we know? The marks are still on the bones.", top: "It hunted where people slept", name: "The beast outside the cave", cap: "The marks on the bones show who came first.", why: "A clear danger in the first line.", media: "demo/07 Upload/short-the-beast.mp4" },
     { s: 240, e: 268, say: "Its jaw closed with more force than a lion's. A bone found by the river was bitten in two.", top: "Stronger than a lion", name: "One bite was enough", cap: "The broken bone is in a museum today.", why: "A comparison everyone understands." },
   ] } },
+  _animals: Object.fromEntries(ANIMALS.map(n => [`${n}: The Predator That Ruled the Ice`, { g: "", n: [n] }])),
+  _readers: { "example beast": { title: "Example Beast", about: "Extinct predator", month: 42900, at: at(-1) }, "cave lion": { title: "Panthera spelaea", about: "Extinct big cat", month: 21400, at: at(-1) }, "dire wolf": { title: "Dire wolf", about: "Extinct canine", month: 88000, at: at(-1) }, "giant otter": { title: "", about: "", month: null, at: at(-1) } },
   _social_fb: { pageName: "Demo Page", followersNow: 1200, followersGoal: 10000 },
 };
 for (const k of Object.keys(last)) last[k] = { at: at(-0.2), data: last[k] };

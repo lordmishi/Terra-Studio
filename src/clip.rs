@@ -1505,7 +1505,7 @@ pub fn parse_yt_id(raw: &str) -> Option<String> {
 }
 
 /// yt-dlp without a console window.
-fn ytdlp() -> Result<Command, String> {
+pub fn ytdlp() -> Result<Command, String> {
     #[allow(unused_mut)]
     let mut c = Command::new(find_ytdlp().ok_or("yt-dlp is not installed yet. Run: winget install yt-dlp.yt-dlp")?);
     #[cfg(windows)]
