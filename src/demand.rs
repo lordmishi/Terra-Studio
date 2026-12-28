@@ -35,12 +35,20 @@ fn month_of(secs: u64) -> (u64, u64) {
     (yoe + era * 400 + u64::from(m <= 2), m)
 }
 
-/// The four whole months before this one, as the first and last hour that the page view service wants.
+/// The four whole months before this one, as the first and last day that the page view service wants.
+/// The last day has to be inside the last month: any day of this month would add this month as if it were whole.
 fn months(secs: u64) -> (String, String) {
     let (y, m) = month_of(secs);
     let n = y * 12 + m - 1;
-    let at = |n: u64| format!("{}{:02}0100", n / 12, n % 12 + 1);
-    (at(n - 4), at(n))
+    let at = |n: u64, day: u64| format!("{}{:02}{day:02}00", n / 12, n % 12 + 1);
+    let (y, m) = ((n - 1) / 12, (n - 1) % 12 + 1);
+    let days = match m {
+        2 if y % 4 == 0 && (y % 100 != 0 || y % 400 == 0) => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    (at(n - 4, 1), at(n - 1, days))
 }
 
 /// The article that a name leads to. A page that only lists meanings of the name says nothing about the subject.
@@ -101,16 +109,41 @@ fn videos(v: &Value) -> Vec<Value> {
         .collect()
 }
 
-/// In English, because YouTube otherwise translates titles into the language of the PC's country.
+/// The titles as their makers wrote them. The search translates them into the language of the PC's country.
+fn own_titles(found: &mut [Value]) {
+    let (a, share) = (agent(), found.len().div_ceil(4).max(1));
+    std::thread::scope(|s| {
+        for part in found.chunks_mut(share) {
+            let a = &a;
+            s.spawn(move || {
+                for v in part {
+                    let url = format!("https://www.youtube.com/oembed?format=json&url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3D{}", v["id"].as_str().unwrap_or(""));
+                    match a.get(&url).call() {
+                        Ok(r) => {
+                            if let Some(t) = r.into_json::<Value>().ok().as_ref().and_then(|j| j["title"].as_str()).filter(|t| !t.trim().is_empty()) {
+                                v["t"] = json!(t);
+                            }
+                        }
+                        // This one may not be shown elsewhere, so it keeps the title from the search.
+                        Err(ureq::Error::Status(..)) => {}
+                        Err(_) => return,
+                    }
+                }
+            });
+        }
+    });
+}
+
 fn on_youtube(name: &str) -> Result<Vec<Value>, String> {
     let out = crate::clip::ytdlp()?
-        .args(["--flat-playlist", "--no-warnings", "--socket-timeout", "15", "--retries", "1", "--extractor-args", "youtube:lang=en", "-J"])
+        .args(["--flat-playlist", "--no-warnings", "--socket-timeout", "15", "--retries", "1", "-J"])
         .arg(format!("ytsearch15:{name}"))
         .stdin(Stdio::null())
         .output()
         .map_err(|e| format!("Could not run yt-dlp: {e}"))?;
-    let found = videos(&serde_json::from_slice(&out.stdout).unwrap_or(Value::Null));
+    let mut found = videos(&serde_json::from_slice(&out.stdout).unwrap_or(Value::Null));
     if !found.is_empty() {
+        own_titles(&mut found);
         return Ok(found);
     }
     let err = String::from_utf8_lossy(&out.stderr);
@@ -170,9 +203,11 @@ mod tests {
     #[test]
     fn months_end_before_this_one() {
         // 28 December 2026, 1 January 2027 and 29 February 2028.
-        assert_eq!(months(1_798_416_000), ("2026080100".into(), "2026120100".into()));
-        assert_eq!(months(1_798_761_600), ("2026090100".into(), "2027010100".into()));
+        assert_eq!(months(1_798_416_000), ("2026080100".into(), "2026113000".into()));
+        assert_eq!(months(1_798_761_600), ("2026090100".into(), "2026123100".into()));
         assert_eq!(month_of(1_835_395_200), (2028, 2));
+        // 1 March 2028 comes after a leap day.
+        assert_eq!(months(1_835_481_600), ("2027110100".into(), "2028022900".into()));
     }
 
     #[test]
