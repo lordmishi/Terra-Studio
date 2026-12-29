@@ -4,13 +4,15 @@ A Windows desktop app (Rust) for documentary YouTube creators: topic and calenda
 
 > **Note:** Every screenshot below uses **synthetic sample data** (*Prehistory Sample Channel*). None of them contain private channel data or API keys.
 
-## Screens (v7.2.1)
+## Screens (v7.4.0)
 
-### Latest features (v7.0 – v7.2)
+### Latest features (v7.0 – v7.3)
+- **Finish film (Edit & Timeline):** One button turns the voice over and your pictures into the finished 1080p video. The AI looks at every picture, clip and infographic and puts each one on the sentence it fits. This PC then draws the camera moves, dissolves, names and titles, mixes music, ambience and effects under the voice at -14 LUFS, and saves captions, chapters and stock credits beside the film. Moments without a fitting picture are listed first, so nothing is dark by surprise.
 - **Fix for voice overs cut off mid-paragraph:** Joining MP3 chunks now strips ID3v2/ID3v1 headers and Xing/Info/VBRI metadata frames in every TTS engine. Gemini TTS chunks are now 900 characters, cut-off chunks are detected and retried automatically, and `silenceremove` is gentler (`-48dB` + `stop_silence=0.35s`).
 - **Pronunciation Dictionary (Settings → Voice over):** Rules (`Term = Phonetic`) are applied before text goes to ElevenLabs, Gemini TTS or VoiceStudio, without changing the script or subtitles.
 - **Audio patch per sentence or paragraph:** Re-voice one problem sentence or paragraph and splice it into the act file with FFmpeg, without redoing the whole act.
 - **ElevenLabs SFX Generator & Sound Library Preview:** Generate sound effects straight into the `Sound library` folder and play them in the Editing tab.
+- **Claude and Antigravity together:** Sign in to both with a button in Settings → AI connection. When one can't answer, the other does the work and the app says so. It never switches to a paid API by itself.
 - **Infographics page:** Describe the infographic you want, Claude makes it, and you save it as a picture, a video or a transparent overlay for Premiere.
 - **Manual upload:** Copy buttons for the title, description and tags in the Upload step; you upload the video yourself in YouTube Studio.
 - **Full Backup & Restore:** Export and import the profile, Studio data, calendar, AI results, pronunciation dictionary and voice preferences. API keys are never exported.
@@ -22,7 +24,7 @@ A Windows desktop app (Rust) for documentary YouTube creators: topic and calenda
 - **Flow batch (V1 Shot Coverage):** **Send Missing to Flow** sends prompts for every empty shot (up to 80 at a time) to Google Flow, and **Animate Hook** sends video prompts for the still images in the first 60 seconds.
 - **Hook pacing audit:** Shots in the first 60 seconds that run longer than 6 seconds and are still a picture or a gap are marked **Slow Hook**.
 - **Instagram auto-publish:** When you publish a Photo Card to Facebook with **Publish Now**, the same card can also go to the Instagram Business account linked to the Page.
-- **Burn-in captions:** The Rough Cut MP4 can have captions burned into the picture, for the full video or only the 60-second hook.
+- **Burn-in captions:** The finished film can have captions burned into the picture, for the full video or only the 60-second hook.
 - **KIE.ai removed:** Shot animation and video clips now go through Google Flow. Old settings that still name KIE.ai fall back to an available choice.
 
 ### Dashboard (Light & Dark Look)

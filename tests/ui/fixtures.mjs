@@ -123,6 +123,7 @@ export const API = {
   "/api/heartbeat": () => ({ ok: true }),
   "/api/skin": () => ({ ok: true }),
   "/api/config": () => config,
+  "/api/cli-signed": (_, body) => ({ signed_in: body?.who === "antigravity" }),
   "/api/data": () => data,
   "/api/last": method => (method === "GET" ? last : { ok: true }),
   "/api/mcp/status": () => ({ has_exe: true, antigravity: { configured: true }, claude_code: { configured: false }, claude_desktop: { configured: false, paths: [] } }),
