@@ -9,6 +9,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 const GRAPH_BASE: &str = "https://graph.facebook.com/v22.0";
+/// The version that can mark a post as made with AI, for Reels and for posts that are already there.
+const GRAPH_AI: &str = "https://graph.facebook.com/v27.0";
 const GRAPH_VIDEO: &str = "https://graph-video.facebook.com/v22.0";
 const MIN_SCHED_SECS: i64 = 600;
 const MAX_SCHED_SECS: i64 = 29 * 86_400;
@@ -57,6 +59,8 @@ pub struct PublishReq {
     pub scheduled_unix: Option<i64>,
     pub image_bytes: Option<(Vec<u8>, String, String)>,
     pub video_path: Option<PathBuf>,
+    /// Facebook shows realistic AI pictures without its AI label to followers only.
+    pub ai_label: bool,
 }
 
 fn agent() -> ureq::Agent {
@@ -677,7 +681,7 @@ pub fn publish(page_id: &str, page_token: &str, req: &PublishReq, now_unix: i64)
                 return Err("Reel file exceeds 512 MB limit.".into());
             }
             // Phase 1: start upload session
-            let start_url = format!("{GRAPH_BASE}/{}/video_reels", url_enc(pid));
+            let start_url = format!("{}/{}/video_reels", if req.ai_label { GRAPH_AI } else { GRAPH_BASE }, url_enc(pid));
             let start = graph_post_form(&start_url, &[("upload_phase", "start"), ("access_token", tok)])?;
             let video_id = start["video_id"]
                 .as_str()
@@ -725,11 +729,22 @@ pub fn publish(page_id: &str, page_token: &str, req: &PublishReq, now_unix: i64)
             if is_sched {
                 fin.push(("scheduled_publish_time", sched_str.as_str()));
             }
+            if req.ai_label {
+                fin.push(("is_ai_generated", "true"));
+            }
             let _ = graph_post_form(&start_url, &fin)?;
             video_id
         }
         other => return Err(format!("Unsupported Facebook post type: {other}")),
     };
+
+    // Only a Reel takes the label while it is made. Other posts get it right after.
+    let mut label_error = String::new();
+    if req.ai_label && req.kind != "reel" && !post_id.is_empty() {
+        if let Err(e) = graph_post_form(&format!("{GRAPH_AI}/{}", url_enc(&post_id)), &[("is_ai_generated", "true"), ("access_token", tok)]) {
+            label_error = e;
+        }
+    }
 
     let mut comment_id = String::new();
     let mut comment_error = String::new();
@@ -749,6 +764,7 @@ pub fn publish(page_id: &str, page_token: &str, req: &PublishReq, now_unix: i64)
         "scheduled_unix": req.scheduled_unix,
         "comment_id": comment_id,
         "comment_error": comment_error,
+        "label_error": label_error,
         "pending_comment": pending_comment
     }))
 }
@@ -776,8 +792,8 @@ fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
-/// Converts Meta UTC timestamp `"YYYY-MM-DDTHH:MM:SS+0000"` into `(WIB YYYY-MM-DD, nearest WIB slot)`.
-pub fn utc_iso_to_wib(created: &str) -> (String, String) {
+/// Turns Meta's UTC time `"YYYY-MM-DDTHH:MM:SS+0000"` into the date on the user's PC, which is `ahead` minutes before UTC, and the nearest hour of the planner.
+pub fn utc_iso_to_local(created: &str, ahead: i64) -> (String, String) {
     let fallback = ("1970-01-01".to_string(), "19:00".to_string());
     let parts: Vec<&str> = created.split('T').collect();
     if parts.len() < 2 {
@@ -790,15 +806,15 @@ pub fn utc_iso_to_wib(created: &str) -> (String, String) {
         return fallback;
     }
     let day = days_from_civil(ymd[0], ymd[1] as u32, ymd[2] as u32);
-    let wib_secs = day * 86_400 + hms[0] * 3600 + hms.get(1).copied().unwrap_or(0) * 60 + 7 * 3600;
-    let wib_day = wib_secs.div_euclid(86_400);
-    let wib_hour = (wib_secs.rem_euclid(86_400) / 3600) as i64;
-    let (y, m, d) = civil_from_days(wib_day);
+    let secs = day * 86_400 + hms[0] * 3600 + hms.get(1).copied().unwrap_or(0) * 60 + ahead * 60;
+    let local_day = secs.div_euclid(86_400);
+    let hour = (secs.rem_euclid(86_400) / 3600) as i64;
+    let (y, m, d) = civil_from_days(local_day);
     let date = format!("{y:04}-{m:02}-{d:02}");
     let slots = [7_i64, 10, 15, 19, 21, 23];
     let best = slots
         .iter()
-        .min_by_key(|&&s| (s - wib_hour).abs())
+        .min_by_key(|&&s| (s - hour).abs())
         .copied()
         .unwrap_or(19);
     (date, format!("{best:02}:00"))
@@ -817,7 +833,7 @@ fn infer_pillar(title: &str) -> &'static str {
     }
 }
 
-pub fn normalize_insights_posts(posts_data: &[Value]) -> Vec<Value> {
+pub fn normalize_insights_posts(posts_data: &[Value], ahead: i64) -> Vec<Value> {
     posts_data
         .iter()
         .filter_map(|p| {
@@ -836,7 +852,7 @@ pub fn normalize_insights_posts(posts_data: &[Value]) -> Vec<Value> {
                 .take(120)
                 .collect();
             let title = if title.is_empty() { "Facebook Post".to_string() } else { title };
-            let (date, time_wib) = utc_iso_to_wib(p["created_time"].as_str().unwrap_or(""));
+            let (date, time) = utc_iso_to_local(p["created_time"].as_str().unwrap_or(""), ahead);
             let perm = p["permalink_url"].as_str().unwrap_or("").to_lowercase();
             let format = if perm.contains("/reel/") {
                 "Reel 9:16"
@@ -877,7 +893,7 @@ pub fn normalize_insights_posts(posts_data: &[Value]) -> Vec<Value> {
                 "id": format!("fb_{}", fb_id.replace('_', "")),
                 "fbPostId": fb_id,
                 "date": date,
-                "timeWib": time_wib,
+                "timeWib": time,
                 "platform": "Facebook",
                 "format": format,
                 "pillar": infer_pillar(&title),
@@ -944,7 +960,8 @@ pub fn sync_post_field_tiers() -> &'static [(&'static str, &'static str, &'stati
     ]
 }
 
-pub fn sync_insights(page_id: &str, page_token: &str) -> Result<Value, String> {
+/// `ahead` is how many minutes the user's PC is ahead of UTC.
+pub fn sync_insights(page_id: &str, page_token: &str, ahead: i64) -> Result<Value, String> {
     let pid = page_id.trim();
     let tok = ensure_page_token(pid, page_token)?;
     let page_url = format!(
@@ -1002,7 +1019,7 @@ pub fn sync_insights(page_id: &str, page_token: &str) -> Result<Value, String> {
     };
 
     let arr = posts_json["data"].as_array().map(|v| v.as_slice()).unwrap_or(&[]);
-    let logs = normalize_insights_posts(arr);
+    let logs = normalize_insights_posts(arr, ahead);
 
     Ok(json!({
         "ok": true,
@@ -1055,13 +1072,14 @@ mod tests {
     }
 
     #[test]
-    fn utc_to_wib_date_and_slot() {
-        // 18:15 UTC = 01:15 next day WIB -> date rolls over and nearest slot is 07:00
-        let (d, s) = utc_iso_to_wib("2026-12-08T18:15:00+0000");
+    fn utc_to_local_date_and_hour() {
+        // 18:15 UTC is 01:15 the next day at UTC+7, and the nearest hour is 07:00.
+        let (d, s) = utc_iso_to_local("2026-12-08T18:15:00+0000", 420);
         assert_eq!(d, "2026-12-09");
         assert_eq!(s, "07:00");
-        // 14:10 UTC = 21:10 WIB -> exact prime slot 21:00
-        let (d2, s2) = utc_iso_to_wib("2026-12-14T14:10:00+0000");
+        assert_eq!(utc_iso_to_local("2026-12-08T04:15:00+0000", -300), ("2026-12-07".into(), "23:00".into()));
+        // 14:10 UTC is 21:10 at UTC+7.
+        let (d2, s2) = utc_iso_to_local("2026-12-14T14:10:00+0000", 420);
         assert_eq!(d2, "2026-12-14");
         assert_eq!(s2, "21:00");
     }
@@ -1070,14 +1088,14 @@ mod tests {
     fn normalize_insights_posts_handles_missing_metrics_honestly() {
         let posts = vec![json!({
             "id": "123_456",
-            "message": "Enhydriodon 440 lb Giant Otter\nMore details",
+            "message": "Smilodon bite force\nMore details",
             "created_time": "2026-12-14T12:00:00+0000",
             "permalink_url": "https://www.facebook.com/reel/999",
             "shares": {"count": 14},
             "reactions": {"summary": {"total_count": 88}},
             "comments": {"summary": {"total_count": 9}}
         })];
-        let norm = normalize_insights_posts(&posts);
+        let norm = normalize_insights_posts(&posts, 420);
         assert_eq!(norm.len(), 1);
         assert_eq!(norm[0]["platform"], "Facebook");
         assert_eq!(norm[0]["format"], "Reel 9:16");
@@ -1092,7 +1110,7 @@ mod tests {
     fn normalize_insights_posts_reads_v22_post_media_view() {
         let posts = vec![json!({
             "id": "555_777",
-            "message": "Sarkastodon Bone Crusher",
+            "message": "Arctodus on the move",
             "created_time": "2026-12-16T12:00:00+0000",
             "permalink_url": "https://www.facebook.com/reel/555",
             "insights": {
@@ -1102,7 +1120,7 @@ mod tests {
                 ]
             }
         })];
-        let norm = normalize_insights_posts(&posts);
+        let norm = normalize_insights_posts(&posts, 420);
         assert_eq!(norm.len(), 1);
         assert_eq!(norm[0]["impressions"], 1840);
         assert_eq!(norm[0]["views"], 1840);
@@ -1131,7 +1149,7 @@ mod tests {
             "permalink_url": "https://www.facebook.com/reel/999888",
             "views": 3120
         })];
-        let norm = normalize_insights_posts(&reels);
+        let norm = normalize_insights_posts(&reels, 420);
         assert_eq!(norm.len(), 1);
         assert_eq!(norm[0]["title"], "Giant Otter Ambush #shorts");
         assert_eq!(norm[0]["format"], "Reel 9:16");

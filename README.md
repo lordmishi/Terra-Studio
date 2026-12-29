@@ -4,14 +4,20 @@ A Windows desktop app (Rust) for documentary YouTube creators: topic and calenda
 
 > **Note:** Every screenshot below uses **synthetic sample data** (*Prehistory Sample Channel*). None of them contain private channel data or API keys.
 
-## Screens (v7.4.0)
+## Screens (v7.8.0)
 
-### Latest features (v7.0 – v7.3)
+### Latest features (v7.0 – v7.7)
+- **Shorts and posts from one film (Social → Growth Planner):** AI reads everything that is said in a finished film or a published YouTube video and picks up to 5 parts that work on their own. The app cuts them on whole sentences, 18 to 58 seconds. The AI looks where the animal is in every shot, so it stays in the upright picture. Each Short ends with a line that leads to the full film, and is added to the planner for YouTube Shorts and for Facebook, with its file, caption and first comment. Photo card facts and a question come from the same reading. This replaces the 7-day pack and the promo pack, which used fixed texts.
+- **Facebook AI label:** Posts from the app can carry Facebook's AI label. Since December 2026 Facebook does not recommend realistic AI pictures and videos without it. The monetization page now shows Facebook's own rules for earning.
+- **Picture check (Edit & Timeline):** AI looks at every picture and clip for wrong animals, broken bodies, misspelled text and pictures that do not fit with the others. The app finds repeats itself.
+- **Title and thumbnail check (Title step):** Before the script is written, shows how many people read about the subject on Wikipedia and what YouTube already shows for it, puts the pair beside the channel's best videos, and offers one better pair to use or leave.
+- **Opening coach (Hook step):** Compares the start of the script with the channel's most watched videos before recording: how many people still watch after 15, 30 and 60 seconds, what was said there, what is weak, and one better opening to use or leave.
 - **Finish film (Edit & Timeline):** One button turns the voice over and your pictures into the finished 1080p video. The AI looks at every picture, clip and infographic and puts each one on the sentence it fits. This PC then draws the camera moves, dissolves, names and titles, mixes music, ambience and effects under the voice at -14 LUFS, and saves captions, chapters and stock credits beside the film. Moments without a fitting picture are listed first, so nothing is dark by surprise.
 - **Fix for voice overs cut off mid-paragraph:** Joining MP3 chunks now strips ID3v2/ID3v1 headers and Xing/Info/VBRI metadata frames in every TTS engine. Gemini TTS chunks are now 900 characters, cut-off chunks are detected and retried automatically, and `silenceremove` is gentler (`-48dB` + `stop_silence=0.35s`).
 - **Pronunciation Dictionary (Settings → Voice over):** Rules (`Term = Phonetic`) are applied before text goes to ElevenLabs, Gemini TTS or VoiceStudio, without changing the script or subtitles.
 - **Audio patch per sentence or paragraph:** Re-voice one problem sentence or paragraph and splice it into the act file with FFmpeg, without redoing the whole act.
 - **ElevenLabs SFX Generator & Sound Library Preview:** Generate sound effects straight into the `Sound library` folder and play them in the Editing tab.
+- **Picture check:** Before Finish film, Claude or Antigravity looks at every picture and clip for wrong animals, broken bodies and misspelled text, and the app finds repeats. You make a new one, take it out or keep it.
 - **Claude and Antigravity together:** Sign in to both with a button in Settings → AI connection. When one can't answer, the other does the work and the app says so. It never switches to a paid API by itself.
 - **Infographics page:** Describe the infographic you want, Claude makes it, and you save it as a picture, a video or a transparent overlay for Premiere.
 - **Manual upload:** Copy buttons for the title, description and tags in the Upload step; you upload the video yourself in YouTube Studio.

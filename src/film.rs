@@ -16,7 +16,7 @@ use std::sync::Mutex;
 const W: usize = 1920;
 const H: usize = 1080;
 /// The AI clips are 24 fps, so the film is too.
-const FPS: usize = 24;
+pub(crate) const FPS: usize = 24;
 /// Frames one shot takes to melt into the next.
 const MELT: usize = 9;
 /// Stills are kept larger than the frame, so a slow zoom stays sharp.
@@ -185,8 +185,8 @@ fn dim(p: &mut Pic, k: u32) {
 // Reading sources
 
 pub(crate) struct Info {
-    w: usize,
-    h: usize,
+    pub w: usize,
+    pub h: usize,
     /// What FFmpeg must be told about the colours, for files that do not say it themselves.
     pub matrix: &'static str,
     alpha: bool,
@@ -220,16 +220,25 @@ pub(crate) struct Frames {
 
 impl Frames {
     pub fn open(b: &Path, f: &Path, from: f64, vf: &str, size: (usize, usize), alpha: bool, still: bool) -> Option<Frames> {
+        Frames::run(b, f, from, vf, size, alpha, if still { None } else { Some(FPS as usize) })
+    }
+
+    /// All pictures of a video at another speed than the film's.
+    pub fn at_speed(b: &Path, f: &Path, vf: &str, size: (usize, usize), fps: usize) -> Option<Frames> {
+        Frames::run(b, f, 0.0, vf, size, false, Some(fps))
+    }
+
+    /// Without `fps` it hands over one picture.
+    fn run(b: &Path, f: &Path, from: f64, vf: &str, size: (usize, usize), alpha: bool, fps: Option<usize>) -> Option<Frames> {
         let mut cmd = ff(b, "ffmpeg");
         if from > 0.0 {
             cmd.args(["-ss", &format!("{from:.4}")]);
         }
         cmd.args(["-threads", "2", "-i"]).arg(f).args(["-an", "-sn", "-map", "0:v:0", "-vf", vf]);
-        if still {
-            cmd.args(["-frames:v", "1"]);
-        } else {
-            cmd.args(["-r", &FPS.to_string()]);
-        }
+        match fps {
+            Some(n) => cmd.args(["-r", &n.to_string()]),
+            None => cmd.args(["-frames:v", "1"]),
+        };
         cmd.args(["-pix_fmt", if alpha { "yuva420p" } else { "yuv420p" }, "-c:v", "rawvideo", "-f", "image2pipe", "-"]);
         let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
         let out = child.stdout.take()?;
@@ -249,8 +258,9 @@ impl Drop for Frames {
 }
 
 /// Scales to fill `w` x `h`, keeping a little more of the top, where heads are.
+/// The even size in between matters: the clip maker's FFmpeg can crash on a picture with an odd height or width.
 pub(crate) fn fill(w: usize, h: usize, matrix: &str) -> String {
-    format!("scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos:out_color_matrix=bt709:out_range=tv{matrix},crop={w}:{h}:(iw-ow)/2:(ih-oh)*0.4")
+    format!("scale={w}:{h}:force_original_aspect_ratio=increase:force_divisible_by=2:flags=lanczos:out_color_matrix=bt709:out_range=tv{matrix},crop={w}:{h}:(iw-ow)/2:(ih-oh)*0.4")
 }
 
 /// A still at working size. A tall or square one stands in full on a soft, dark copy of itself.
@@ -558,12 +568,40 @@ fn key(plan: &Plan, k: usize) -> String {
 // Sound
 
 /// A sound file as 48 kHz stereo.
-fn sound(b: &Path, f: &Path) -> Result<Vec<f32>, String> {
+pub(crate) fn sound(b: &Path, f: &Path) -> Result<Vec<f32>, String> {
     let mut cmd = ff(b, "ffmpeg");
     cmd.arg("-i").arg(f).args(["-vn", "-ac", "2", "-ar", &RATE.to_string(), "-c:a", "pcm_s16le", "-f", "wav", "-"]);
     let out = cmd.stdin(Stdio::null()).stderr(Stdio::null()).output().map_err(|e| e.to_string())?.stdout;
     let at = out.windows(4).take(4096).position(|w| w == b"data").ok_or_else(|| format!("{} could not be read.", f.file_name().unwrap_or_default().to_string_lossy()))? + 8;
     Ok(out.get(at..).unwrap_or_default().chunks_exact(4).flat_map(|c| [i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0, i16::from_le_bytes([c[2], c[3]]) as f32 / 32768.0]).collect())
+}
+
+/// Shortens every pause of 0.65 s or longer to 0.35 s. The cut is in the middle of the pause, so words keep their edges.
+pub(crate) fn tighten(x: &[f32]) -> Vec<f32> {
+    const HOP: usize = RATE / 100;
+    let quiet: Vec<bool> = x.chunks(HOP * 2).map(|w| w.iter().all(|s| s.abs() < 0.004)).collect();
+    let (mut out, mut i) = (Vec::with_capacity(x.len()), 0);
+    while i < quiet.len() {
+        let run = quiet[i..].iter().take_while(|q| **q == quiet[i]).count();
+        let part = &x[i * HOP * 2..((i + run) * HOP * 2).min(x.len())];
+        if quiet[i] && run >= 65 {
+            out.extend_from_slice(&part[..17 * HOP * 2]);
+            out.extend_from_slice(&part[part.len() - 18 * HOP * 2..]);
+        } else {
+            out.extend_from_slice(part);
+        }
+        i += run;
+    }
+    out
+}
+
+/// Writes 48 kHz stereo sound as a WAV file.
+pub(crate) fn wav(to: &mut impl Write, all: &[f32]) -> std::io::Result<()> {
+    let bytes = (all.len() * 2) as u32;
+    let head = [&b"RIFF"[..], &(bytes + 36).to_le_bytes(), b"WAVEfmt ", &16u32.to_le_bytes(), &1u16.to_le_bytes(), &2u16.to_le_bytes(), &(RATE as u32).to_le_bytes(), &(RATE as u32 * 4).to_le_bytes(), &4u16.to_le_bytes(), &16u16.to_le_bytes(), b"data", &bytes.to_le_bytes()].concat();
+    to.write_all(&head)?;
+    all.iter().try_for_each(|s| to.write_all(&((s * 32767.0).round() as i16).to_le_bytes()))?;
+    to.flush()
 }
 
 /// Loudness in LUFS (ITU-R BS.1770): K-weighted, 400 ms blocks, quiet parts left out. None for silence.
@@ -752,9 +790,7 @@ fn mix(b: &Path, narr: &Path, lib: &Path, v: &Value, frames: usize, out: &Path) 
     cmd.args(["-y", "-f", "wav", "-i", "-", "-c:a", "aac", "-b:a", "256k"]).arg(out);
     let mut enc = cmd.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e| format!("The sound encoder did not start: {e}"))?;
     let mut to = std::io::BufWriter::new(enc.stdin.take().ok_or("The sound encoder did not start.")?);
-    let bytes = (all.len() * 2) as u32;
-    let head = [&b"RIFF"[..], &(bytes + 36).to_le_bytes(), b"WAVEfmt ", &16u32.to_le_bytes(), &1u16.to_le_bytes(), &2u16.to_le_bytes(), &(RATE as u32).to_le_bytes(), &(RATE as u32 * 4).to_le_bytes(), &4u16.to_le_bytes(), &16u16.to_le_bytes(), b"data", &bytes.to_le_bytes()].concat();
-    let sent = to.write_all(&head).and_then(|_| all.iter().try_for_each(|s| to.write_all(&((s * 32767.0).round() as i16).to_le_bytes()))).and_then(|_| to.flush());
+    let sent = wav(&mut to, &all);
     drop(to);
     if sent.is_ok() && enc.wait().is_ok_and(|s| s.success()) { Ok((used, failed)) } else { Err("The sound could not be saved. Check that the disk has free space.".into()) }
 }
@@ -901,6 +937,17 @@ mod tests {
     fn tone(secs: f64, level: f32) -> Vec<f32> {
         let n = (secs * RATE as f64) as usize;
         (0..n).flat_map(|i| [(i as f32 * 997.0 * std::f32::consts::TAU / RATE as f32).sin() * level; 2]).collect()
+    }
+
+    #[test]
+    fn tighten_shortens_long_pauses_only() {
+        let part = |secs: f64, v: f32| vec![v; (secs * RATE as f64) as usize * 2];
+        let x = [part(1.0, 0.5), part(2.0, 0.001), part(1.0, -0.5), part(0.5, 0.0), part(1.0, 0.5)].concat();
+        let y = tighten(&x);
+        // Two seconds become 0.35 s, half a second stays, and every spoken sample is kept.
+        assert_eq!(y.len(), x.len() - part(1.65, 0.0).len());
+        assert_eq!(y.iter().filter(|s| s.abs() > 0.4).count(), x.iter().filter(|s| s.abs() > 0.4).count());
+        assert!(tighten(&[]).is_empty());
     }
 
     #[test]

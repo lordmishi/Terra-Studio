@@ -13,6 +13,7 @@ const videos = [
     id: `demo-video-${i}`, t: `${name}: The Predator That Ruled the Ice`, d: day(-300 + i * 30), dur: 620 + i * 25,
     v: 48000 - i * 4300, h: (48000 - i * 4300) * (0.09 - i * 0.006), s: 420 - i * 38, rev: 900000 - i * 80000,
     imp: 700000 - i * 60000, ctr: 7.4 - i * 0.5, ret30: 72 - i * 2, ret50: 41 - i,
+    open: [6, 12, 18, 30, 60, 90].map((s, n) => [s, 101 - i * 3 - n * 7]),
   })),
   { id: "demo-short", t: "How Heavy Was a Cave Lion?", d: day(-4), dur: 42, v: 3100, h: 22, s: 11, rev: 0, imp: 9000, ctr: 3.1 },
 ];
@@ -21,9 +22,13 @@ const days = Array.from({ length: 200 }, (_, i) => [day(i - 201), 700 + ((i * 13
 const data = {
   videos, daily: days, daily_full: days.map(([d, v]) => [d, v, v * 0.07, 3, v * 18]),
   totals: { views: 285000, hours: 18400, subs: 2310, revenue: 5400000, imp: 4300000, ctr: 5.2 },
-  currency: "IDR", range: `${days[0][0]} sampai ${days.at(-1)[0]}`, imported_at: at(-1), source: "youtube-api",
+  currency: "USD", range: `${days[0][0]} to ${days.at(-1)[0]}`, imported_at: at(-1), source: "youtube-api",
   geo: [{ name: "United States", views: 120000, hours: 8000, rev: 3400000, imp: 0, ctr: null }, { name: "Indonesia", views: 30000, hours: 1500, rev: 200000, imp: 0, ctr: null }],
   traffic: [{ name: "Browse features", views: 160000, hours: 9000, rev: 0, imp: 2e6, ctr: 5.4 }, { name: "Suggested videos", views: 80000, hours: 5000, rev: 0, imp: 1e6, ctr: 4.2 }],
+  sources: {
+    recent: { from: day(-90), to: day(-1), rows: [["SUBSCRIBER", 3000, 4200], ["YT_SEARCH", 2000, 3000], ["RELATED_VIDEO", 900, 1100], ["ADVERTISING", 500, 150], ["SHORTS", 4000, 700]] },
+    before: { from: day(-600), to: day(-91), rows: [["SUBSCRIBER", 160000, 430000], ["RELATED_VIDEO", 80000, 220000], ["YT_SEARCH", 40000, 90000]] },
+  },
   age: { headers: ["Viewer age", "Views (%)"], rows: [["25 to 34", "38"], ["35 to 44", "27"]] },
 };
 
@@ -65,6 +70,24 @@ const work = {
     },
     flowThumb: { at: at(-1), list: [{ name: "Face to face", text: "IT ATE US", composition: "One animal, facing the viewer.", why: "The threat is clear.", prompt: "A giant predator at dusk, 16:9" }] },
     pub: { t60: true },
+    coach: {
+      sig: djb2(acts[0].text), at: at(-1), verdict: "weak", summary: "It opens with a number instead of the danger your best videos start with.", kept: false,
+      weak: [{ quote: "The example beast weighed 400 kilograms", why: "A fact comes before anything happens." }],
+      better: "Our ancestors heard it before they saw it. A roar in the dark, close to the river. Then the crack of bone.", check: ["Its jaws could crush bone in one bite"],
+    },
+    pair: {
+      name: "Example Beast", sig: djb2("Example Beast: The Hunter That Ate Everything|IT ATE US"), at: at(-1), seen: at(-1), verdict: "weak", kept: false, used: false,
+      summary: "The threat is clear, but the title gives no size and the thumbnail repeats its idea.", weak: [{ part: "title", why: "It says it ate everything, which nobody can picture." }, { part: "thumbnail", why: "It says the same as the title." }],
+      better: { t: "Example Beast: The 400 kg Hunter at the Cave Door", x: "NO WAY OUT" }, check: ["It weighed 400 kilograms"], same: ["demo-other-0", "demo-other-1", "demo-other-2", "demo-other-3"],
+      found: ["Why the Example Beast Vanished", "Example Beast vs Cave Bear", "The Largest Hunter of the Ice Age", "Example Beast Documentary", "Example Beast Song"].map((t, i) => ({ id: `demo-other-${i}`, t, ch: `Other Channel ${i + 1}`, v: 420000 - i * 90000, s: 700 })),
+    },
+  },
+  // Its script was replaced: the title, opening, infographics and description belong to the older one.
+  "demo-script": {
+    topic: "Terror Bird", folder: "2026-06-26 Terror Bird", pick: "Terror Bird: A Three Meter Nightmare", thumb: "RUN OR DIE", at: { topic: at(-9), titles: at(-9), hook: at(-9) },
+    hook: "Three meters of muscle step out of the grass. The bird cannot fly, and it does not need to. One kick breaks the back of its prey before the herd has even turned to run.",
+    briefs: { sig: "older", at: at(-9), list: [{ kind: "number", title: "Three meters tall", detail: "Count up to three meters.", seconds: 5, quote: "Three meters of muscle step out of the grass." }] },
+    seo: { at: at(-9), titles: [], description: "A bird that hunted horses.", hashtags: [], tags: ["terror bird"] },
   },
   "demo-idea": { topic: "Dire Wolf", folder: "2026-06-22 Dire Wolf" },
 };
@@ -82,6 +105,7 @@ const last = {
     title: "Example Beast", cold_open: "Something is breathing outside the cave.", flow_style: "Dark natural light", visuals: ["Frozen river", "Cave mouth"], fact_check: ["Body mass estimate"],
     acts: acts.map((a, i) => ({ name: a.act, words: 1200 + i * 200, beats: ["Show the size", "Show the hunt"], open_loop: "What stopped it?", flow_prompts: ["The beast runs along the river", "The beast roars at night"] })),
   },
+  "n:demo-script": { title: "The Bird That Replaced the Wolf", planId: "demo-script", narration: [{ act: "Act 1", text: "A bird is watching the camp. It stands as tall as a person, and its beak is as long as a horse's skull. For 40 million years nothing on this continent could outrun it. Then the wolves came north. Which one of them had to go?" }] },
   ideas: {
     want: 3, ideas: [
       { title: "Megalania: The Lizard That Hunted People", subject: "Giant monitor", genus: "Megalania", names: ["megalania"], mammal: false, predator: true, threat: true, size: false, hook: "It waited in the grass.", why: "A clear threat angle." },
@@ -102,6 +126,12 @@ const last = {
     ...social(0, i % 3 ? "Facebook" : "TikTok", i % 2 ? "Photo Card 4:5" : "Reel 9:16", i % 2 ? "Size Scale" : "Predator vs Human"), id: `demo-log-${i}`, postId: null, date: day(-i * 2 - 1),
     impressions: 9000 + i * 700, views: 6000 + i * 500, reachNonFollower: 5000, hook3sPct: 61, watch50Pct: 38, watch100Pct: 17, avgWatchSec: 14, saves: 40, shares: 32, likes: 410, comments: 25, netFollowers: 12,
   })),
+  _cuts: { [MAIN]: { id: MAIN, folder: "demo", yt: "", file: "film.mp4", title: "Example Beast", topic: "Example Beast", at: 1, question: "It had a stronger bite than a lion, but did it hunt alone?", cards: [{ headline: "400 KILOGRAMS", fact: "The example beast weighed as much as a horse.", caption: "One leg bone gives the weight." }], parts: [
+    { s: 62.1, e: 101.4, say: "Something is breathing outside the cave. The example beast hunted at night, and people lived in its valley. How do we know? The marks are still on the bones.", top: "It hunted where people slept", name: "The beast outside the cave", cap: "The marks on the bones show who came first.", why: "A clear danger in the first line.", media: "demo/07 Upload/short-the-beast.mp4" },
+    { s: 240, e: 268, say: "Its jaw closed with more force than a lion's. A bone found by the river was bitten in two.", top: "Stronger than a lion", name: "One bite was enough", cap: "The broken bone is in a museum today.", why: "A comparison everyone understands." },
+  ] } },
+  _animals: Object.fromEntries(ANIMALS.map(n => [`${n}: The Predator That Ruled the Ice`, { g: "", n: [n] }])),
+  _readers: { "example beast": { title: "Example Beast", about: "Extinct predator", month: 42900, at: at(-1) }, "cave lion": { title: "Panthera spelaea", about: "Extinct big cat", month: 21400, at: at(-1) }, "dire wolf": { title: "Dire wolf", about: "Extinct canine", month: 88000, at: at(-1) }, "giant otter": { title: "", about: "", month: null, at: at(-1) } },
   _social_fb: { pageName: "Demo Page", followersNow: 1200, followersGoal: 10000 },
 };
 for (const k of Object.keys(last)) last[k] = { at: at(-0.2), data: last[k] };

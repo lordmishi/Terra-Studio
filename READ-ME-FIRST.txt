@@ -1,8 +1,8 @@
-TERRA STUDIO 7.4.0 (Windows 10/11, 64-bit)
+TERRA STUDIO 7.8.0 (Windows 10/11, 64-bit)
 ==========================================
 
 INSTALL
-Easiest: double-click TerraStudio-Setup-7.4.0.exe, then Next and Install.
+Easiest: double-click TerraStudio-Setup-7.8.0.exe, then Next and Install.
 No admin rights needed. A "Terra Studio" shortcut appears in the Start
 Menu and on the desktop. Uninstall through Settings > Apps.
 Zip version (no install): click "Extract all" first; do not run
@@ -12,6 +12,79 @@ UPDATING
 Run the new installer, or extract the new zip and open TerraStudio.exe.
 If the old version is still running, the new one closes it. Your data and
 settings are kept (they live in %APPDATA%\TerraStudio).
+
+NEW IN 7.8.0
+- Title and thumbnail check (Make video > Title & thumbnail text). Before you
+  write the script it shows:
+  * How many people read about the subject on Wikipedia each month, beside
+    the subjects of your best videos.
+  * What YouTube already shows for that name (needs yt-dlp).
+  * Your title and thumbnail text beside your best videos, at about the size
+    on YouTube.
+  * What is weak and one better pair. You choose which one stays, and you can
+    put the earlier one back.
+
+NEW IN 7.7.6
+- Shorts and posts from one film (Social > Growth Planner > Find the best
+  parts). Replaces the 7-day pack and the promo pack.
+  * Works with a finished film and with your published YouTube videos, the
+    most watched ones first. Published videos need yt-dlp and captions.
+  * AI picks up to 5 parts that make sense on their own. The app cuts them
+    on whole sentences, 18 to 58 seconds. Change the words, then Make Short.
+  * Every Short ends with a line that leads to the full film, and is added
+    to the planner twice: for YouTube Shorts and for Facebook.
+  * On YouTube, choose the full film under Related video after the upload.
+    YouTube lets you do this only in YouTube Studio.
+  * On Facebook the first comment gets the link to the film once it is
+    public. For a scheduled post, press Send First Comment when it is live.
+  * AI looks where the animal is in every shot, so it stays in the upright
+    picture. Maps and comparisons are shown in full. Without an AI that can
+    look at pictures, a Short shows the middle.
+  * AI looks at every picture twice at the same time, once mirrored, and the
+    app uses the middle of both answers. The opening is looked at about
+    every second, and a close-up keeps the picture still.
+- Facebook's AI label: on by default when you post from the app. Since
+  December 2026 Facebook shows realistic AI pictures and videos without it
+  only to people who already follow the Page.
+- FB Monetization Goal shows Facebook's own rules instead of a percentage.
+- Times in the social planner and "best time to post" now follow the time
+  zone of your PC, with the time in New York beside it.
+- Choose the currency for revenue in Settings > Channel profile. Without a
+  choice the app keeps the currency of your data so far, else US dollars.
+- Fixed: a TikTok post opened with an empty Platform field.
+- Fixed: captions broke rare words into pieces and got names wrong, a Short
+  could lose its title, and a pasted YouTube link could be
+  ignored.
+
+NEW IN 7.6.3
+- Check pictures (Edit & Timeline > V1 Shot Coverage) replaces Audit Visuals.
+  * Claude or Antigravity looks at every picture and clip, with the words the
+    viewer hears at that moment: wrong animal, broken body, modern things,
+    misspelled text, a clip that changes shape. No Gemini key needed.
+  * Writing on cards, pages and signs is read a second time, much larger.
+  * The pictures of the main animal are compared, so one with another tail or
+    build stands out.
+  * The app itself finds repeats, also a mirrored or darker copy.
+  * For each mistake: make a new picture, take it out, or keep it.
+  * Checked pictures are remembered; only new ones are looked at next time.
+- Fixed: the film maker could skip a picture whose size did not divide evenly.
+
+NEW IN 7.5.1
+- Opening coach (Make video > Hook): compares the start of your video with
+  your most watched videos, before you record.
+  * Shows how many people still watch after 15, 30 and 60 seconds, in your
+    best and in your newest videos. Press Update Studio data once first.
+  * Says what is weak and writes one better opening beside yours. Use it or
+    keep yours; your earlier opening can be put back.
+  * Reads what you said in those videos from their YouTube captions, once
+    per video. This needs yt-dlp, like Make Short from YouTube.
+- Analytics shows where your viewers come from in the last 90 days and
+  before, and how long viewers from each place stay.
+- When a new script comes in from Claude, the app lists what was made for
+  the older one: title, opening, infographics and description.
+- Claude can now read your newest click numbers and how many people still
+  watch after 30 seconds.
+- Fixed: "tighten" in Level the voice stopped with an error.
 
 NEW IN 7.4.0
 - Claude and Antigravity work together (Settings > AI connection):

@@ -47,8 +47,11 @@ fn video_row(v: &Value) -> Value {
         "published": v["d"],
         "minutes": (dur / 6.0).round() / 10.0,
         "views": views,
-        "ctr_percent": v["ctr"],
-        "impressions": v["imp"],
+        // A Studio export covers the video's whole life; YouTube's daily reports only the last 30 to 60 days.
+        "ctr_percent": if v["ctr"].is_null() { &v["rctr"] } else { &v["ctr"] },
+        "impressions": if v["imp"].is_null() { &v["rimp"] } else { &v["imp"] },
+        "still_watching_at_30s_percent": v["ret30"],
+        "still_watching_halfway_percent": v["ret50"],
         "avg_view_minutes": (avg_min * 10.0).round() / 10.0,
         "watched_percent": watched,
         "subs_gained": v["s"],
@@ -82,7 +85,8 @@ fn overview(dir: &Path) -> Value {
         "long_videos": lf.len(),
         "top_10_by_views": top,
         "newest_8": newest,
-        "note": "CTR and impressions come from the YouTube Studio export, so the newest videos may have none yet."
+        "where_views_come_from": data["sources"],
+        "note": "CTR and impressions come from the YouTube Studio export, or for newer videos from YouTube's daily reports (last 30 to 60 days). Still-watching numbers are kept for the newest and the most watched videos. where_views_come_from holds [source, views, minutes watched] for the last 90 days and for everything before."
     })
 }
 
@@ -204,8 +208,13 @@ fn active_video(dir: &Path) -> Value {
         "folder": w["folder"],
         "thumbnail_text": w["thumb"],
         "infographic_briefs": briefs,
-        "pack_done": w["pack"]["done"].as_bool().unwrap_or(false),
+        "pack_done": pack_done(w),
     })
+}
+
+/// The page stores the time the edit pack was finished, not true.
+fn pack_done(w: &Value) -> bool {
+    w["pack"]["done"].as_bool().unwrap_or_else(|| w["pack"]["done"].is_number())
 }
 
 fn add_brief(dir: &Path, a: &Value) -> Value {
@@ -334,7 +343,7 @@ fn video_project(dir: &Path, args: &Value) -> Value {
             "folder": w["folder"],
             "briefs_count": w["briefs"]["list"].as_array().map(|a| a.len()).unwrap_or(0),
             "seo": w["seo"],
-            "pack_done": w["pack"]["done"].is_boolean() || w["pack"]["done"].is_number(),
+            "pack_done": pack_done(w),
         },
         "outline": outline,
         "script": script_info,
@@ -472,10 +481,25 @@ fn save_script_inbox(dir: &Path, a: &Value) -> Value {
             "ok": true,
             "word_count": words,
             "estimated_minutes": (words as f64 / 140.0 * 10.0).round() / 10.0,
-            "note": "Full narration script queued for Terra Studio. Click 'Sync inbox now' or refocus Terra Studio to apply."
+            "note": "Full narration script queued for Terra Studio. Click 'Sync inbox now' or refocus Terra Studio to apply.",
+            "made_for_the_older_script": made_before(dir, a)
         }),
         Err(e) => json!({"error": e}),
     }
+}
+
+/// What the video already has from an earlier script, so the caller can bring it in line with the new one.
+fn made_before(dir: &Path, a: &Value) -> Value {
+    let last = load(&dir.join("last.json"));
+    let plans = last["plans"]["data"].as_array().cloned().unwrap_or_default();
+    let id = a["video_id"].as_str().unwrap_or("").trim();
+    let id = if matches!(id, "" | "active") { active_video(dir)["id"].as_str().unwrap_or("").to_string() } else { pick_plan(&plans, id).and_then(|p| p["id"].as_str()).unwrap_or("").to_string() };
+    let w = &last["work"]["data"][&id];
+    if !last[format!("n:{id}")].is_object() || !["pick", "hook"].iter().any(|k| w[k].as_str().is_some_and(|s| !s.is_empty())) {
+        return Value::Null;
+    }
+    json!({"title": w["pick"], "thumbnail_text": w["thumb"], "opening": w["hook"], "infographic_briefs": w["briefs"]["list"].as_array().map_or(0, |l| l.len()),
+        "do": "If these no longer fit the new script, send save_video_package with the new title, thumbnail text and opening."})
 }
 
 fn save_seo_inbox(dir: &Path, a: &Value) -> Value {
@@ -885,9 +909,26 @@ mod tests {
         assert_eq!(scr["word_count"], 7);
         assert!(save_seo_inbox(&dir, &json!({"video_id":"v1","description":"00:00 Intro","tags":["megacerops"]}))["ok"].as_bool().unwrap());
 
+        // A first script replaces nothing; a second one names what was made for the first.
+        let send = || save_script_inbox(&dir, &json!({"video_id":"v1","narration":[{"act":"Act 1","text":"A new story."}]}));
+        assert!(send()["made_for_the_older_script"].is_null());
+        let before = fs::read_to_string(dir.join("last.json")).unwrap();
+        let mut last = load(&dir.join("last.json"));
+        last["n:v1"] = json!({"at": 1, "data": {"narration": [{"act": "Act 1", "text": "The old story."}]}});
+        last["work"]["data"]["v1"]["pick"] = json!("The Old Title");
+        last["work"]["data"]["v1"]["pack"] = json!({"done": 1_798_000_000_000u64});
+        fs::write(dir.join("last.json"), last.to_string()).unwrap();
+        assert_eq!(send()["made_for_the_older_script"]["title"], "The Old Title");
+        assert_eq!((active_video(&dir)["pack_done"].clone(), video_project(&dir, &json!({"video_id":"v1"}))["work"]["pack_done"].clone()), (json!(true), json!(true)));
+        fs::write(dir.join("last.json"), before).unwrap();
+
+        // Newer videos have their click numbers only from YouTube's daily reports.
+        assert_eq!(video_row(&json!({"t": "New", "rctr": 3.1, "rimp": 900, "ret30": 41.0}))["ctr_percent"], 3.1);
+        assert_eq!(video_row(&json!({"t": "Old", "ctr": 6.7, "rctr": 3.1}))["ctr_percent"], 6.7);
+
         // An id that matches nothing is refused, and never lands on another video.
         assert_eq!(calendar(&dir)["calendar"][0]["video_id"], "v1");
-        for wrong in ["Sarkastodon", "v9"] {
+        for wrong in ["Arctodus", "v9"] {
             assert!(video_project(&dir, &json!({"video_id": wrong}))["error"].is_string());
             assert!(save_package_inbox(&dir, &json!({"video_id": wrong, "topic": "X"}))["error"].is_string());
             assert!(save_outline_inbox(&dir, &json!({"video_id": wrong, "acts": [{"name": "Act 1", "words": 1, "beats": ["b"]}]}))["error"].is_string());
@@ -899,7 +940,7 @@ mod tests {
         let inbox = load(&dir.join("claude-inbox.json"));
         assert_eq!(inbox["packages"].as_array().unwrap().len(), 1);
         assert_eq!(inbox["outlines"].as_array().unwrap().len(), 1);
-        assert_eq!(inbox["scripts"].as_array().unwrap().len(), 1);
+        assert_eq!(inbox["scripts"].as_array().unwrap().len(), 3);
         assert_eq!(inbox["seos"].as_array().unwrap().len(), 1);
         let _ = fs::remove_dir_all(&dir);
     }
@@ -915,7 +956,7 @@ mod tests {
         assert_eq!((still["still"].clone(), still["props"]["seconds"].clone(), still["shape"].clone()), (json!(true), json!(20), json!("wide")));
         assert!(clip_body(&dir, &json!({"code": " "}), "").is_err());
         assert!(clip_body(&dir, &json!({"code": "x", "shape": "round"}), "").is_err());
-        assert_eq!(file_slug("  Enhydriodon: 200 kg / 440 lb! "), "enhydriodon-200-kg-440-lb");
+        assert_eq!(file_slug("  Smilodon: 280 kg / 620 lb! "), "smilodon-280-kg-620-lb");
         assert_eq!(file_slug("巨獣"), "infographic");
         assert_eq!([base64(b"Man"), base64(b"Ma"), base64(b"M"), base64(b"")], ["TWFu", "TWE=", "TQ==", ""]);
         let _ = fs::remove_dir_all(&dir);

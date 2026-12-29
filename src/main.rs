@@ -19,6 +19,7 @@ use tiny_http::{Header, Method, Request, Response, Server};
 
 mod cli_ai;
 mod clip;
+mod demand;
 mod facebook;
 mod film;
 mod look;
@@ -1762,6 +1763,7 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                 scheduled_unix,
                 image_bytes,
                 video_path,
+                ai_label: v["ai_label"] == true,
             };
             match facebook::publish(&c.fb_page_id, &c.fb_page_token, &preq, now() as i64) {
                 Ok(mut res) => {
@@ -1859,7 +1861,8 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
         }
         (Method::Post, "/api/fb/sync") => {
             let c = cfg.lock().unwrap().clone();
-            match facebook::sync_insights(&c.fb_page_id, &c.fb_page_token) {
+            let ahead = read_json(&mut req, 1024).ok().and_then(|v| v["ahead"].as_i64()).unwrap_or(0).clamp(-1440, 1440);
+            match facebook::sync_insights(&c.fb_page_id, &c.fb_page_token, ahead) {
                 Ok(res) => {
                     let mut c = cfg.lock().unwrap();
                     if let Some(name) = res["page_name"].as_str().filter(|s| !s.is_empty()) {
@@ -2726,143 +2729,6 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                 "bible": bible
             }))
         }
-        (Method::Post, "/api/edit/audit-visuals") => {
-            let v = match read_json(&mut req, 256 * 1024) {
-                Ok(v) => v,
-                Err(e) => return respond_json(req, 400, json!({"error": e})),
-            };
-            let folder = v["folder"].as_str().unwrap_or("");
-            if !video::valid_name(folder) {
-                return respond_json(req, 400, json!({"error": "Invalid video folder name."}));
-            }
-            let topic = v["topic"].as_str().unwrap_or("").trim();
-            let use_ai = v["use_ai"].as_bool() != Some(false);
-            let shots = v["shots"].as_array().cloned().unwrap_or_default();
-            if shots.is_empty() || shots.len() > 80 {
-                return respond_json(req, 400, json!({"error": "Provide between 1 and 80 placed shots to audit."}));
-            }
-            let vdir = pack::root(dir).join(folder);
-            let c = cfg.lock().unwrap().clone();
-            let vision_key = if !c.gemini_key.is_empty() {
-                c.gemini_key.as_str()
-            } else if !c.image_key.is_empty() {
-                c.image_key.as_str()
-            } else {
-                ""
-            };
-            // Set when the AI check cannot run, so the result says so instead of looking like a full check.
-            let mut ai_error = None;
-            let mut vision_model = String::new();
-            if use_ai && !vision_key.is_empty() {
-                match gemini::vision_model(vision_key, &c.gemini_model) {
-                    Ok(m) => vision_model = m,
-                    Err(e) => ai_error = Some(e),
-                }
-            }
-            let mut ai_fails = 0usize;
-
-            let mut results = Vec::with_capacity(shots.len());
-            let mut ai_calls = 0usize;
-            let mut flagged = 0usize;
-            for item in shots.iter().take(80) {
-                let shot = item["shot"].as_str().unwrap_or("").to_string();
-                let sub = item["sub"].as_str().unwrap_or(video::SUBS[2]);
-                let file = item["file"].as_str().unwrap_or("");
-                let prompt = item["prompt"].as_str().unwrap_or("");
-                if !video::valid_file(file) || ![video::SUBS[2], video::SUBS[3]].contains(&sub) {
-                    continue;
-                }
-                let path = vdir.join(sub).join(file);
-                let lfile = file.to_ascii_lowercase();
-                if lfile.ends_with(".mp4") || lfile.ends_with(".mov") || lfile.ends_with(".m4v") {
-                    let size = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-                    let ok = size >= 32 * 1024;
-                    if !ok {
-                        flagged += 1;
-                    }
-                    results.push(json!({
-                        "shot": shot, "file": file, "sub": sub,
-                        "width": 0, "height": 0, "score": if ok { 5 } else { 1 }, "ok": ok,
-                        "issues": if ok { json!([]) } else { json!(["Video clip file is too small or empty (< 32 KB)."]) },
-                        "fix": if ok { "" } else { "Replace or regenerate this shot clip." }
-                    }));
-                    continue;
-                }
-                let Ok(bytes) = fs::read(&path) else {
-                    flagged += 1;
-                    results.push(json!({
-                        "shot": shot, "file": file, "sub": sub,
-                        "width": 0, "height": 0, "score": 1, "ok": false,
-                        "issues": ["File missing or unreadable."],
-                        "fix": "Regenerate AI visual for this shot."
-                    }));
-                    continue;
-                };
-                let (w, h, ext) = inspect_image_geometry(&bytes);
-                let mut issues: Vec<String> = Vec::new();
-                if bytes.len() < 8 * 1024 {
-                    issues.push("Image file is suspiciously small (< 8 KB).".into());
-                }
-                if w == 0 || h == 0 || ext == "bin" {
-                    issues.push("Could not verify valid PNG/JPEG/WebP image dimensions.".into());
-                } else {
-                    if w < 1024 || h < 576 {
-                        issues.push(format!("Low resolution ({w}x{h}); target at least 1280x720."));
-                    }
-                    let ratio = w as f64 / h.max(1) as f64;
-                    if !(1.30..=2.25).contains(&ratio) {
-                        issues.push(format!("Non-16:9 aspect ratio ({w}x{h})."));
-                    }
-                }
-                let mut score: u64 = if issues.is_empty() { 4 } else { 1 };
-                let mut fix = if issues.is_empty() { String::new() } else { "Regenerate AI image at 16:9 HD.".into() };
-                if !vision_model.is_empty() && ai_fails < 2 && ai_calls < 20 && ext != "bin" && bytes.len() <= 8 * 1024 * 1024 {
-                    let mime = match ext {
-                        "jpg" => "image/jpeg",
-                        "webp" => "image/webp",
-                        _ => "image/png",
-                    };
-                    let asked = gemini::audit_image(vision_key, &vision_model, &bytes, mime, topic, prompt);
-                    if let Err(e) = &asked {
-                        ai_fails += 1;
-                        ai_error = Some(e.clone());
-                    }
-                    if let Ok(ai_res) = asked {
-                        ai_calls += 1;
-                        let ai_score = ai_res["score"].as_u64().unwrap_or(4).clamp(1, 5);
-                        score = if issues.is_empty() { ai_score } else { ai_score.min(2) };
-                        if let Some(arr) = ai_res["issues"].as_array() {
-                            for it in arr {
-                                if let Some(s) = it.as_str().map(str::trim).filter(|s| !s.is_empty()) {
-                                    issues.push(s.to_string());
-                                }
-                            }
-                        }
-                        if let Some(f) = ai_res["fix"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
-                            fix = f.to_string();
-                        }
-                    }
-                }
-                let ok = issues.is_empty() && score >= 3;
-                if !ok {
-                    flagged += 1;
-                }
-                results.push(json!({
-                    "shot": shot, "file": file, "sub": sub,
-                    "width": w, "height": h, "score": score, "ok": ok,
-                    "issues": issues, "fix": fix
-                }));
-            }
-            respond_json(req, 200, json!({
-                "ok": true,
-                "mode": if ai_calls > 0 { "vision+geometry" } else { "geometry" },
-                "ai_calls": ai_calls,
-                "ai_error": ai_error,
-                "checked": results.len(),
-                "flagged": flagged,
-                "results": results,
-            }))
-        }
         (Method::Post, "/api/edit/stock-search") => {
             let v = match read_json(&mut req, 32 * 1024) {
                 Ok(v) => v,
@@ -2998,6 +2864,15 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                 Err((code, e)) => respond_json(req, code, json!({"error": e})),
             }
         }
+        (Method::Get, p) if p.starts_with("/api/ytthumb/") => match demand::thumb(dir, &p["/api/ytthumb/".len()..]) {
+            Some(b) => respond(req, 200, "image/jpeg", b),
+            None => respond_json(req, 404, json!({"error": "No picture."})),
+        },
+        // The title check: who looks for this subject, on Wikipedia and on YouTube.
+        (Method::Post, "/api/demand") => match read_json(&mut req, 16 * 1024).and_then(|v| demand::look(&v, now())) {
+            Ok(v) => respond_json(req, 200, v),
+            Err(e) => respond_json(req, 400, json!({"error": e})),
+        },
         (Method::Post, "/api/tools/run") => {
             // Finish film sends its labels and captions as pictures.
             let v = match read_json(&mut req, 48 * 1024 * 1024) {
@@ -3757,14 +3632,19 @@ fn build_documentary_shot_prompt(raw: &str, topic: &str, style: &str, bible: Opt
 }
 
 /// Read-only media preview path for the Editing Live Sequence Preview Player.
-/// Accepts `<video folder>/<03 Images|04 Video clips|05 Infographics>/<file>`.
+/// Accepts `<video folder>/<03 Images|04 Video clips|05 Infographics|07 Upload>/<file>`, and `Shorts/<file>`
+/// for a Short from a published video that has no folder.
 fn vmedia_path(downloads: &Path, rest: &str) -> Option<(PathBuf, &'static str)> {
     let parts: Vec<String> = rest.split('/').map(percent_decode).collect();
     match parts.as_slice() {
+        [folder, f] if folder == "Shorts" && video::valid_file(f) && f.to_ascii_lowercase().ends_with(".mp4") => {
+            let p = pack::root_in(downloads).join(folder).join(f);
+            p.is_file().then_some((p, "video/mp4"))
+        }
         [folder, sub, f]
             if video::valid_name(folder)
                 && video::valid_file(f)
-                && [video::SUBS[2], video::SUBS[3], video::SUBS[4]].contains(&sub.as_str()) =>
+                && [video::SUBS[2], video::SUBS[3], video::SUBS[4], video::SUBS[6]].contains(&sub.as_str()) =>
         {
             let l = f.to_ascii_lowercase();
             let ct = if let Some(img) = video::image_type(f) {
@@ -4890,14 +4770,6 @@ mod gemini {
         vision_json(key, model, bytes, mime, &prompt, 0.2)
     }
 
-    /// Audits an episode visual against its narration prompt & wildlife documentary standards.
-    pub fn audit_image(key: &str, model: &str, bytes: &[u8], mime: &str, topic: &str, shot_prompt: &str) -> Result<Value, String> {
-        let audit_prompt = format!(
-            "Audit this paleontology documentary 16:9 visual.\nEpisode subject: {topic}\nIntended shot: {shot_prompt}\nCheck strictly for: (1) deformed anatomy (extra limbs, double heads), (2) leaked gibberish/watermarks/on-screen text, (3) irrelevant modern clutter (swans, city bridges, cars, zoo fences, park benches), (4) flat/cartoon look or clear mismatch with intended shot.\nReply ONLY with valid JSON: {{\"score\":1-5,\"ok\":true|false,\"issues\":[\"short issue max 10 words\"],\"fix\":\"short regeneration tip\"}}."
-        );
-        vision_json(key, model, bytes, mime, &audit_prompt, 0.1)
-    }
-
     pub fn generate(c: &Config, prompt: &str, test: bool) -> (u16, Value) {
         if prompt.trim().is_empty() {
             return (400, json!({"error": "The request is empty."}));
@@ -5669,8 +5541,8 @@ mod eleven {
         }
         #[test]
         fn file_names_are_safe() {
-            let n = file_name("Megistotherium: the Butcher / ../x");
-            assert!(n.starts_with("megistotherium-the-butcher-x-") && n.ends_with(".mp3"));
+            let n = file_name("Andrewsarchus: the Butcher / ../x");
+            assert!(n.starts_with("andrewsarchus-the-butcher-x-") && n.ends_with(".mp3"));
         }
         #[test]
         fn mp3_info_measures_vbr_frames_and_strips_id3v1() {
@@ -9229,12 +9101,12 @@ mod tests {
         assert_eq!(normalize_bible_slot("unknown"), "primary");
         let b = json!({
             "slots": {
-                "primary": {"species": "Enhydriodon", "appearance": "200kg otter", "lighting": "dawn mist"},
+                "primary": {"species": "Smilodon", "appearance": "280kg cat", "lighting": "dawn mist"},
                 "secondary": {"species": "Early hominin", "appearance": "upright hominid", "lighting": "dawn mist"}
             }
         });
         let combined = build_ref_bible_for_shot(&b, "both");
-        assert!(combined["species"].as_str().unwrap_or("").contains("Enhydriodon"));
+        assert!(combined["species"].as_str().unwrap_or("").contains("Smilodon"));
         assert!(combined["species"].as_str().unwrap_or("").contains("Early hominin"));
         assert!(combined["appearance"].as_str().unwrap_or("").contains("Co-subject"));
     }
@@ -9311,6 +9183,7 @@ mod tests {
         fs::write(imgs.join("shot-1-1.png"), b"PNG").unwrap();
         assert_eq!(vmedia_path(&dl, "2026-11-20%20Smilodon/03%20Images/shot-1-1.png").map(|x| x.1), Some("image/png"));
         assert!(vmedia_path(&dl, "2026-11-20%20Smilodon/01%20Script/secret.txt").is_none());
+        assert!(vmedia_path(&dl, "Shorts/..%2Fevil.mp4").is_none());
         assert!(vmedia_path(&dl, "2026-11-20%20Smilodon/03%20Images/..%2Fevil.png").is_none());
         let _ = fs::remove_dir_all(&base);
     }
@@ -9523,7 +9396,13 @@ mod youtube {
         total
     }
 
-    const YTA: &str = "https://youtubeanalytics.googleapis.com/v2/reports?ids=channel%3D%3DMINE&currency=IDR";
+    const YTA: &str = "https://youtubeanalytics.googleapis.com/v2/reports?ids=channel%3D%3DMINE";
+
+    /// The currency for revenue: the one in the channel profile, else that of the data so far, else US dollars.
+    fn currency(profile: &Value, data: &Value) -> String {
+        let code = |v: &Value| v.as_str().filter(|x| x.len() == 3 && x.chars().all(|c| c.is_ascii_uppercase())).map(String::from);
+        code(&profile["currency"]).or_else(|| code(&data["currency"])).unwrap_or_else(|| "USD".into())
+    }
 
     /// Runs a report with revenue; if the channel or token has no revenue access, runs it again without.
     fn report(token: &str, q: &str, with_rev: &str, without_rev: &str) -> Result<(Value, bool), String> {
@@ -9686,7 +9565,8 @@ mod youtube {
         let channel = ch["snippet"]["title"].as_str().unwrap_or("").to_string();
         let start = ch["snippet"]["publishedAt"].as_str().and_then(|s| s.get(..10)).unwrap_or("2015-01-01").to_string();
         let end = ymd((now() / 86_400) as i64 - 1);
-        let range = format!("startDate={start}&endDate={end}");
+        let money = currency(&c.profile, &load_data(dir));
+        let range = format!("startDate={start}&endDate={end}&currency={money}");
 
         let (daily_rep, daily_has_rev) = report(
             &token,
@@ -9780,7 +9660,7 @@ mod youtube {
                     v["rctr"] = json!((x.clicks / x.imp * 10_000.0).round() / 100.0);
                 }
                 if let Some(o) = old_by_title.get(&title) {
-                    for k in ["imp", "ctr", "ret30", "ret50", "curve"] {
+                    for k in ["imp", "ctr", "ret30", "ret50", "curve", "open", "ret_at"] {
                         if !o[k].is_null() {
                             v[k] = o[k].clone();
                         }
@@ -9790,21 +9670,12 @@ mod youtube {
             })
             .collect();
 
-        // Fetch live audience retention curves for the 4 newest long-form videos (>= 120s).
-        let mut lf_idx: Vec<usize> = videos
-            .iter()
-            .enumerate()
-            .filter(|(_, v)| v["dur"].as_u64().unwrap_or(0) >= 120 && !v["d"].as_str().unwrap_or("").is_empty())
-            .map(|(i, _)| i)
-            .collect();
-        lf_idx.sort_by(|&a, &b| videos[b]["d"].as_str().unwrap_or("").cmp(videos[a]["d"].as_str().unwrap_or("")));
-        for idx in lf_idx.into_iter().take(4) {
+        // Where viewers leave: the 4 newest long videos every time, and the 6 most watched ones once a month,
+        // so a new opening can be compared with the ones that worked.
+        for idx in retention_due(&videos, now()) {
             let vid = videos[idx]["id"].as_str().unwrap_or("").to_string();
             let vdate = videos[idx]["d"].as_str().unwrap_or(&start).to_string();
             let dur = videos[idx]["dur"].as_u64().unwrap_or(0) as f64;
-            if vid.is_empty() || dur < 120.0 {
-                continue;
-            }
             let q = format!(
                 "{YTA}&startDate={vdate}&endDate={end}&dimensions=elapsedVideoTimeRatio&filters={}&metrics=audienceWatchRatio",
                 enc(&format!("video=={vid}"))
@@ -9814,9 +9685,23 @@ mod youtube {
                     videos[idx]["ret30"] = json!(r30);
                     videos[idx]["ret50"] = json!(r50);
                     videos[idx]["curve"] = json!(curve);
+                    videos[idx]["open"] = json!(opening_curve(&rep, dur));
+                    videos[idx]["ret_at"] = json!(now());
                 }
             }
         }
+
+        // Where the views came from: the last 90 days beside everything before that.
+        let cut = (now() / 86_400) as i64 - 90;
+        let sources = |from: &str, to: &str| -> Option<Value> {
+            if from > to {
+                return None;
+            }
+            let q = format!("{YTA}&startDate={from}&endDate={to}&dimensions=insightTrafficSourceType&sort=-views&metrics=views,estimatedMinutesWatched");
+            let rep = get(&token, &q).ok()?;
+            Some(json!({"from": from, "to": to, "rows": rep["rows"].as_array()?}))
+        };
+        let (recent, before) = (sources(ymd(cut).as_str().max(start.as_str()), &end), sources(&start, &ymd(cut - 1)));
 
         let mut totals = json!({
             "views": f(0) as i64,
@@ -9836,15 +9721,50 @@ mod youtube {
         data["daily_full"] = json!(daily_full);
         data["videos"] = json!(videos);
         data["totals"] = totals;
-        data["currency"] = json!("IDR");
+        data["currency"] = json!(money);
         data["range"] = json!(format!("{start} to {end}"));
         data["imported_at"] = json!(now() * 1000);
         data["source"] = json!("youtube-api");
         data["reach"] = reach_state;
+        // A failed request keeps the numbers of the last pull.
+        if recent.is_some() {
+            data["sources"] = json!({"recent": recent, "before": before});
+        }
         let bytes = serde_json::to_vec(&data).map_err(|e| e.to_string())?;
         write_atomic(&dir.join("data.json"), &bytes).map_err(|e| format!("Could not save the data: {e}"))?;
         let summary = json!({"channel": channel, "videos": videos.len(), "days": daily.len(), "revenue": has_rev, "range": data["range"]});
         Ok((channel, summary))
+    }
+
+    /// Which videos need their retention pulled now: the 4 newest long ones, and the 6 most watched ones
+    /// when they were never pulled or not in the last 30 days.
+    pub fn retention_due(videos: &[Value], now: u64) -> Vec<usize> {
+        let mut long: Vec<usize> = (0..videos.len())
+            .filter(|&i| videos[i]["dur"].as_u64().unwrap_or(0) >= 120 && [&videos[i]["d"], &videos[i]["id"]].iter().all(|x| x.as_str().is_some_and(|s| !s.is_empty())))
+            .collect();
+        long.sort_by(|&a, &b| videos[b]["d"].as_str().cmp(&videos[a]["d"].as_str()));
+        let mut due: Vec<usize> = long.iter().copied().take(4).collect();
+        long.sort_by_key(|&i| std::cmp::Reverse(videos[i]["v"].as_i64().unwrap_or(0)));
+        for i in long.into_iter().take(6) {
+            let old = !videos[i]["open"].is_array() || now.saturating_sub(videos[i]["ret_at"].as_u64().unwrap_or(0)) > 30 * 86_400;
+            if old && !due.contains(&i) {
+                due.push(i);
+            }
+        }
+        due
+    }
+
+    /// The first 95 seconds of a retention report as [second, % still watching] pairs.
+    pub fn opening_curve(rep: &Value, dur_secs: f64) -> Vec<[f64; 2]> {
+        let mut pts: Vec<[f64; 2]> = rep["rows"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|r| Some([(r[0].as_f64()? * dur_secs * 10.0).round() / 10.0, (r[1].as_f64()? * 1000.0).round() / 10.0]))
+            .filter(|p| p[0] <= 95.0)
+            .collect();
+        pts.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        pts
     }
 
     /// Extracts (30s hook %, 50% midpoint %, 10-bucket curve %) from YouTube Analytics audienceWatchRatio rows.
@@ -9879,6 +9799,37 @@ mod youtube {
     #[cfg(test)]
     mod tests {
         use super::*;
+        #[test]
+        fn revenue_is_in_the_users_currency() {
+            assert_eq!(currency(&json!({}), &Value::Null), "USD");
+            assert_eq!(currency(&json!({"currency": ""}), &json!({"currency": "IDR"})), "IDR");
+            assert_eq!(currency(&json!({"currency": "EUR"}), &json!({"currency": "IDR"})), "EUR");
+            assert_eq!(currency(&json!({"currency": "EUR&ids=x"}), &json!({})), "USD");
+        }
+
+        #[test]
+        fn retention_covers_the_newest_and_the_best_videos() {
+            let now = 100 * 86_400;
+            let mut v: Vec<Value> = (0..12).map(|i| json!({"id": format!("v{i}"), "d": format!("2026-01-{:02}", i + 1), "dur": 600, "v": 1000 - i})).collect();
+            v.push(json!({"id": "short", "d": "2026-02-01", "dur": 40, "v": 99_999}));
+            assert_eq!(retention_due(&v, now), [11, 10, 9, 8, 0, 1, 2, 3, 4, 5]);
+            // A best video that was pulled lately is left alone, a new one never is.
+            for i in [0, 11] {
+                v[i]["open"] = json!([[6.0, 90.0]]);
+                v[i]["ret_at"] = json!(now - 86_400);
+            }
+            v[1]["open"] = json!([[6.0, 90.0]]);
+            v[1]["ret_at"] = json!(now - 31 * 86_400);
+            assert_eq!(retention_due(&v, now), [11, 10, 9, 8, 1, 2, 3, 4, 5]);
+        }
+
+        #[test]
+        fn opening_curve_keeps_only_the_opening() {
+            let rep = json!({"rows": [[0.02, 0.8], [0.01, 1.052], [0.15, 0.6], [0.16, 0.5]]});
+            assert_eq!(opening_curve(&rep, 600.0), [[6.0, 105.2], [12.0, 80.0], [90.0, 60.0]]);
+            assert!(opening_curve(&json!({}), 600.0).is_empty());
+        }
+
         #[test]
         fn reach_csv_sums_clicks_per_video() {
             let a = "date,channel_id,video_id,video_thumbnail_impressions,video_thumbnail_impressions_ctr\n20261118,c,v1,1000,0.03\n20261118,c,v2,0,0\n".to_string();

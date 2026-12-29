@@ -30,5 +30,12 @@ try {
   process.exit(5);
 }
 const { captions } = toCaptions({ whisperCppOutput: out });
-fs.writeFileSync(output, JSON.stringify(captions.map((c) => ({ text: c.text, start: c.startMs / 1000, end: c.endMs / 1000 }))));
+// Whisper's plain times share a sentence out by the length of its words and can be a second off. The times in `timestampMs`
+// come from where the model listened. They sit a moment after a word begins.
+const words = captions.map((c) => ({ text: c.text, start: c.timestampMs == null ? c.startMs / 1000 : Math.max(0, c.timestampMs / 1000 - 0.1), end: c.endMs / 1000, exact: c.timestampMs != null }));
+words.forEach((w, i) => (w.start = Math.max(w.start, words[i - 1]?.start ?? 0)));
+words.forEach((w, i) => {
+  if (w.exact) w.end = Math.min(w.start + 0.9, words[i + 1]?.start ?? Infinity);
+});
+fs.writeFileSync(output, JSON.stringify(words.map(({ text, start, end }) => ({ text, start, end }))));
 say({ step: "Done", pct: 100 });

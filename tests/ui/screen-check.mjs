@@ -42,10 +42,17 @@ const VIEWS = [
   ["studio-ideas", `show("ideas")`, "#o-ideas .idea2"],
   ...["topic", "titles", "hook", "outline", "script", "check", "voice", "pack", "info", "thumb", "seo", "upload"].map(k => [`studio-${k}`, step(k), `#vd-pane [data-tool="${k}"]`]),
   ...["tl", "guide", "tools"].map((k, i) => [`studio-edit-${k}`, `ED.tab="${k}";${step("edit")};edRender()`, `#ed-t${i}`]),
+  ["studio-coach", `openMake("${MAIN_ID}","hook");VD.open=true;renderDetail();document.querySelector(".hc").scrollIntoView()`, "#hc-out [data-hc=use]"],
+  ["studio-title-check", `openMake("${MAIN_ID}","titles");VD.open=true;renderDetail();document.querySelector(".tc").scrollIntoView()`, "#tc-out [data-tc=use]"],
+  ["studio-older-script", `openMake("demo-script","script")`, "#vd-old [data-old=title]"],
   ["studio-edit-film-gaps", `work(${JSON.stringify(MAIN_ID)}).film={match:{}};ED.gapAsk=${JSON.stringify(MAIN_ID)};ED.tab="tl";${step("edit")};edRender()`, "#ed-film-any"],
+  ["studio-edit-picture-check", `edScan(${JSON.stringify(MAIN_ID)}).then(S=>{Object.assign(S,{images:["beast-hunting.png","beast-running.png","old-map.png"]});const id=${JSON.stringify(MAIN_ID)},g="p".repeat(72)+"a".repeat(72),x=(p,l)=>({s:"1",q:pkHash(""),l,p});CFG.has_image=true;`
+    + `work(id).qa={seen:{"03 Images/beast-hunting.png":x([{k:"body",t:"The animal has five legs.",f:"Show four legs."}],g),"03 Images/beast-running.png":x([{k:"animal",t:"This is a modern lion.",f:"Show the example beast."}],g),"03 Images/old-map.png":x([{k:"text",t:"The word Eurasia is misspelled.",f:"Spell it Eurasia."}],"")}};`
+    + `const k=filmKeys(edPlan(id,true).shots);work(id).film={match:{[k[0]]:{sub:"03 Images",file:"beast-hunting.png"},[k[4]]:{sub:"03 Images",file:"beast-running.png"}}};const q=work(id).qa,F=qaFiles(id,edPlan(id),qaUses(edPlan(id)));F.forEach(f=>{if(q.seen[f.k])q.seen[f.k].q=f.q});ED.tab="tl";${step("edit")};edRender();document.querySelector("#ed-qa").scrollIntoView()})`, "#ed-qa [data-qa-keep]"],
   ["infographics-connect", `CFG.claude_via="";show("graphics")`, "#gr-check"],
   ["infographics-made", `CFG.claude_via="claude_cli";show("graphics");grOpen("demo")`, "#gr-chg-go"],
   ...["planner", "card", "monet"].map(k => [`social-${k}`, `show("social");setSocTab("${k}")`, `#soc-${k}`]),
+  ["social-parts", `CUT.src=${JSON.stringify(MAIN_ID)};show("social");setSocTab("planner")`, "#cut-box [data-cut-make]"],
   ...["overview", "action", "learn", "shorts", "social"].map(k => [`analytics-${k}`, `show("growth");setAnaTab("${k}")`, `#ana-${k}`]),
   ...["voice", "image", "ai", "channel"].map(k => [`settings-${k}`, `show("settings");setSettingsTab("${k}")`, `#p-settings [data-set-panel="${k}"]`]),
   ["settings-ai-pair", `Object.assign(CFG,{cli_ai:{has_claude_cli:true,has_antigravity_cli:true,claude_router:"router.example"},provider_choice:"antigravity_cli"});show("settings");setSettingsTab("ai");$("#cfg-provider").value="antigravity_cli";showProv();pairFields()`, "[data-signin=claude]"],
@@ -78,6 +85,7 @@ async function openApp(browser, { viewport, skin }, html = PAGE) {
     if (file) return route.fulfill({ contentType: file[1], body: asset(file[0]) });
     // Clips and voice files: an empty answer is enough, because no view plays them.
     if (/^\/api\/(vmedia|audio)\//.test(url.pathname)) return route.fulfill({ contentType: "video/mp4", body: "" });
+    if (url.pathname.startsWith("/api/ytthumb/")) return route.fulfill({ contentType: "image/svg+xml", body: `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#4a5a50"/></svg>` });
     const stub = API[url.pathname] || API[url.pathname.replace(/[^/]+$/, "*")];
     if (!stub) { errors.push(`local API call with no made-up answer: ${method} ${url.pathname}`); return route.fulfill({ status: 404, json: { error: "not stubbed" } }); }
     let body = null;
