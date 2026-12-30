@@ -21,7 +21,7 @@
     <div class="rail-sp"></div>
     <button type="button" class="rail-plus" id="rail-plus" aria-label="New video plan" data-tip="New video"><i aria-hidden="true">+</i><span>New video</span></button>
     <button type="button" class="skin" id="skin-tog" role="switch" aria-checked="false" aria-label="Charcoal theme" data-tip="Switch Forest / Charcoal"><u aria-hidden="true"><i class="sun"><svg viewBox="0 0 14 14"><path d="M7 1.5c2.8 1.9 4.2 4.3 4.2 6.6A4.2 4.2 0 1 1 2.8 8.1C2.8 5.8 4.2 3.4 7 1.5"/><path d="M7 5v6.5"/></svg></i><i class="moon"><svg viewBox="0 0 14 14"><path d="M12.25 8.4A5.6 5.6 0 0 1 5.6 1.75a5.6 5.6 0 1 0 6.65 6.65"/></svg></i></u><span id="skin-name">Forest</span></button>
-    <p class="ver">v7.8.0</p>
+    <p class="ver">v7.8.1</p>
   </aside>
   <aside class="side" aria-label="Calendar and schedule">
     <div class="box calw">
@@ -1560,15 +1560,25 @@ async function saveKey(key){if(!UNSAVED.has(key))return{ok:true};
 function spentText(){const s=LAST._spent?.data;const m=new Date().toISOString().slice(0,7);return s&&s.month===m?`Estimated AI cost this month: ${aiCost(s.rp)} of ${s.n} runs.`:"No AI cost this month yet."}
 async function addSpent(rp){const m=new Date().toISOString().slice(0,7);let s=LAST._spent?.data;if(!s||s.month!==m)s={month:m,rp:0,n:0};s.rp+=rp;s.n+=1;await remember("_spent",s);const el=$("#cfg-spent");if(el)el.textContent=spentText()}
 // One label for every button that calls the text AI.
-function costTag(u,k){if(runCopy(k))return "";if(CFG.provider==="antigravity_cli")return " (Antigravity CLI)";if(CFG.provider==="claude_cli")return " (Claude CLI)";if(CFG.provider==="gemini_cli")return " (Gemini CLI)";if(CFG.provider==="gemini")return " (free with Gemini)";
-  return ` (about ${aiCost(costRp(CFG.model,u,CFG.provider),10)})`}
-/* Run with: each AI button runs with the AI set in Settings, or by copy and paste with claude.ai.
-   The last choice is kept per button; the default is Settings. */
+function costTag(u,k){if(runCopy(k))return "";const p=runProv(k);if(LOGIN_AI.includes(p))return ` (${provName(k)})`;if(p==="gemini")return " (free with Gemini)";
+  return ` (about ${aiCost(costRp(CFG.model,u,p),10)})`}
+/* Run with: each AI button runs with the AI set in Settings, with Claude or Antigravity when that one is on this PC too,
+   or by copy and paste with claude.ai. The last choice is kept per button; the default is Settings. */
 const RUN_EST={thumbtx:[1800,400],upcheck:[13000,900],post:[1200,300],pics:[2500,1500],ideas:[2600,2000],auto:[9000,6000],titles:[1400,300],hook:[1800,700],coach:[9000,900],pair:[3500,600],script:[8000,5200],full:[7000,4200],check:[1500,200],ig:[4500,1400],gen:[1500,900],thumb:[1300,900],seo:[2000,1700],shorts:[1500,1100],ai:[5000,1800],film:[45000,12000],cuts:[6500,1700]};
 const RUN_MANY={auto:"In copy mode, Make script in 1 click takes 3 pastes: the topic, the outline, then the script.",script:"In copy mode this takes 2 pastes: the outline, then the script."};
-const provName=()=>({claude:"Claude API",gemini:"Gemini API",antigravity_cli:"Antigravity CLI",claude_cli:"Claude CLI",gemini_cli:"Gemini CLI"})[CFG.provider]||"AI";
-const runCopy=k=>!CFG.provider||!!k&&store.get("run-"+k,"app")==="copy";
-const runCost=k=>{if(CFG.provider==="antigravity_cli")return "Antigravity / Google CLI";if(CFG.provider==="claude_cli")return "Claude subscription / CLI";if(CFG.provider==="gemini_cli")return "Google / Gemini CLI";const [i,o]=RUN_EST[k]||[2000,800],c=CFG.provider==="gemini"?"free":costTag({input_tokens:i,output_tokens:o}).trim().slice(1,-1);return (k==="auto"||k==="script"?"up to ":"")+c};
+const PROV_NAME={claude:"Claude API",gemini:"Gemini API",antigravity_cli:"Antigravity",claude_cli:"Claude",gemini_cli:"Gemini CLI"};
+// These run in the app through a login on this PC, so they cost nothing extra.
+const LOGIN_AI=["claude_cli","antigravity_cli","gemini_cli"];
+const runMore=()=>[["claude_cli","has_claude_cli"],["antigravity_cli","has_antigravity_cli"]].filter(([p,has])=>CFG.provider&&p!==CFG.provider&&CFG.cli_ai?.[has]).map(x=>x[0]);
+// What a button is set to: "app" (the AI from Settings), another AI on this PC, or "copy".
+const runSet=k=>{const v=k?store.get("run-"+k,"app"):"app";return v==="copy"||runMore().includes(v)?v:"app"};
+const runProv=k=>{const v=runSet(k);return v==="app"||v==="copy"?CFG.provider:v};
+const provName=k=>PROV_NAME[runProv(k)]||"AI";
+const runCopy=k=>!CFG.provider||runSet(k)==="copy";
+/* Before Claude could be chosen here, copying was the only way to use Claude beside another AI. Buttons left on copy move to Claude once. */
+function runMove(){if(!CFG.provider||!CFG.cli_ai?.has_claude_cli||store.get("run-moved",false))return;store.set("run-moved",true);
+  Object.keys(RUN_EST).filter(k=>store.get("run-"+k,"app")==="copy").forEach(k=>store.set("run-"+k,CFG.provider==="claude_cli"?"app":"claude_cli"))}
+const runCost=(k,p=runProv(k))=>{if(LOGIN_AI.includes(p))return "no extra cost";const [i,o]=RUN_EST[k]||[2000,800],c=p==="gemini"?"free":"about "+aiCost(costRp(CFG.model,{input_tokens:i,output_tokens:o},p),10);return (k==="auto"||k==="script"?"up to ":"")+c};
 const lc1=t=>/^[A-Z][a-z]/.test(t)?t.charAt(0).toLowerCase()+t.slice(1):t;
 const runTxt=(k,t,many)=>runCopy(k)?`Copy prompt${many?"s":""} and ${lc1(t)}`:t;
 let RUNN=0;
@@ -1576,15 +1586,15 @@ function runW(k,cards){
   // Make 3 thumbnails pays for its images whichever way the ideas are written.
   const ip=k==="gen"&&imgReady()?IMG_PRICE[imgModel()]*3:0,img=ip?` The 3 images still cost about ${usd(ip)}.`:"";
   if(!CFG.provider)return `<p class="note runw">No AI is set up in Settings, so ${ip?"the ideas come":"this runs"} by copy and paste with claude.ai (free).${img}</p>`;
-  const cp=runCopy(k),n="run-"+k+"-"+(++RUNN),c=runCost(k),many=(RUN_MANY[k]?`<p class="note runn" data-runn="${k}"${cp?"":" hidden"}>${RUN_MANY[k]}</p>`:"")+(ip?`<p class="note runn">This price is for the ideas. The 3 images cost about ${usd(ip)} either way.</p>`:"");
-  const r=(v,inner)=>`<label><input type="radio" name="${n}" value="${v}" data-runk="${k}"${(v==="copy")===cp?" checked":""}>${inner}</label>`;
-  if(cards)return `<div class="runc" role="radiogroup" aria-label="Run with"><span class="runl" aria-hidden="true">Run with</span><div class="opt">${r("app",`<b>${provName()}, straight in the app</b><small>${c.charAt(0).toUpperCase()+c.slice(1)} · ready in about 1 minute</small>`)}${r("copy",`<b>Copy prompt to claude.ai</b><small>Free with your Claude subscription · you paste the answer back</small>`)}</div>${many}</div>`;
-  return `<div class="runw" role="radiogroup" aria-label="Run with"><span class="runl" aria-hidden="true">Run with</span><span class="runseg">${r("app",`${provName()}, ${c}`)}${r("copy","claude.ai, free")}</span>${many}</div>`}
+  const cp=runCopy(k),on=runSet(k),n="run-"+k+"-"+(++RUNN),ais=[["app",CFG.provider],...runMore().map(p=>[p,p])],many=(RUN_MANY[k]?`<p class="note runn" data-runn="${k}"${cp?"":" hidden"}>${RUN_MANY[k]}</p>`:"")+(ip?`<p class="note runn">This price is for the ideas. The 3 images cost about ${usd(ip)} either way.</p>`:"");
+  const r=(v,inner)=>`<label><input type="radio" name="${n}" value="${v}" data-runk="${k}"${v===on?" checked":""}>${inner}</label>`;
+  if(cards)return `<div class="runc" role="radiogroup" aria-label="Run with"><span class="runl" aria-hidden="true">Run with</span><div class="opt">${ais.map(([v,p])=>{const c=runCost(k,p);return r(v,`<b>${PROV_NAME[p]||"AI"}, straight in the app</b><small>${c.charAt(0).toUpperCase()+c.slice(1)} · ready in about 1 minute</small>`)}).join("")}${r("copy",`<b>Copy prompt to claude.ai</b><small>Free with your Claude subscription · you paste the answer back</small>`)}</div>${many}</div>`;
+  return `<div class="runw" role="radiogroup" aria-label="Run with"><span class="runl" aria-hidden="true">Run with</span><span class="runseg">${ais.map(([v,p])=>r(v,(PROV_NAME[p]||"AI")+(LOGIN_AI.includes(p)?"":", "+runCost(k,p)))).join("")}${r("copy","Copy to claude.ai")}</span>${many}</div>`}
 function runLbl(b){if(b.dataset.base==null)b.dataset.base=b.textContent;b.textContent=runCopy(b.dataset.run)&&!b.dataset.plain?b.dataset.runcopy||runTxt(b.dataset.run,b.dataset.base):b.dataset.base}
 const setRunTxt=(b,t)=>{b.dataset.base=t;runLbl(b)};
 function runPaint(){document.querySelectorAll("[data-runw]").forEach(el=>el.innerHTML=runW(el.dataset.runw,el.hasAttribute("data-cards")));document.querySelectorAll("button[data-run]").forEach(runLbl)}
-document.addEventListener("change",e=>{const i=e.target.closest?.("input[data-runk]");if(!i)return;const k=i.dataset.runk;store.set("run-"+k,i.value);const cp=runCopy(k);
-  document.querySelectorAll(`input[data-runk="${k}"]`).forEach(x=>x.checked=(x.value==="copy")===cp);document.querySelectorAll(`[data-runn="${k}"]`).forEach(x=>x.hidden=!cp);
+document.addEventListener("change",e=>{const i=e.target.closest?.("input[data-runk]");if(!i)return;const k=i.dataset.runk;store.set("run-"+k,i.value);const cp=runCopy(k),on=runSet(k);
+  document.querySelectorAll(`input[data-runk="${k}"]`).forEach(x=>x.checked=x.value===on);document.querySelectorAll(`[data-runn="${k}"]`).forEach(x=>x.hidden=!cp);
   document.querySelectorAll(`button[data-run="${k}"]`).forEach(runLbl);
   if(k==="check"&&lastNarr)scRender(lastNarr);if(k==="ig"&&lastNarr)igRender(lastNarr);if(k==="pics")edRender();if(k==="gen")genBar();
   if(!i.isConnected)document.querySelector(`input[data-runk="${k}"]:checked`)?.focus()});
@@ -1610,13 +1620,13 @@ async function ask(statusEl,btn,prompt,key,label,copy,via){
   // The Make pane is shared by all videos: once another one is open, this answer's status would describe the wrong video.
   const vid=mkId(),mine=()=>mkId()===vid||!statusEl.closest?.("#p-make");
   try{
-    const runK=btn?.dataset?.run||"",tier=["auto","script","full","ai","check","ig","film","coach","pair","cuts"].includes(runK)?"deep":"fast";
-    const j=await api("/api/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:channelContext()+"\n\n"+prompt+"\n\nReturn ONLY valid JSON, no markdown fences, no text before or after.",tier:via?"deep":tier,via})});
+    const runK=btn?.dataset?.run||"",tier=["auto","script","full","ai","check","ig","film","coach","pair","cuts"].includes(runK)?"deep":"fast",own=runProv(runK);
+    const j=await api("/api/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:channelContext()+"\n\n"+prompt+"\n\nReturn ONLY valid JSON, no markdown fences, no text before or after.",tier:via?"deep":tier,via:via||(own!==CFG.provider?own:undefined)})});
     const isCli=j.provider==="antigravity_cli"||j.provider==="claude_cli"||j.provider==="gemini_cli",rp=isCli?0:costRp(j.model,j.usage,j.provider);if(rp)addSpent(rp).catch(()=>{});
     if(j.error)throw j;
     const data=parseJSON(j.text);
     if(!data)throw{error:"AI answer could not be read as valid JSON. Press the button once more."};
-    if(mine())statusEl.textContent="Done, "+new Date().toLocaleTimeString("en-US",{hour:"2-digit",minute:"2-digit"})+(j.provider==="antigravity_cli"?", via Antigravity CLI":j.provider==="claude_cli"?", via Claude CLI":j.provider==="gemini_cli"?", via Gemini CLI":j.provider==="gemini"?", via Gemini":rp?`, cost about ${aiCost(rp)}`:"")+", result saved"+(j.instead?". "+(statusEl.instead=`${j.provider==="claude_cli"?"Antigravity":"Claude"} could not do it: ${j.instead}`):"");
+    if(mine())statusEl.textContent="Done, "+new Date().toLocaleTimeString("en-US",{hour:"2-digit",minute:"2-digit"})+(j.provider==="antigravity_cli"?", via Antigravity":j.provider==="claude_cli"?", via Claude":j.provider==="gemini_cli"?", via Gemini CLI":j.provider==="gemini"?", via Gemini":rp?`, cost about ${aiCost(rp)}`:"")+", result saved"+(j.instead?". "+(statusEl.instead=`${j.provider==="claude_cli"?"Antigravity":"Claude"} could not do it: ${j.instead}`):"");
     if(key)remember(key,data).catch(()=>{});
     return data;
   }catch(e){if(mine()){statusEl.className="status err";statusEl.textContent=e.error||("Failed: "+(e.message||"try again."))}return null}
@@ -1908,8 +1918,9 @@ function scLog(id,f,x,data,auto){const w=work(id),t=narrText(f),nt=narrText(data
   const r={rule:o?.rule||x.rule,what:o?.what||scWhat(x),before:p[0],from:m.from,to:m.to,after:p[1]};
   w.check={...k,was:fresh?checkNarr(f).score:k.was,fixes:[...m.rest,r].sort((p,q)=>p.from-q.from).slice(-15),fixSig:pkHash(nt),fixAt:Date.now(),leave:"",auto:!!auto||!fresh&&!!k.auto};saveWork()}
 function scCostLine(before){if(runCopy("check"))return "Copy-paste mode: nothing is rewritten for you. Fix all gives you one prompt per place to copy to claude.ai; paste each answer back and the next one follows.";
-  if(CFG.provider==="gemini")return "Free with Gemini. One click, not one per place.";
-  const c=scCost(before).trim().slice(1,-1);return `${c.charAt(0).toUpperCase()+c.slice(1)} per place with ${provName()}, at most 2 tries each. One click, not one per place.`}
+  if(runProv("check")==="gemini")return "Free with Gemini. One click, not one per place.";
+  if(LOGIN_AI.includes(runProv("check")))return `No extra cost with ${provName("check")}, at most 2 tries per place. One click, not one per place.`;
+  const c=scCost(before).trim().slice(1,-1);return `${c.charAt(0).toUpperCase()+c.slice(1)} per place with ${provName("check")}, at most 2 tries each. One click, not one per place.`}
 let SC={text:"",fixes:{},msg:{},note:""};
 const SC_RUN=new Map();
 function scRender(f){const box=$("#sc-box");if(!box||!f)return;const t=narrText(f);if(SC.text!==t)SC={text:t,fixes:{},msg:{},note:SC.note};
@@ -2921,7 +2932,7 @@ async function loadConfig(){CFG=await api("/api/config");if(CFG.error){CFG={prof
   if($("#cfg-ccli-st"))$("#cfg-ccli-st").textContent=cli.has_claude_cli?`Detected Claude CLI: ${cli.claude_cli_path}`:"Claude CLI not found on this PC. The Infographics page shows how to install it.";
   pairFields();
   if($("#cfg-gcli-st"))$("#cfg-gcli-st").textContent=cli.has_gemini_cli?`Detected Gemini CLI: ${cli.gemini_cli_path}`:"Gemini CLI not found on this PC (install @google/gemini-cli and run 'gemini' to sign in).";
-  mcpRefresh();voiceFields();imgFields();stockFields();ytFields();fbFields();runPaint();if(lastNarr&&$("#o-scriptfull"))renderScriptFull(lastNarr);
+  mcpRefresh();voiceFields();imgFields();stockFields();ytFields();fbFields();runMove();runPaint();if(lastNarr&&$("#o-scriptfull"))renderScriptFull(lastNarr);
   const p=CFG.profile||{};PROFILE_FIELDS.forEach(([k,id])=>{if(p[k]!=null)$(id).value=p[k]});
   $("#hdr-channel").textContent=p.name||""}
 function readProfile(){const p={};PROFILE_FIELDS.forEach(([k,id])=>p[k]=$(id).value.trim());return p}

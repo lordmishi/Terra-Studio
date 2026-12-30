@@ -1,8 +1,8 @@
-TERRA STUDIO 7.8.0 (Windows 10/11, 64-bit)
+TERRA STUDIO 7.8.1 (Windows 10/11, 64-bit)
 ==========================================
 
 INSTALL
-Easiest: double-click TerraStudio-Setup-7.8.0.exe, then Next and Install.
+Easiest: double-click TerraStudio-Setup-7.8.1.exe, then Next and Install.
 No admin rights needed. A "Terra Studio" shortcut appears in the Start
 Menu and on the desktop. Uninstall through Settings > Apps.
 Zip version (no install): click "Extract all" first; do not run
@@ -12,6 +12,13 @@ UPDATING
 Run the new installer, or extract the new zip and open TerraStudio.exe.
 If the old version is still running, the new one closes it. Your data and
 settings are kept (they live in %APPDATA%\TerraStudio).
+
+NEW IN 7.8.1
+- "Run with" on every AI button now offers Claude and Antigravity, both
+  straight in the app, when they are on this PC. Before, it offered only the
+  AI from Settings or copying to claude.ai.
+- Buttons that were set to copying are moved to Claude once. You can still
+  choose "Copy to claude.ai" on any button.
 
 NEW IN 7.8.0
 - Title and thumbnail check (Make video > Title & thumbnail text). Before you
