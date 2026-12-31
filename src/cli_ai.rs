@@ -274,15 +274,73 @@ pub fn parse_antigravity_stream(raw: &str) -> Result<String, String> {
     Err("Antigravity CLI returned no response.".into())
 }
 
+/// The model Claude runs with when nothing else is chosen in Settings. Claude Code's own default can be an older one.
+pub const CLAUDE_MODEL: &str = "claude-opus-5-6";
+
+/// The model to name to Claude Code. Empty: name none, so that Claude Code or the user's router decides.
+pub fn claude_model(chosen: &str, router: bool) -> &str {
+    match chosen.trim() {
+        "default" => "",
+        "" if router && !router_host().is_empty() => "",
+        "" => CLAUDE_MODEL,
+        m => crate::current_model(m),
+    }
+}
+
+/// Stands in for Claude Code's own instructions. Those tell it to look in its memory and files first; here it has neither,
+/// so it sometimes stopped after saying that it would look, without the answer.
+const CLAUDE_ROLE: &str = "You write for a desktop app that reads your answer with a program. Everything you need is in the message: there is no memory, no earlier conversation and no project to look at, so never look for one and never say that you will. Write the complete answer straight away, in exactly the format the message asks for, with nothing before or after it.";
+const CLAUDE_ENV: [(&str, &str); 2] = [("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1"), ("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1")];
+
+/// What `claude --output-format json` printed.
+#[derive(Debug, PartialEq)]
+struct ClaudeAnswer {
+    text: String,
+    model: String,
+    error: bool,
+    cut: bool,
+}
+
+/// None when it is something else, such as a plain error message.
+fn claude_answer(raw: &str) -> Option<ClaudeAnswer> {
+    let v: Value = serde_json::from_str(raw.trim()).ok()?;
+    if v["type"] != "result" {
+        return None;
+    }
+    // Claude Code can use a small model beside the one that writes.
+    let model = v["modelUsage"].as_object().and_then(|m| m.iter().max_by_key(|(_, u)| u["outputTokens"].as_u64().unwrap_or(0))).map(|(k, _)| k.clone());
+    Some(ClaudeAnswer {
+        text: v["result"].as_str().unwrap_or("").trim().to_string(),
+        model: model.unwrap_or_default(),
+        error: v["is_error"] == true || v["subtype"].as_str().is_some_and(|s| s.starts_with("error")),
+        cut: v["stop_reason"] == "max_tokens",
+    })
+}
+
+/// Runs Claude Code once and gives its text and the model that wrote it.
+fn run_claude(exe: &Path, dir: &Path, args: &[String], prompt: &str, timeout: u64, router: bool) -> Result<(String, String), (u16, String)> {
+    let raw = run_piped(exe, dir, &[], args, prompt, timeout, "Claude CLI", "claude_cli", &CLAUDE_ENV, router)?;
+    let Some(a) = claude_answer(&raw) else { return Ok((raw, String::new())) };
+    if a.cut {
+        return Err((502, crate::CUT_OFF.into()));
+    }
+    if a.error || a.text.is_empty() {
+        return Err((502, friendly_cli_error("claude_cli", &a.text, "", None)));
+    }
+    Ok((a.text, a.model))
+}
+
 pub fn claude_args(model: &str, test: bool) -> Vec<String> {
     let mut args = vec![
         "-p".to_string(),
         "--output-format".to_string(),
-        "text".to_string(),
+        "json".to_string(),
         "--no-session-persistence".to_string(),
         "--setting-sources".to_string(),
         "user".to_string(),
         "--strict-mcp-config".to_string(),
+        "--system-prompt".to_string(),
+        CLAUDE_ROLE.to_string(),
         "--tools".to_string(),
         String::new(),
     ];
@@ -361,7 +419,7 @@ pub fn friendly_cli_error(provider: &str, raw_out: &str, raw_err: &str, status_c
         if lower.contains("failed to authenticate") || lower.contains("403") {
             let detail = combined.lines().find(|l| !l.trim().is_empty()).unwrap_or("Authentication / model permission error.").trim();
             return format!(
-                "Claude CLI returned an auth/model error: {detail}. Run 'claude auth login' in Terminal, or leave the Claude CLI model field blank to use your default model."
+                "Claude CLI returned an auth/model error: {detail}. Run 'claude auth login' in Terminal, or choose another Claude model in Settings, AI connection."
             );
         }
     }
@@ -476,6 +534,8 @@ fn run_piped(
 
     let clean = strip_ansi(&raw_out).trim().to_string();
     if !status.success() || clean.is_empty() {
+        // Claude Code can put the reason in its JSON.
+        let clean = if provider_id == "claude_cli" { claude_answer(&clean).map(|a| a.text).unwrap_or(clean) } else { clean };
         if provider_id == "antigravity_cli" && !clean.is_empty() {
             if let Err(e) = parse_antigravity_stream(&clean) {
                 if !e.contains("returned no response") {
@@ -622,11 +682,11 @@ pub fn generate_antigravity(model_override: &str, prompt: &str, test: bool) -> (
 /// and here there is nobody to ask.
 pub fn look_claude(model: &str, dir: &Path, prompt: &str, router: bool) -> Result<String, String> {
     let exe = find_claude_cli().ok_or("Claude CLI was not found on this PC.")?;
-    let mut args = claude_args(model, false);
+    let mut args = claude_args(claude_model(model, router), false);
     if let Some(i) = args.iter().position(|a| a == "--tools") {
         args[i + 1] = "Read".into();
     }
-    run_piped(&exe, dir, &[], &args, prompt, 300, "Claude CLI", "claude_cli", &[], router).map_err(|e| e.1)
+    run_claude(&exe, dir, &args, prompt, 300, router).map(|x| x.0).map_err(|e| e.1)
 }
 
 /// The same with Antigravity, which opens the picture with its own file viewer.
@@ -670,12 +730,13 @@ pub fn generate_claude(model_override: &str, prompt: &str, test: bool, router: b
     let Some(exe) = find_claude_cli() else {
         return (400, json!({"error": "Claude CLI was not found on this PC. Install Claude Code (npm i -g @anthropic-ai/claude-code) and run 'claude auth login' once."}));
     };
-    let args = claude_args(model_override, test);
+    let model = claude_model(model_override, router);
+    let args = claude_args(model, test);
     // Writing an infographic can take several minutes.
     let timeout = if test { 90 } else { 600 };
-    match run_piped(&exe, &std::env::temp_dir(), &[], &args, prompt, timeout, "Claude CLI", "claude_cli", &[], router) {
-        Ok(text) => {
-            let m = if model_override.trim().is_empty() { "Claude CLI (default)" } else { model_override.trim() };
+    match run_claude(&exe, &std::env::temp_dir(), &args, prompt, timeout, router) {
+        Ok((text, used)) => {
+            let m = [used.as_str(), model, "Claude CLI (default)"].into_iter().find(|m| !m.is_empty()).unwrap_or_default();
             (200, json!({"text": text, "model": m, "provider": "claude_cli", "usage": {}}))
         }
         Err((code, msg)) => (code, json!({"error": msg})),
@@ -755,10 +816,34 @@ mod tests {
         assert!(def_args.contains(&"-p".to_string()));
         assert!(def_args.contains(&"--strict-mcp-config".to_string()));
         assert!(def_args.windows(2).any(|w| w == ["--tools", ""]));
+        assert!(def_args.windows(2).any(|w| w == ["--output-format", "json"]));
+        // Claude Code's own instructions send it looking for its memory, which it can't open here.
+        assert!(def_args.windows(2).any(|w| w == ["--system-prompt", CLAUDE_ROLE]));
 
         let custom = claude_args("sonnet", true);
         assert!(custom.windows(2).any(|w| w == ["--model", "sonnet"]));
         assert!(custom.windows(2).any(|w| w == ["--effort", "low"]));
+    }
+
+    #[test]
+    fn claude_runs_with_opus_unless_another_model_is_chosen() {
+        assert_eq!(claude_model("", false), "claude-opus-5-6");
+        assert_eq!(claude_model("claude-opus-5-5", false), "claude-opus-5-6");
+        assert_eq!(claude_model("claude-sonnet-5-6", false), "claude-sonnet-5-6");
+        assert_eq!(claude_model("my-router/model", true), "my-router/model");
+        assert_eq!(claude_model("default", false), "");
+    }
+
+    #[test]
+    fn claude_answer_reads_text_model_and_errors() {
+        let ok = r#"{"type":"result","subtype":"success","is_error":false,"result":" {\"acts\":[]} ","stop_reason":"end_turn","modelUsage":{"claude-haiku-5-5":{"outputTokens":12},"claude-opus-5-6":{"outputTokens":4200}}}"#;
+        assert_eq!(claude_answer(ok), Some(ClaudeAnswer { text: "{\"acts\":[]}".into(), model: "claude-opus-5-6".into(), error: false, cut: false }));
+        // An error the service sends back still has the subtype "success".
+        let bad = claude_answer(r#"{"type":"result","subtype":"success","is_error":true,"result":"Usage limit reached"}"#).unwrap();
+        assert!(bad.error && bad.text == "Usage limit reached");
+        assert!(claude_answer(r#"{"type":"result","result":"{","stop_reason":"max_tokens"}"#).unwrap().cut);
+        assert_eq!(claude_answer("Not logged in"), None);
+        assert_eq!(claude_answer(r#"{"loggedIn":true}"#), None);
     }
 
     #[test]
@@ -788,7 +873,7 @@ mod tests {
 
         let cl = friendly_cli_error("claude_cli", "Failed to authenticate. API Error: 403 model blocked", "", Some(1));
         assert!(cl.contains("claude auth login"));
-        assert!(cl.contains("model field blank"));
+        assert!(cl.contains("another Claude model"));
         let out = friendly_cli_error("claude_cli", "Not logged in · Please run /login", "", Some(1));
         assert!(out.contains("Sign in next to Claude"));
     }
