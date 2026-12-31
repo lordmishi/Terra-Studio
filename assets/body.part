@@ -21,7 +21,7 @@
     <div class="rail-sp"></div>
     <button type="button" class="rail-plus" id="rail-plus" aria-label="New video plan" data-tip="New video"><i aria-hidden="true">+</i><span>New video</span></button>
     <button type="button" class="skin" id="skin-tog" role="switch" aria-checked="false" aria-label="Charcoal theme" data-tip="Switch Forest / Charcoal"><u aria-hidden="true"><i class="sun"><svg viewBox="0 0 14 14"><path d="M7 1.5c2.8 1.9 4.2 4.3 4.2 6.6A4.2 4.2 0 1 1 2.8 8.1C2.8 5.8 4.2 3.4 7 1.5"/><path d="M7 5v6.5"/></svg></i><i class="moon"><svg viewBox="0 0 14 14"><path d="M12.25 8.4A5.6 5.6 0 0 1 5.6 1.75a5.6 5.6 0 1 0 6.65 6.65"/></svg></i></u><span id="skin-name">Forest</span></button>
-    <p class="ver">v7.8.2</p>
+    <p class="ver">v7.8.3</p>
   </aside>
   <aside class="side" aria-label="Calendar and schedule">
     <div class="box calw">
@@ -2462,7 +2462,7 @@ function ckProps(m){const t=m.tpl||{},s=x=>String(x??"").replace(/\s+/g," ").tri
   if(m.kind==="number")return {...base,value:clean(t.value),label:clean(t.label),caption:clean(t.caption)};
   if(m.kind==="size")return {...base,person:t.person!==false&&t.person!=="no",animals:L(t.animals).slice(0,3).map((a,i)=>({shape:CK_SHAPES.some(x=>x[0]===a.shape)?a.shape:"bigcat",name:clean(a.name),lines:clean(a.note)?[clean(a.note)]:[],sizeFt:n(a.sizeFt),highlight:i===hl})).filter(a=>a.name&&a.sizeFt>0)};
   if(m.kind==="map")return {...base,caption:clean(t.caption),regions:L(t.regions).filter(r=>CK_REGIONS.some(x=>x[0]===r)),pins:L(t.pins).slice(0,4).map(p=>({name:clean(p.name),lat:n(p.lat),lon:n(p.lon)})).filter(p=>p.name&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180)};
-  if(m.kind==="globe")return {...base,place:clean(t.place)||clean(m.title),lat:Math.max(-90,Math.min(90,n(t.lat))),lon:Math.max(-180,Math.min(180,n(t.lon))),caption:clean(t.caption)};
+  if(m.kind==="globe")return {...base,place:clean(t.place),lat:Math.max(-90,Math.min(90,n(t.lat))),lon:Math.max(-180,Math.min(180,n(t.lon))),caption:clean(t.caption)};
   if(m.kind==="route")return {...base,fromPlace:clean(t.fromPlace),fromLat:Math.max(-90,Math.min(90,n(t.fromLat))),fromLon:Math.max(-180,Math.min(180,n(t.fromLon))),toPlace:clean(t.toPlace),toLat:Math.max(-90,Math.min(90,n(t.toLat))),toLon:Math.max(-180,Math.min(180,n(t.toLon))),caption:clean(t.caption)};
   if(m.kind==="strata")return {...base,caption:clean(t.caption),layers:L(t.layers).slice(0,5).map(l=>({name:clean(l.name),age:clean(l.age)})).filter(l=>l.name),highlight:hl};
   if(m.kind==="stat3d")return {...base,unit:clean(t.unit),bars:L(t.bars).slice(0,5).map(b=>({label:clean(b.label),value:n(b.value)})).filter(b=>b.label),highlight:hl};
@@ -2639,7 +2639,17 @@ JSON shape: {"moments":[{"kind":"size","title":"","detail":"","seconds":6,"quote
   IG={msg:st.textContent.replace(", result saved","")+". Briefs saved.",err:false,show:0};igRender(lastNarr);pkRender(lastNarr);$("#ig-h")?.focus();return list}
 document.addEventListener("input",e=>{if(e.target.closest?.("[data-ckform]")&&e.target.matches("input[type=text],input[type=number]"))ckEdit(e.target)});
 document.addEventListener("change",e=>{if(e.target.closest?.("[data-ckform]")&&e.target.matches("select,input[type=checkbox]"))ckEdit(e.target)});
-const CK_GEO=[[/zhoukoudian|peking|beijing/i,"Zhoukoudian Cave, Beijing",39.69,115.93,"Middle Pleistocene · China"],[/mongolia|gobi|inner mongolia/i,"Gobi Desert, Mongolia",43.5,104.5,"Eocene · Central Asia"],[/siberia|yakutia|russia/i,"Siberia",62.0,105.0,"Pleistocene · Eurasia"],[/olduvai|tanzania|kenya|turkana|east africa/i,"East African Rift",1.5,36.2,"Pliocene–Pleistocene · East Africa"],[/la brea|los angeles|california/i,"Rancho La Brea",34.06,-118.36,"Late Pleistocene · North America"],[/sangiran|java|indonesia/i,"Sangiran, Java",-7.45,110.83,"Early–Middle Pleistocene · Indonesia"],[/hell creek|montana/i,"Hell Creek, Montana",47.5,-106.8,"Late Cretaceous · North America"],[/kem kem|morocco|sahara/i,"Kem Kem Beds, Morocco",31.0,-4.5,"Cretaceous · North Africa"],[/solnhofen|bavaria|germany/i,"Solnhofen, Germany",48.89,10.99,"Late Jurassic · Europe"],[/china/i,"Northern China",36.5,113.0,"Cenozoic · East Asia"]];
+// Places the app knows, with the part of the world. When something lived there is not known from the place alone.
+const CK_GEO=[[/zhoukoudian|peking|beijing/i,"Zhoukoudian Cave, Beijing",39.69,115.93,"China"],[/mongolia|gobi|inner mongolia/i,"Gobi Desert, Mongolia",43.5,104.5,"Central Asia"],[/siberia|yakutia|russia/i,"Siberia",62.0,105.0,"North Asia"],[/olduvai|tanzania|kenya|turkana|east africa/i,"East African Rift",1.5,36.2,"East Africa"],[/la brea|los angeles|california/i,"Rancho La Brea",34.06,-118.36,"North America"],[/sangiran|java|indonesia/i,"Sangiran, Java",-7.45,110.83,"Indonesia"],[/hell creek|montana/i,"Hell Creek, Montana",47.5,-106.8,"North America"],[/kem kem|morocco|sahara/i,"Kem Kem Beds, Morocco",31.0,-4.5,"North Africa"],[/solnhofen|bavaria|germany/i,"Solnhofen, Germany",48.89,10.99,"Europe"],[/china/i,"Northern China",36.5,113.0,"East Asia"]];
+/* When and where the animal on a name card lived, from the narration: only the parts of sentences that name it count, because
+   a film can be about two animals. Anything that is not clear stays empty; a wrong line on a name card is worse than none. */
+const ERA_RE=/\b(?:(?:Early|Middle|Late)\s+)?(?:Pleistocene|Pliocene|Miocene|Oligocene|Eocene|Paleocene|Cretaceous|Jurassic|Triassic|Permian|Holocene)\b/gi;
+const LAND_RE=/\b(?:(?:East|North|South|West)(?:ern)?\s+(?:Africa|America|Asia)|Central Asia|Africa|Eurasia|Europe|Asia|Australia|Siberia|Ethiopia|Kenya|Tanzania|Pakistan|India|Egypt|Libya|China|Inner Mongolia|Mongolia|Nebraska|Patagonia|Madagascar)\b/gi;
+function nameFacts(text,name){const key=name.toLowerCase().split(/[^a-z]+/).find(x=>x.length>3)||"";if(!key)return "";
+  const own=text.split(/[.!?;:,\n]+/).filter(x=>x.toLowerCase().includes(key)),cap=x=>x.replace(/\s+/g," ").replace(/\b[a-z]/g,c=>c.toUpperCase());
+  // "Miocene" beside "Early Miocene" is the same answer, less exact.
+  const one=re=>{const all=[...new Set(own.flatMap(x=>x.match(re)||[]).map(cap))],l=all.filter(a=>!all.some(b=>b!==a&&b.endsWith(" "+a)));return l.length===1?l[0]:""};
+  return [one(ERA_RE),one(LAND_RE)].filter(Boolean).join(" · ")}
 async function ckLookupGeo(i){const id=mkId(),m=mkW().briefs?.list?.[i],st=$(`#ck-s-${i}`);if(!m)return;
   if(m.kind==="route"){
     const q1=String(m.tpl?.fromPlace||"").trim(),q2=String(m.tpl?.toPlace||"").trim();if(!q1&&!q2)return;
@@ -2667,11 +2677,7 @@ function ckAddPreset(kind){const f=lastNarr,w=mkW();if(!f||!ownScript(f))return;
   if(kind==="hscene"){
     b.list.push({kind:"hscene",title:topic,detail:"Full-screen 1080p editorial documentary scene",seconds:6,quote:firstLine.trim(),tpl:{kicker:topic.toUpperCase(),lead:firstLine.trim().slice(0,70),emphasis:topic,tail:"",stamp:""}});
   }else if(kind==="callout"){
-    const sample=narrText(f).slice(0,1800)+" "+(mkPlan()?.title||"")+" "+topic;
-    const eraMatch=sample.match(/\b((?:Early|Middle|Late)\s+(?:Pleistocene|Pliocene|Miocene|Oligocene|Eocene|Paleocene|Cretaceous|Jurassic|Triassic|Holocene)|Pleistocene|Pliocene|Miocene|Oligocene|Eocene|Paleocene|Cretaceous|Jurassic|Triassic|Holocene|Ice Age)\b/i);
-    const locHit=CK_GEO.find(([re])=>re.test(sample));
-    const locMatch=locHit?.[1]||sample.match(/\b(East Africa|North Africa|South Africa|Africa|Eurasia|Europe|North America|South America|East Asia|Asia|Australia|Siberia|Ethiopia|Kenya|Tanzania|China|Mongolia|Patagonia|Madagascar)\b/i)?.[1]||"";
-    const autoTail=[eraMatch?.[1],locMatch].filter(Boolean).join(" · ");
+    const autoTail=nameFacts(narrText(f),topic);
     b.list.push({kind:"quote",title:topic||"Name Callout",detail:"Lower-left transparent V2 editorial name/place callout",seconds:4,quote:firstLine.trim(),tpl:{layout:"callout",kicker:"",lead:"",emphasis:topic,tail:autoTail}});
   }else if(kind==="note"){
     b.list.push({kind:"quote",title:"Viewer Note",detail:"Lower-third transparent V2 editorial focus note",seconds:5,quote:firstLine.trim(),tpl:{layout:"note",kicker:"",lead:firstLine.trim().slice(0,70),emphasis:topic,tail:""}});
@@ -2687,7 +2693,7 @@ function ckAddPreset(kind){const f=lastNarr,w=mkW();if(!f||!ownScript(f))return;
   }else{
     b.list.push({kind:"quote",title:"Key Phrase",detail:"Transparent kinetic typography overlay",seconds:6,quote:firstLine.trim(),tpl:{layout:"center",kicker:"",lead:"",emphasis:topic,tail:firstLine.trim().slice(0,80)}});
   }
-  saveWork();CK.open=idx;IG={msg:`${IG_KIND[kind]?.[0]||"Clip"} brief added. Edit the fields below, then Preview or Make clip.`,err:false,show:idx};igRender(lastNarr);pkRender(lastNarr);
+  saveWork();CK.open=idx;IG={msg:`${IG_KIND[kind]?.[0]||"Clip"} brief added. ${kind==="callout"?(b.list[idx].tpl.tail?`"${b.list[idx].tpl.tail}" comes from your script; check it, `:"Type when and where the animal lived in Closing line / Detail, "):"Edit the fields below, "}then Preview or Make clip.`,err:false,show:idx};igRender(lastNarr);pkRender(lastNarr);
   $(`[data-ckform="${idx}"] [data-ck="${kind==="globe"?"place":kind==="strata"||kind==="stat3d"?"title":"emphasis"}"]`)?.focus()}
 document.addEventListener("click",e=>{
   const fb=e.target.closest("#ig-find");if(fb&&lastNarr){findMoments(fb);return}

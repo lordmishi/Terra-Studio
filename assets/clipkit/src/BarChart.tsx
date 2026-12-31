@@ -10,6 +10,8 @@ export const BarChart: React.FC<BarChartProps> = ({ background, kicker, title, u
   const max = Math.max(1, ...list.map((b) => b.value));
   const base = 860, top = 360, bw = Math.min(220, 1200 / Math.max(1, list.length) - 60);
   const total = list.length * bw + (list.length - 1) * 90;
+  // A long name wraps inside its own column, so two names never touch.
+  const col = bw + 90 - 24;
   const x0 = (1920 - total) / 2;
   return (
     <Stage background={background}>
@@ -30,7 +32,7 @@ export const BarChart: React.FC<BarChartProps> = ({ background, kicker, title, u
         return (
           <React.Fragment key={i}>
             <div style={{ position: "absolute", left: x - 200, width: 400, top: base - h - 78, textAlign: "center", fontFamily: FONT, fontWeight: 700, fontSize: 54, color: i === highlight ? AMBER : TEXT, textShadow, opacity: o }}>{fmtNum(b.value)}{unit ? <span style={{ fontWeight: 500, fontSize: 34 }}> {unit}</span> : null}</div>
-            <div style={{ position: "absolute", left: x - 200, width: 400, top: base + 22, textAlign: "center", fontFamily: FONT, fontWeight: 500, fontSize: 36, textTransform: "uppercase", color: TEXT, letterSpacing: 1, textShadow, opacity: o }}>{b.label}</div>
+            <div style={{ position: "absolute", left: x - col / 2, width: col, top: base + 22, lineHeight: 1.15, textAlign: "center", fontFamily: FONT, fontWeight: 500, fontSize: 36, textTransform: "uppercase", color: TEXT, letterSpacing: 1, textShadow, opacity: o }}>{b.label}</div>
           </React.Fragment>
         );
       })}
