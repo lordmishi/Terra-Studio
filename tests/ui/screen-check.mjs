@@ -55,6 +55,7 @@ const VIEWS = [
   ["social-parts", `CUT.src=${JSON.stringify(MAIN_ID)};show("social");setSocTab("planner")`, "#cut-box [data-cut-make]"],
   ...["overview", "action", "learn", "shorts", "social"].map(k => [`analytics-${k}`, `show("growth");setAnaTab("${k}")`, `#ana-${k}`]),
   ...["voice", "image", "ai", "channel"].map(k => [`settings-${k}`, `show("settings");setSettingsTab("${k}")`, `#p-settings [data-set-panel="${k}"]`]),
+  ["studio-hook-run-with", `Object.assign(CFG,{provider:"antigravity_cli",cli_ai:{has_claude_cli:true,has_antigravity_cli:true}});${step("hook")};runPaint()`, "input[data-runk=coach][value=claude_cli]"],
   ["settings-ai-pair", `Object.assign(CFG,{cli_ai:{has_claude_cli:true,has_antigravity_cli:true,claude_router:"router.example"},provider_choice:"antigravity_cli"});show("settings");setSettingsTab("ai");$("#cfg-provider").value="antigravity_cli";showProv();pairFields()`, "[data-signin=claude]"],
   ["dialog-plan", `show("today");openPlan(plans()[0])`, "#plan-dlg"],
   ["dialog-stock", `openStockModal("1.1","A frozen river")`, "#stock-dlg"],

@@ -1242,6 +1242,10 @@ fn handle(mut req: Request, port: u16, cfg: &Mutex<Config>, dir: &Path, last_see
                     p => c.provider = p.into(),
                 }
             }
+            // One button can run with another AI on this PC than the one in Settings.
+            if let Some(p) = v["via"].as_str().filter(|p| ["claude_cli", "antigravity_cli"].contains(p)) {
+                c.provider = p.into();
+            }
             let (code, out) = generate(&c, v["prompt"].as_str().unwrap_or(""), v["test"].as_bool().unwrap_or(false), tier);
             respond_json(req, code, out)
         }
