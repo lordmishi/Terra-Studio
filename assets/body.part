@@ -21,7 +21,7 @@
     <div class="rail-sp"></div>
     <button type="button" class="rail-plus" id="rail-plus" aria-label="New video plan" data-tip="New video"><i aria-hidden="true">+</i><span>New video</span></button>
     <button type="button" class="skin" id="skin-tog" role="switch" aria-checked="false" aria-label="Charcoal theme" data-tip="Switch Forest / Charcoal"><u aria-hidden="true"><i class="sun"><svg viewBox="0 0 14 14"><path d="M7 1.5c2.8 1.9 4.2 4.3 4.2 6.6A4.2 4.2 0 1 1 2.8 8.1C2.8 5.8 4.2 3.4 7 1.5"/><path d="M7 5v6.5"/></svg></i><i class="moon"><svg viewBox="0 0 14 14"><path d="M12.25 8.4A5.6 5.6 0 0 1 5.6 1.75a5.6 5.6 0 1 0 6.65 6.65"/></svg></i></u><span id="skin-name">Forest</span></button>
-    <p class="ver">v7.8.1</p>
+    <p class="ver">v7.8.2</p>
   </aside>
   <aside class="side" aria-label="Calendar and schedule">
     <div class="box calw">
@@ -950,6 +950,14 @@
         <p class="hint" id="prov-hint"></p>
         <div id="grp-pair" class="grp" hidden>
           <div class="pair" id="pair-rows"></div>
+          <label for="cfg-ccli-model" id="cfg-ccli-w">Claude model, for every button that runs with Claude
+            <select id="cfg-ccli-model">
+              <option value="">Claude Opus 5.6: best results (recommended)</option>
+              <option value="claude-sonnet-5-6">Claude Sonnet 5.6: uses less of your plan</option>
+              <option value="claude-haiku-5-5">Claude Haiku 5.5: fastest</option>
+              <option value="default">Let Claude Code choose</option>
+            </select>
+          </label>
           <label class="cbx"><input type="checkbox" id="cfg-standin"><span>When Claude or Antigravity can't answer, let the other one do it</span></label>
           <label class="cbx" id="cfg-router-w" hidden><input type="checkbox" id="cfg-router"><span id="cfg-router-t"></span></label>
         </div>
@@ -964,8 +972,7 @@
         </div>
         <div id="grp-claude-cli" class="grp" hidden>
           <p class="note" id="cfg-ccli-st">Checking Claude CLI…</p>
-          <label for="cfg-ccli-model">Model override (optional)<input id="cfg-ccli-model" autocomplete="off" placeholder="Leave empty to use Claude CLI default (recommended)"></label>
-          <p class="note">Runs headless prompts via your local <code>claude</code> subscription login with zero extra API billing. Leave Model override empty unless your plan grants a specific model alias.</p>
+          <p class="note">Runs headless prompts via your local <code>claude</code> subscription login with zero extra API billing. Choose the Claude model above.</p>
         </div>
         <div id="grp-gemini-cli" class="grp" hidden>
           <p class="note" id="cfg-gcli-st">Checking Gemini CLI…</p>
@@ -1574,6 +1581,8 @@ const runMore=()=>[["claude_cli","has_claude_cli"],["antigravity_cli","has_antig
 const runSet=k=>{const v=k?store.get("run-"+k,"app"):"app";return v==="copy"||runMore().includes(v)?v:"app"};
 const runProv=k=>{const v=runSet(k);return v==="app"||v==="copy"?CFG.provider:v};
 const provName=k=>PROV_NAME[runProv(k)]||"AI";
+// "claude-opus-5-6" as people write it: "Opus 5.6".
+const claudeName=m=>{const x=/claude-([a-z]+)-(\d+)(?:-(\d{1,2})(?!\d))?/.exec(m||"");return x?` ${x[1].charAt(0).toUpperCase()+x[1].slice(1)} ${x[2]}${x[3]?"."+x[3]:""}`:""};
 const runCopy=k=>!CFG.provider||runSet(k)==="copy";
 /* Before Claude could be chosen here, copying was the only way to use Claude beside another AI. Buttons left on copy move to Claude once. */
 function runMove(){if(!CFG.provider||!CFG.cli_ai?.has_claude_cli||store.get("run-moved",false))return;store.set("run-moved",true);
@@ -1607,7 +1616,7 @@ function manualAsk(statusEl,prompt){
   navigator.clipboard?.writeText(prompt).then(()=>{const li=box.querySelector(".steps li");if(li)li.textContent="The prompt is already copied for you. Copy prompt copies it again."}).catch(()=>{});
   return new Promise(res=>{const mo=new MutationObserver(()=>{if(!box.isConnected){mo.disconnect();res(null)}});mo.observe(document.body,{childList:true,subtree:true});
     box.querySelector('[data-act="cancel"]').onclick=()=>{box.remove();statusEl.textContent="";res(null)};
-    box.querySelector('[data-act="use"]').onclick=()=>{const d=parseJSON(box.querySelector("textarea").value);const st=box.querySelector(".status");
+    box.querySelector('[data-act="use"]').onclick=()=>{const d=parseJSON(box.querySelector("textarea").value,shapeKeys(prompt));const st=box.querySelector(".status");
       if(!d){st.className="status err";st.textContent="The answer could not be read. Make sure Claude's whole answer is copied, from the first { to the last }.";return}
       box.remove();res(d)};
   })}
@@ -1621,18 +1630,32 @@ async function ask(statusEl,btn,prompt,key,label,copy,via){
   const vid=mkId(),mine=()=>mkId()===vid||!statusEl.closest?.("#p-make");
   try{
     const runK=btn?.dataset?.run||"",tier=["auto","script","full","ai","check","ig","film","coach","pair","cuts"].includes(runK)?"deep":"fast",own=runProv(runK);
-    const j=await api("/api/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:channelContext()+"\n\n"+prompt+"\n\nReturn ONLY valid JSON, no markdown fences, no text before or after.",tier:via?"deep":tier,via:via||(own!==CFG.provider?own:undefined)})});
+    const keys=shapeKeys(prompt),send=more=>api("/api/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:channelContext()+"\n\n"+prompt+"\n\nReturn ONLY valid JSON, no markdown fences, no text before or after."+more,tier:via?"deep":tier,via:via||(own!==CFG.provider?own:undefined)})});
+    let j=await send(""),data=j.error?null:parseJSON(j.text,keys);
+    // An AI sometimes only says what it is going to do. Asking again is free with a login on this PC, so it happens by itself, once.
+    if(!j.error&&!data&&LOGIN_AI.includes(j.provider)){if(mine())statusEl.textContent=`${PROV_NAME[j.provider]} answered without a result. Asking once more…`;
+      j=await send(" An earlier try answered with a remark instead of the JSON. Write the full JSON now.");data=j.error?null:parseJSON(j.text,keys)}
     const isCli=j.provider==="antigravity_cli"||j.provider==="claude_cli"||j.provider==="gemini_cli",rp=isCli?0:costRp(j.model,j.usage,j.provider);if(rp)addSpent(rp).catch(()=>{});
     if(j.error)throw j;
-    const data=parseJSON(j.text);
-    if(!data)throw{error:"AI answer could not be read as valid JSON. Press the button once more."};
-    if(mine())statusEl.textContent="Done, "+new Date().toLocaleTimeString("en-US",{hour:"2-digit",minute:"2-digit"})+(j.provider==="antigravity_cli"?", via Antigravity":j.provider==="claude_cli"?", via Claude":j.provider==="gemini_cli"?", via Gemini CLI":j.provider==="gemini"?", via Gemini":rp?`, cost about ${aiCost(rp)}`:"")+", result saved"+(j.instead?". "+(statusEl.instead=`${j.provider==="claude_cli"?"Antigravity":"Claude"} could not do it: ${j.instead}`):"");
+    if(!data)throw{error:`${PROV_NAME[j.provider]||"The AI"} answered, but without a result that can be used. It wrote: "${String(j.text||"").replace(/\s+/g," ").trim().slice(0,140)}". Press the button once more.`};
+    if(mine())statusEl.textContent="Done, "+new Date().toLocaleTimeString("en-US",{hour:"2-digit",minute:"2-digit"})+(j.provider==="antigravity_cli"?", via Antigravity":j.provider==="claude_cli"?", via Claude"+claudeName(j.model):j.provider==="gemini_cli"?", via Gemini CLI":j.provider==="gemini"?", via Gemini":rp?`, cost about ${aiCost(rp)}`:"")+", result saved"+(j.instead?". "+(statusEl.instead=`${j.provider==="claude_cli"?"Antigravity":"Claude"} could not do it: ${j.instead}`):"");
     if(key)remember(key,data).catch(()=>{});
     return data;
   }catch(e){if(mine()){statusEl.className="status err";statusEl.textContent=e.error||("Failed: "+(e.message||"try again."))}return null}
   finally{btn.disabled=false}
 }
-function parseJSON(t){if(!t)return null;try{return JSON.parse(t)}catch{}const a=t.indexOf("{"),b=t.lastIndexOf("}");if(a>=0&&b>a){try{return JSON.parse(t.slice(a,b+1))}catch{}}return null}
+// Where the object or list that starts at i ends, or -1. Brackets inside strings don't count.
+function jsonEnd(t,i){let n=0,q=false;for(;i<t.length;i++){const c=t[i];if(q){if(c==="\\")i++;else if(c==='"')q=false}else if(c==='"')q=true;else if(c==="{"||c==="[")n++;else if((c==="}"||c==="]")&&--n===0)return i}return -1}
+// The names at the top of the "JSON shape: {…}" a prompt asks for.
+function shapeKeys(p){const at=p.lastIndexOf("JSON shape: {");if(at<0)return [];const s=p.slice(at+12),end=jsonEnd(s,0),out=[];
+  for(let i=1;i<end;i++){if(s[i]!=='"')continue;const m=/^"([^"]+)"\s*:\s*/.exec(s.slice(i,i+80));if(!m)break;out.push(m[1]);i+=m[0].length;
+    if(s[i]==="{"||s[i]==="[")i=jsonEnd(s,i);else if(s[i]==='"'){for(i++;i<end&&s[i]!=='"';i++)if(s[i]==="\\")i++}}
+  return out}
+// The answer in an AI's text. With `keys`, an object that has none of them is something else, such as a tool call written as text.
+function parseJSON(t,keys=[]){if(!t)return null;const ok=s=>{try{const d=JSON.parse(s);return d&&typeof d==="object"&&(!keys.length||keys.some(k=>k in d))?d:null}catch{return null}};
+  const d=ok(t)||ok(t.slice(t.indexOf("{"),t.lastIndexOf("}")+1));if(d)return d;
+  for(let i=t.indexOf("{");i>=0;){const e=jsonEnd(t,i),x=e<0?null:ok(t.slice(i,e+1));if(x)return x;i=t.indexOf("{",(e<0?i:e)+1)}
+  return null}
 
 function copyBox(label,text){const id="c"+Math.random().toString(36).slice(2,8);return `<div class="card"><span class="layer">${esc(label)}</span><div class="copybox" style="margin-top:52px"><button type="button" class="btn ghost" data-copy="${id}">Copy</button><pre id="${id}">${esc(text)}</pre></div></div>`}
 document.addEventListener("click",e=>{const b=e.target.closest("[data-copy]");if(!b)return;const pre=document.getElementById(b.dataset.copy);const txt=pre.textContent;
@@ -2925,7 +2948,7 @@ async function loadConfig(){CFG=await api("/api/config");if(CFG.error){CFG={prof
   $("#cfg-gkey-hint").textContent=CFG.has_gemini?"Saved: key ending in "+CFG.gemini_hint+". Leave the field empty to keep using this key.":"No Gemini key saved yet.";
   if(CFG.gemini_model&&![...$("#cfg-gmodel").options].some(o=>o.value===CFG.gemini_model))$("#cfg-gmodel").insertAdjacentHTML("beforeend",`<option value="${esc(CFG.gemini_model)}">${esc(CFG.gemini_model)}</option>`);$("#cfg-gmodel").value=CFG.gemini_model||"";$("#cfg-dir").textContent=CFG.dir||"";
   fillAgyModels(LAST._agy_models?.data||[]);
-  if($("#cfg-ccli-model"))$("#cfg-ccli-model").value=CFG.claude_cli_model||"";
+  const cm=$("#cfg-ccli-model"),cv=CFG.claude_cli_model||"";if(![...cm.options].some(o=>o.value===cv))cm.insertAdjacentHTML("beforeend",`<option value="${esc(cv)}">${esc(cv)}</option>`);cm.value=cv;
   if($("#cfg-gcli-model"))$("#cfg-gcli-model").value=CFG.gemini_cli_model||"";
   const cli=CFG.cli_ai||{};
   if($("#cfg-acli-st"))$("#cfg-acli-st").textContent=cli.has_antigravity_cli?`Detected Antigravity CLI: ${cli.antigravity_cli_path}`:`Antigravity CLI (agy) not found on this PC yet. Click "Copy Windows install command", run it in PowerShell, open this page again, then press Sign in above.`;
@@ -2950,7 +2973,7 @@ function pairDraw(){const box=$("#pair-rows");if(!box)return;const routed=CFG.cl
   setH(box,Object.entries(PAIR).map(([k,p])=>{const has=!!CFG.cli_ai?.[p.has],via=k==="claude"&&routed;
     const t=!has?"Not installed":via?`Goes through ${routed}`:p.wait?"Sign in in the window that opened…":p.on===null?"Checking…":p.on?"Signed in":"Not signed in";
     return `<div class="pair-r"><b>${p.name}</b><span class="cov-tag ${p.on&&!via?"ok":"gap"}" role="status">${esc(t)}</span>${has&&!via&&p.on===false?`<button type="button" class="btn ghost sm" data-signin="${k}"${p.wait?" disabled":""}>Sign in<span class="sr"> to ${p.name}</span></button>`:""}</div>`}).join(""))}
-function pairFields(){const cli=CFG.cli_ai||{};$("#grp-pair").hidden=!cli.has_claude_cli&&!cli.has_antigravity_cli;$("#cfg-standin").checked=CFG.stand_in!==false;
+function pairFields(){const cli=CFG.cli_ai||{};$("#grp-pair").hidden=!cli.has_claude_cli&&!cli.has_antigravity_cli;$("#cfg-ccli-w").hidden=!cli.has_claude_cli;$("#cfg-standin").checked=CFG.stand_in!==false;
   $("#cfg-router-w").hidden=!cli.claude_router;$("#cfg-router").checked=!!CFG.claude_router;$("#cfg-router-t").textContent=`Send Claude through ${cli.claude_router||"the address"} from your Windows settings instead of your own Claude login`;
   pairDraw();if(!$("#p-settings").hidden&&setTab==="ai")pairCheck()}
 async function pairCheck(){await Promise.all(Object.entries(PAIR).map(async([k,p])=>{if(!CFG.cli_ai?.[p.has]||p.busy||p.wait||(p.on&&Date.now()-p.at<6e5))return;

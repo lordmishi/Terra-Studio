@@ -4,7 +4,7 @@ A Windows desktop app (Rust) for documentary YouTube creators: topic and calenda
 
 > **Note:** Every screenshot below uses **synthetic sample data** (*Prehistory Sample Channel*). None of them contain private channel data or API keys.
 
-## Screens (v7.8.1)
+## Screens (v7.8.2)
 
 ### Latest features (v7.0 – v7.7)
 - **Shorts and posts from one film (Social → Growth Planner):** AI reads everything that is said in a finished film or a published YouTube video and picks up to 5 parts that work on their own. The app cuts them on whole sentences, 18 to 58 seconds. The AI looks where the animal is in every shot, so it stays in the upright picture. Each Short ends with a line that leads to the full film, and is added to the planner for YouTube Shorts and for Facebook, with its file, caption and first comment. Photo card facts and a question come from the same reading. This replaces the 7-day pack and the promo pack, which used fixed texts.
@@ -18,7 +18,7 @@ A Windows desktop app (Rust) for documentary YouTube creators: topic and calenda
 - **Audio patch per sentence or paragraph:** Re-voice one problem sentence or paragraph and splice it into the act file with FFmpeg, without redoing the whole act.
 - **ElevenLabs SFX Generator & Sound Library Preview:** Generate sound effects straight into the `Sound library` folder and play them in the Editing tab.
 - **Picture check:** Before Finish film, Claude or Antigravity looks at every picture and clip for wrong animals, broken bodies and misspelled text, and the app finds repeats. You make a new one, take it out or keep it.
-- **Claude and Antigravity together:** Sign in to both with a button in Settings → AI connection. When one can't answer, the other does the work and the app says so. It never switches to a paid API by itself.
+- **Claude and Antigravity together:** Sign in to both with a button in Settings → AI connection. When one can't answer, the other does the work and the app says so. It never switches to a paid API by itself. Claude runs with Claude Opus 5.6 unless you choose another model there.
 - **Infographics page:** Describe the infographic you want, Claude makes it, and you save it as a picture, a video or a transparent overlay for Premiere.
 - **Manual upload:** Copy buttons for the title, description and tags in the Upload step; you upload the video yourself in YouTube Studio.
 - **Full Backup & Restore:** Export and import the profile, Studio data, calendar, AI results, pronunciation dictionary and voice preferences. API keys are never exported.

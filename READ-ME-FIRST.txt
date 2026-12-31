@@ -1,8 +1,8 @@
-TERRA STUDIO 7.8.1 (Windows 10/11, 64-bit)
+TERRA STUDIO 7.8.2 (Windows 10/11, 64-bit)
 ==========================================
 
 INSTALL
-Easiest: double-click TerraStudio-Setup-7.8.1.exe, then Next and Install.
+Easiest: double-click TerraStudio-Setup-7.8.2.exe, then Next and Install.
 No admin rights needed. A "Terra Studio" shortcut appears in the Start
 Menu and on the desktop. Uninstall through Settings > Apps.
 Zip version (no install): click "Extract all" first; do not run
@@ -12,6 +12,14 @@ UPDATING
 Run the new installer, or extract the new zip and open TerraStudio.exe.
 If the old version is still running, the new one closes it. Your data and
 settings are kept (they live in %APPDATA%\TerraStudio).
+
+NEW IN 7.8.2
+- Claude always runs with Claude Opus 5.6, on every button. Before, Claude
+  Code chose the model, which could be an older one. You can choose another
+  model in Settings > AI connection.
+- Fixed: "AI answer could not be read as valid JSON". Claude sometimes went
+  looking for its memory instead of writing the answer. When an AI on this PC
+  answers without a result, the app now asks once more by itself.
 
 NEW IN 7.8.1
 - "Run with" on every AI button now offers Claude and Antigravity, both
